@@ -445,7 +445,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         )
     }
     state.pendingImage?.let { AttachChoiceDialog(it, vm::resolvePendingImage) }
-    state.crash?.let { report -> CrashDialog(report, vm::dismissCrash) }
+    state.crash?.let { report -> CrashDialog(report, onDismiss = vm::dismissCrash) }
     state.closingParent?.let { parent ->
         val left = state.subtasksOf(parent).count { it.isOpen }
         AlertDialog(
@@ -776,11 +776,11 @@ private const val TWO_PANE_DP = 720
 
 /** Shown once after a crash: the report can be copied or shared, so the bug can be fixed from the real error. */
 @Composable
-internal fun CrashDialog(report: String, onDismiss: () -> Unit) {
+internal fun CrashDialog(report: String, closeOutside: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (closeOutside) onDismiss() },
         containerColor = C.raised,
         title = { Text(tr("แอปปิดไปเองเมื่อครั้งก่อน", "The app closed unexpectedly last time")) },
         text = {

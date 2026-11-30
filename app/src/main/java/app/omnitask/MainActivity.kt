@@ -40,20 +40,25 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: TaskViewModel by viewModels()
 
+    /** Showing last time's crash report: nothing of the app (its view model, the sleep read) is made until it closes. */
+    private var reporting = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
         Lang.load(this)
         Appearance.load(this)
         Appearance.systemDark = systemDark()
-        // A crash last time: its report comes first, before the app's own screens and data are made, so a crash on
-        // every start still leaves a report the owner can copy (owner 30 Nov, the update that closed at once).
-        // Closing it opens the app as usual.
+        // A crash last time: its report comes first, and the view model, the vault and the app's screens are not made
+        // while it shows (see [reporting], also in onResume and onNewIntent), so a crash on every start still leaves a
+        // report the owner can copy (owner 30 Nov, the update that closed at once). Closing it opens the app as usual.
         CrashLog.read(this)?.let { report ->
+            reporting = true
             setContent {
                 OmniTheme {
                     Box(Modifier.fillMaxSize().background(C.bg)) {
-                        CrashDialog(report) {
+                        // Only its buttons close it, so a stray tap does not lose the report before it is copied.
+                        CrashDialog(report, closeOutside = false) {
                             CrashLog.clear(this@MainActivity)
                             recreate()
                         }
@@ -83,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (reporting) return
         handle(intent)
     }
 
@@ -138,6 +144,7 @@ class MainActivity : ComponentActivity() {
     // Obsidian or the sync app may have changed files while the app was in the background.
     override fun onResume() {
         super.onResume()
+        if (reporting) return
         viewModel.resumed()
         // The watch's sleep may have come into Health Connect while the app was away (read at most every 10 minutes).
         lifecycleScope.launch { app.omnitask.ui.SleepMode.refresh(this@MainActivity) }
