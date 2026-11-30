@@ -4,6 +4,10 @@
 set -uo pipefail
 
 adb logcat -c || true
+# The emulator image is cached between runs, so an app left there by another branch's build (signed with another
+# debug key) would refuse the new install. Remove it first; nothing on it is kept.
+adb uninstall app.omnitask.test >/dev/null 2>&1 || true
+adb uninstall app.omnitask >/dev/null 2>&1 || true
 # The app stays installed after the run, so the widget pictures can be copied out of it below.
 gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 status=$?
