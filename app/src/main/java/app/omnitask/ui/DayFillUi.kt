@@ -208,10 +208,11 @@ fun rememberDayPlan(state: UiState, vm: TaskViewModel, now: LocalDateTime): DayF
 /**
  * What today's plan keeps beside the page, whether or not the page is on screen: the lock card's copy, the reminder
  * at a taken slot, the reminders that follow a changed line, the look-ahead's own time and the news line. The today
- * page's card runs it, and [DayPlanKeeper] when slim mode hides that page.
+ * page's card runs it with [follow] on (it may write the lines to the vault), and [DayPlanKeeper] when slim mode hides
+ * that page with [follow] off: only what stays on the phone and the lock card, no write to the vault.
  */
 @Composable
-fun DayPlanUpkeep(state: UiState, vm: TaskViewModel, plan: DayFill.Plan, now: LocalDateTime, input: () -> DayFill.Input) {
+fun DayPlanUpkeep(state: UiState, vm: TaskViewModel, plan: DayFill.Plan, now: LocalDateTime, follow: Boolean, input: () -> DayFill.Input) {
     val context = LocalContext.current
     // The reminder at a taken slot counts to when the plan stops: kept on the phone for it, once its memory is read.
     LaunchedEffect(plan.day, plan.end, state.dayFill) { if (plan.day == now.date) vm.fillStop(plan.end) }
@@ -226,7 +227,8 @@ fun DayPlanUpkeep(state: UiState, vm: TaskViewModel, plan: DayFill.Plan, now: Lo
     }
     // Taken slots whose line no longer matches the plan: their reminder follows, or the plan lets go of a line the
     // owner changed (written once, see TaskViewModel.fillFollow). Looked at again when one of its writes ends.
-    LaunchedEffect(plan.moves, plan.letGo, state.fillWrites) { vm.fillFollow(plan.moves, plan.letGo) }
+    // [follow] is false for [DayPlanKeeper]: it writes nothing to the vault, so it leaves this to the page.
+    LaunchedEffect(plan.moves, plan.letGo, state.fillWrites, follow) { if (follow) vm.fillFollow(plan.moves, plan.letGo) }
     // The look-ahead's rule 4 (switch on): today's own time, offered and done, kept on the phone.
     // Looked at again after "ยังไม่ได้ทำ", which leaves the plan as it was.
     LaunchedEffect(plan, LookAheadMode.on, state.dayFill.notYet) { if (LookAheadMode.on) vm.ownSeen(plan, input()) }
@@ -265,7 +267,7 @@ fun DayPlanKeeper(state: UiState, vm: TaskViewModel) {
         }
     }
     val plan = rememberDayPlan(state, vm, now)
-    DayPlanUpkeep(state, vm, plan, now) { vm.fillInput(state, now) }
+    DayPlanUpkeep(state, vm, plan, now, follow = false) { vm.fillInput(state, now) }
 }
 
 /**
@@ -314,7 +316,7 @@ fun DayFillCard(
     val planNow by rememberUpdatedState(plan)
     val nowNow by rememberUpdatedState(now.hour * 60 + now.minute)
     // What the plan keeps beside the page (the lock card's copy, the reminder at a taken slot, the lines that follow).
-    DayPlanUpkeep(state, vm, plan, now, input)
+    DayPlanUpkeep(state, vm, plan, now, follow = true, input = input)
 
     val today = state.today
     val nowMin = now.hour * 60 + now.minute

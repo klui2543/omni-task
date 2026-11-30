@@ -88,9 +88,8 @@ object GoogleOnly {
     /**
      * The calendars of [listed] to read from Google: shown in Google ([shownInGoogle]) and not shown by the phone.
      * [onPhone] holds Google's id of each phone calendar from a Google account, with whether the phone shows it
-     * (VISIBLE and SYNC_EVENTS both on); one the phone shows stays the phone's, so nothing is listed twice, while one
-     * the phone lacks, hides or no longer syncs is read from Google (the Google Calendar app may not use the phone's
-     * store, so the phone's row can be stale). In Google's order, each id once. Two ids that would meet (as good as
+     * (VISIBLE on, whatever SYNC_EVENTS says: the phone still lists what it kept); one the phone shows stays the
+     * phone's, so nothing is listed twice, while one the phone lacks or hides (VISIBLE off) is read from Google. In Google's order, each id once. Two ids that would meet (as good as
      * never) are told apart in the order of Google's ids, so each start gives the same answer.
      */
     fun pick(listed: List<Listed>, onPhone: Map<String, Boolean>): List<Cal> {

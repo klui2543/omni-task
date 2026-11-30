@@ -12,7 +12,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Calendars Google shows the owner that the phone does not show (lacks, hides or no longer syncs), such as the owner's
+ * Calendars Google shows the owner that the phone does not show (lacks or hides), such as the owner's
  * subscribed "Job", which the Google Calendar app shows (it reads Google itself) while Omni never had it ([GoogleOnly]). They are read
  * straight from Google in the same round as [GoogleCalendarCheck.refresh] (the app coming to the front, pull to
  * refresh), with the Drive sign-in's read-only calendar access. What was read is kept in a file, so the widgets and
@@ -66,6 +66,7 @@ object GoogleOnlyCalendars {
         if (!write) return@synchronized true
         val f = file(context)
         var tmp: File? = null
+        removeStale(f)
         runCatching {
             val t = File.createTempFile("$FILE.", ".tmp", f.parentFile).also { tmp = it }
             t.writeText(GoogleOnly.encode(next))
@@ -74,6 +75,14 @@ object GoogleOnlyCalendars {
             Log.w(TAG, "could not keep the copy", it)
             tmp?.let { t -> if (t.exists() && !t.delete()) Log.w(TAG, "could not remove ${t.name}") }
         }.isSuccess
+    }
+
+    /** Deletes temp files left by an earlier write that was cut short (same prefix and suffix, beside [f]). */
+    private fun removeStale(f: File) {
+        val dir = f.parentFile ?: return
+        val left = runCatching { dir.listFiles { x -> x.name.startsWith("$FILE.") && x.name.endsWith(".tmp") } }
+            .onFailure { Log.w(TAG, "could not list stale temp files", it) }.getOrNull() ?: return
+        for (x in left) if (!x.delete()) Log.w(TAG, "could not remove stale ${x.name}")
     }
 
     /** How a round went: whether anything changed, and a line for the check's status, in Thai and English. */
@@ -123,23 +132,20 @@ object GoogleOnlyCalendars {
 
     /**
      * Google's id of every phone calendar from a Google account, switched off in Omni or not, with whether the phone
-     * shows it (VISIBLE and SYNC_EVENTS both on; one id on two rows counts as shown when either is). Null when the
+     * shows it (VISIBLE on, SYNC_EVENTS ignored; one id on two rows counts as shown when either is). Null when the
      * phone's calendar store can't be read: then every Google calendar would look missing.
      */
     private fun phoneGoogleIds(context: Context): Map<String, Boolean>? = runCatching {
         context.contentResolver.query(
             CalendarContract.Calendars.CONTENT_URI,
-            arrayOf(
-                CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.ACCOUNT_TYPE,
-                CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS,
-            ),
+            arrayOf(CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.VISIBLE),
             null, null, null,
         )?.use { c ->
             val out = HashMap<String, Boolean>()
             while (c.moveToNext()) {
                 val owner = c.getString(0)
                 if (c.getString(1) != "com.google" || owner.isNullOrBlank()) continue
-                val shown = c.getInt(2) == 1 && c.getInt(3) == 1
+                val shown = c.getInt(2) == 1
                 out[owner] = (out[owner] ?: false) || shown
             }
             out

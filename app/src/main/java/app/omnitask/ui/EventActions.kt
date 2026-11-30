@@ -113,7 +113,7 @@ private fun EventInfoDialog(
         // An event of a calendar read from Google directly: the phone's store never had it.
         listOfNotNull(
             tr("นัดนี้อ่านจาก Google ตรง ปฏิทินนี้ไม่ได้แสดงในเครื่อง", "Read straight from Google: the phone does not show this calendar"),
-            tr("ดูได้อย่างเดียว แก้หรือลบในแอป Google Calendar", "View only. Change or delete it in the Google Calendar app"),
+            tr("ดูได้อย่างเดียว", "View only"),
             app.omnitask.data.GoogleCalendarCheck.status(androidx.compose.ui.platform.LocalContext.current),
         )
     } else if (info == null) {

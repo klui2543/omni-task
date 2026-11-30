@@ -20,7 +20,7 @@ class GoogleOnlyTest {
             GoogleOnly.Listed("me@gmail.com", "me@gmail.com"),                                  // the phone shows it
             GoogleOnly.Listed("job123@group.calendar.google.com", "Job"),                      // subscribed, never reached the phone
             GoogleOnly.Listed("hiddenOnPhone@group.calendar.google.com", "Hidden here"),       // on the phone, VISIBLE off there
-            GoogleOnly.Listed("notSynced@group.calendar.google.com", "Not synced"),            // on the phone, SYNC_EVENTS off there
+            GoogleOnly.Listed("notSynced@group.calendar.google.com", "Not synced"),            // on the phone, VISIBLE on and SYNC_EVENTS off: the phone still lists it, so not read from Google
             GoogleOnly.Listed("Case@Group.Calendar.Google.com", "Case"),                       // the phone shows it, in lower case
             GoogleOnly.Listed("unticked@group.calendar.google.com", "Unticked", selected = false), // unticked in Google Calendar
             GoogleOnly.Listed("hiddenInList@group.calendar.google.com", "Hidden in Google", hidden = true),
@@ -28,16 +28,16 @@ class GoogleOnlyTest {
             GoogleOnly.Listed("busy@group.calendar.google.com", "Free/busy only", accessRole = "freeBusyReader"),
             GoogleOnly.Listed("shared@group.calendar.google.com", "Shared", accessRole = "reader"),
         )
-        // Google's id of each phone calendar from a Google account, with whether the phone shows it (VISIBLE and SYNC_EVENTS).
+        // Google's id of each phone calendar from a Google account, with whether the phone shows it (VISIBLE on; SYNC_EVENTS does not matter).
         val phone = mapOf(
             "me@gmail.com" to true,
             "hiddenonphone@group.calendar.google.com" to false,
-            "notsynced@group.calendar.google.com" to false,
+            "notsynced@group.calendar.google.com" to true, // VISIBLE=1 with SYNC_EVENTS=0 still shows on the phone
             "case@group.calendar.google.com" to true,
         )
         val picked = GoogleOnly.pick(listed, phone)
         assertEquals(
-            listOf("job123@group.calendar.google.com", "hiddenOnPhone@group.calendar.google.com", "notSynced@group.calendar.google.com", "shared@group.calendar.google.com"),
+            listOf("job123@group.calendar.google.com", "hiddenOnPhone@group.calendar.google.com", "shared@group.calendar.google.com"),
             picked.map { it.googleId },
         )
         assertEquals("Job", picked.first().name)

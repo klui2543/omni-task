@@ -117,7 +117,7 @@ fun NewLookSetting(context: Context) {
             Column(Modifier.weight(1f)) {
                 Text(tr("หน้าวันนี้ แท็บเลขา และหน้าตาที่สงบขึ้น", "Today, a Secretary tab and a calmer look"), color = C.text, fontSize = TS.body)
                 // With slim mode on, these tabs are hidden and Settings is the gear on Tasks: said instead of the gear on Today.
-                val gear = if (SlimMode.on) tr("(ตอนนี้โหมดเรียบซ่อนแท็บเหล่านี้ ตั้งค่าอยู่ที่เฟืองบนหน้างาน)", "(slim mode hides these tabs now; Settings is the gear on Tasks)")
+                val gear = if (SlimMode.on) tr("(ตอนนี้เปิดโหมดเรียบอยู่ ตั้งค่าอยู่ที่เฟืองบนหน้างาน)", "(Slim mode is on; Settings is the gear on Tasks)")
                 else tr("(ตั้งค่าอยู่ที่เฟืองบนหน้าวันนี้)", "(Settings is the gear on Today)")
                 Text(
                     tr(
