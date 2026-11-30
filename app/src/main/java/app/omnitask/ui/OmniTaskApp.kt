@@ -158,16 +158,25 @@ fun OmniTaskApp(vm: TaskViewModel) {
         settingsOpen = false
     }
 
-    // Slim mode switched on, or the app opened again on a page it hides: Tasks instead.
-    LaunchedEffect(SlimMode.on) { screen = Places.land(screen, SlimMode.on) }
+    // Slim mode switched on, or the app opened again on a page slim mode hides: Tasks instead (see Places.settle).
+    // The assistant's page, opened by hand (a widget's button, Settings, quick add), stays open, also when the phone
+    // is unfolded and the page is made again.
+    var slimBefore by rememberSaveable { mutableStateOf(SlimMode.on) }
+    LaunchedEffect(SlimMode.on) {
+        screen = Places.settle(screen, SlimMode.on, switchedOn = SlimMode.on && !slimBefore)
+        slimBefore = SlimMode.on
+    }
+    // Slim mode hides the today page, which plans the day: the plan is still made and kept (the lock card, the
+    // reminder at a taken slot), without the page (see DayPlanKeeper).
+    if (DayFillMode.on && Places.keepsPlan(screen, SlimMode.on)) DayPlanKeeper(state, vm)
 
     // A widget or shortcut asked for quick add (or the assistant): open it once, then clear the request.
     LaunchedEffect(state.quickAdd) {
         state.quickAdd?.let { r ->
             leavePages()
             // A widget's mic records as holding + does, with the app's own recorder (owner picked ก, 2 Nov).
-            // In slim mode the assistant's page is hidden, so its request lands on Tasks.
-            if (r.assistant) screen = Places.land(Screen.AI, SlimMode.on) else if (r.voice) startVoice() else adding = r
+            // The widget's assistant button opens the assistant, in slim mode too (only the tabs are hidden).
+            if (r.assistant) screen = Screen.AI else if (r.voice) startVoice() else adding = r
             vm.requestQuickAdd(null)
         }
     }
@@ -303,10 +312,14 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                 onSecretary = { screen = Screen.AI },
                             )
                         }
-                        // In slim mode no tab leads to Settings, so Tasks carries the gear.
+                        // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the
+                        // menu (vault folder, reload) that Focus carries otherwise.
                         Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) {
                             val toSettings: () -> Unit = { if (rail) settingsOpen = true else screen = Screen.MORE }
-                            TasksScreen(state, vm, open, onSettings = toSettings.takeIf { Places.gearOnTasks(SlimMode.on) })
+                            TasksScreen(
+                                state, vm, open, onSettings = toSettings.takeIf { Places.gearOnTasks(SlimMode.on) },
+                                menu = if (Places.menuOnTasks(SlimMode.on)) menu else null,
+                            )
                         }
                         Screen.PROJECTS -> PullToReload(state.loading, vm::pullRefresh) { ProjectsScreen(state, vm, open) }
                         // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.

@@ -187,6 +187,88 @@ private fun lateWord(t: Task?, today: LocalDate): String? {
 }
 
 /**
+ * Today's plan as the today page makes it: the plan's memory and the night read once, the look-ahead's calendar once
+ * its switch is on, and planned again when anything it reads changes. The today page and [DayPlanKeeper] both use
+ * this, so the plan is made one way only.
+ */
+@Composable
+fun rememberDayPlan(state: UiState, vm: TaskViewModel, now: LocalDateTime): DayFill.Plan {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        vm.fillLoad()
+        SleepMode.refresh(context)
+    }
+    // The look-ahead's own calendar read, as soon as its switch is on.
+    LaunchedEffect(LookAheadMode.on) { if (LookAheadMode.on && state.lookEvents == null) vm.lookLoad() }
+    val sleeps = SleepMode.forPlan
+    val sleepStatus = SleepMode.status
+    return remember(state.tasks, state.events, state.dayFill, state.profile, state.calendars, state.daysOff, now, sleeps, sleepStatus, LookAheadMode.on, state.lookEvents) { vm.fillPlan(state, now) }
+}
+
+/**
+ * What today's plan keeps beside the page, whether or not the page is on screen: the lock card's copy, the reminder
+ * at a taken slot, the reminders that follow a changed line, the look-ahead's own time and the news line. The today
+ * page's card runs it, and [DayPlanKeeper] when slim mode hides that page.
+ */
+@Composable
+fun DayPlanUpkeep(state: UiState, vm: TaskViewModel, plan: DayFill.Plan, now: LocalDateTime, input: () -> DayFill.Input) {
+    val context = LocalContext.current
+    // The reminder at a taken slot counts to when the plan stops: kept on the phone for it, once its memory is read.
+    LaunchedEffect(plan.day, plan.end, state.dayFill) { if (plan.day == now.date) vm.fillStop(plan.end) }
+    // The lock-screen card says what is on now and next from this same plan (owner's pick ก, 2026-11-01): a copy is
+    // kept each time the plan changes, and the card is redrawn when it does.
+    LaunchedEffect(plan) {
+        if (plan.day == now.date && LockCardMode.isOn(context) && LockPlanStore.save(context, LockPlan.of(plan))) {
+            // Redrawn now, and again when the next block starts or ends.
+            runCatching { LockCardNotifier.refresh(context) }.onFailure { WidgetLog.add("lockcard: redraw failed: $it") }
+            runCatching { app.omnitask.notify.Scheduler.widgetTick(context) }.onFailure { WidgetLog.add("lockcard: tick failed: $it") }
+        }
+    }
+    // Taken slots whose line no longer matches the plan: their reminder follows, or the plan lets go of a line the
+    // owner changed (written once, see TaskViewModel.fillFollow). Looked at again when one of its writes ends.
+    LaunchedEffect(plan.moves, plan.letGo, state.fillWrites) { vm.fillFollow(plan.moves, plan.letGo) }
+    // The look-ahead's rule 4 (switch on): today's own time, offered and done, kept on the phone.
+    // Looked at again after "ยังไม่ได้ทำ", which leaves the plan as it was.
+    LaunchedEffect(plan, LookAheadMode.on, state.dayFill.notYet) { if (LookAheadMode.on) vm.ownSeen(plan, input()) }
+    // A new event or a new urgent task changed the plan without a tap: say what moved.
+    var seen by remember { mutableStateOf<DayFill.Plan?>(null) }
+    LaunchedEffect(plan) {
+        val before = seen
+        seen = plan
+        if (before == null || before.day != plan.day) return@LaunchedEffect
+        val events = before.rows.mapNotNull { (it as? DayFill.Row.Locked)?.event?.id }.toSet()
+        // Another person's calendar moves nothing in the owner's plan, so it is no news.
+        val newEvent = plan.rows.mapNotNull { (it as? DayFill.Row.Locked)?.takeIf { r -> r.from == null }?.event }.firstOrNull { it.id !in events && it.id > 0 }
+        val urgent = before.placed.map { it.item.id }.toSet() + before.later.map { it.item.id }
+        val newUrgent = (plan.placed.map { it.item } + plan.later.map { it.item }).firstOrNull { it.kind == DayFill.Kind.URGENT && it.id !in urgent }
+        val what = when {
+            newUrgent != null -> tr("มีงานด่วนเพิ่ม: ", "New urgent work: ") + newUrgent.title
+            newEvent != null -> tr("มีนัดใหม่ในปฏิทิน: ", "New event: ") + newEvent.title
+            else -> null
+        }
+        if (what != null) vm.fillNews(DayFill.news(what, before, plan))
+    }
+}
+
+/**
+ * Slim mode hides the today page, and with it the only place that planned the day: this plans it the same way
+ * ([rememberDayPlan], [DayPlanUpkeep]) without drawing anything, so the lock card, the reminder at a taken slot and
+ * the lines that follow keep working as with the page shown. The clock moves on at every minute, as the page's does.
+ */
+@Composable
+fun DayPlanKeeper(state: UiState, vm: TaskViewModel) {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
+            now = LocalDateTime.now()
+        }
+    }
+    val plan = rememberDayPlan(state, vm, now)
+    DayPlanUpkeep(state, vm, plan, now) { vm.fillInput(state, now) }
+}
+
+/**
  * The plan on the today page, in the Focus page timeline's look (owner's pick, 2026-10-30, mock Timeline): the day's
  * notices, the day in its parts (morning, afternoon, evening) with the red now line, blocks it works around as event
  * rows, the next task open on a soft band with its buttons, the free time kept clear, what moved to another day folded
@@ -231,41 +313,8 @@ fun DayFillCard(
     val times = remember { HashMap<String, Int>() }
     val planNow by rememberUpdatedState(plan)
     val nowNow by rememberUpdatedState(now.hour * 60 + now.minute)
-    // The reminder at a taken slot counts to when the plan stops: kept on the phone for it, once its memory is read.
-    LaunchedEffect(plan.day, plan.end, state.dayFill) { if (plan.day == now.date) vm.fillStop(plan.end) }
-    // The lock-screen card says what is on now and next from this same plan (owner's pick ก, 2026-11-01): a copy is
-    // kept each time the plan changes, and the card is redrawn when it does.
-    LaunchedEffect(plan) {
-        if (plan.day == now.date && LockCardMode.isOn(context) && LockPlanStore.save(context, LockPlan.of(plan))) {
-            // Redrawn now, and again when the next block starts or ends.
-            runCatching { LockCardNotifier.refresh(context) }.onFailure { WidgetLog.add("lockcard: redraw failed: $it") }
-            runCatching { app.omnitask.notify.Scheduler.widgetTick(context) }.onFailure { WidgetLog.add("lockcard: tick failed: $it") }
-        }
-    }
-    // Taken slots whose line no longer matches the plan: their reminder follows, or the plan lets go of a line the
-    // owner changed (written once, see TaskViewModel.fillFollow). Looked at again when one of its writes ends.
-    LaunchedEffect(plan.moves, plan.letGo, state.fillWrites) { vm.fillFollow(plan.moves, plan.letGo) }
-    // The look-ahead's rule 4 (switch on): today's own time, offered and done, kept on the phone.
-    // Looked at again after "ยังไม่ได้ทำ", which leaves the plan as it was.
-    LaunchedEffect(plan, LookAheadMode.on, state.dayFill.notYet) { if (LookAheadMode.on) vm.ownSeen(plan, input()) }
-    // A new event or a new urgent task changed the plan without a tap: say what moved.
-    var seen by remember { mutableStateOf<DayFill.Plan?>(null) }
-    LaunchedEffect(plan) {
-        val before = seen
-        seen = plan
-        if (before == null || before.day != plan.day) return@LaunchedEffect
-        val events = before.rows.mapNotNull { (it as? DayFill.Row.Locked)?.event?.id }.toSet()
-        // Another person's calendar moves nothing in the owner's plan, so it is no news.
-        val newEvent = plan.rows.mapNotNull { (it as? DayFill.Row.Locked)?.takeIf { r -> r.from == null }?.event }.firstOrNull { it.id !in events && it.id > 0 }
-        val urgent = before.placed.map { it.item.id }.toSet() + before.later.map { it.item.id }
-        val newUrgent = (plan.placed.map { it.item } + plan.later.map { it.item }).firstOrNull { it.kind == DayFill.Kind.URGENT && it.id !in urgent }
-        val what = when {
-            newUrgent != null -> tr("มีงานด่วนเพิ่ม: ", "New urgent work: ") + newUrgent.title
-            newEvent != null -> tr("มีนัดใหม่ในปฏิทิน: ", "New event: ") + newEvent.title
-            else -> null
-        }
-        if (what != null) vm.fillNews(DayFill.news(what, before, plan))
-    }
+    // What the plan keeps beside the page (the lock card's copy, the reminder at a taken slot, the lines that follow).
+    DayPlanUpkeep(state, vm, plan, now, input)
 
     val today = state.today
     val nowMin = now.hour * 60 + now.minute

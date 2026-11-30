@@ -78,7 +78,11 @@ private enum class Sheet { FILTER, SORT }
  * top. [layout] is null for the list. A view takes the whole screen, so on wide screens only the list keeps a reading width.
  */
 @Composable
-fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: (() -> Unit)? = null) {
+fun TasksScreen(
+    state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: (() -> Unit)? = null,
+    /** Slim mode on the side rail: the app's menu (vault folder, reload), which Focus carries otherwise. */
+    menu: (@Composable () -> Unit)? = null,
+) {
     val q = state.query
     // The view last used stays while the app is open, kept by the view model as the tab comes and goes.
     val layout = state.tasksLayout
@@ -111,6 +115,7 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSet
                 }, filled = searching)
                 // Slim mode: Settings has no tab, so its gear sits here (see Places.gearOnTasks).
                 onSettings?.let { SquareButton(Ic.gear, tr("ตั้งค่า", "Settings"), it) }
+                menu?.invoke()
             }
             if (searching) {
                 BasicTextField(

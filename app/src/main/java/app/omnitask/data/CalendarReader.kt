@@ -75,8 +75,8 @@ object CalendarReader {
             putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
             putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
         }
-        // The calendars read from Google directly (ids below zero) have no account on the phone to sync.
-        calendars(context).filter { it.isGoogle && it.id >= 0 }.map { it.account }.distinct().forEach { name ->
+        // The calendars read from Google directly have no account on the phone to sync.
+        calendars(context).filter { it.isGoogle && !it.direct }.map { it.account }.distinct().forEach { name ->
             runCatching { ContentResolver.requestSync(Account(name, "com.google"), CalendarContract.AUTHORITY, extras) }
         }
     }
@@ -91,6 +91,8 @@ object CalendarReader {
         val sync: Boolean = true,
         /** Where it comes from: "Google", "DAVx5", another account's name, or null for a calendar on the phone itself. */
         val source: String? = null,
+        /** Read from Google directly, not from the phone's store (see GoogleOnlyCalendars): view only. */
+        val direct: Boolean = false,
     )
 
     /** The account type's name for the owner to read; null for a calendar kept on the phone only. */
@@ -152,10 +154,14 @@ object CalendarReader {
                 }
             }
         }
-        // Calendars Google has that the phone lacks entirely, read from Google directly (see GoogleOnlyCalendars):
-        // listed with their switch in Omni, colour and label, never picked to add an event to.
+        // Calendars Google shows that the phone does not, read from Google directly (see GoogleOnlyCalendars):
+        // listed with their switch in Omni, colour and label, never picked to add an event to. A holiday calendar is
+        // known by its name or Google's id, as the phone's are, so its days stay red.
         GoogleOnlyCalendars.calendars(context).forEach { g ->
-            out += Calendar(id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false, source = "Google")
+            out += Calendar(
+                id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false,
+                holiday = isHolidayCalendar(g.name, g.googleId), source = "Google", direct = true,
+            )
         }
         return out
     }
@@ -311,7 +317,7 @@ object CalendarReader {
                 if (listOf(e.title.trim(), e.begin, e.end, e.allDay) in held) return@forEach
                 out += e
             }
-            // Events of the calendars the phone lacks, read from Google directly (see GoogleOnlyCalendars), as last read.
+            // Events of the calendars the phone does not show, read from Google directly (see GoogleOnlyCalendars), as last read.
             val google = GoogleOnlyCalendars.events(context)
             if (google.isNotEmpty()) out += GoogleOnly.inWindow(out, google, from, to, calendars, hidden, titleContains)
         }

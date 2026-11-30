@@ -421,15 +421,8 @@ fun FocusScreen(
 
         // The secretary's plan for the rest of today (Settings switch, off at first) takes the timeline's place.
         if (DayFillMode.on) item(key = "dayfill") {
-            LaunchedEffect(Unit) {
-                vm.fillLoad()
-                SleepMode.refresh(context)
-            }
-            // The look-ahead's own calendar read, as soon as its switch is on.
-            LaunchedEffect(LookAheadMode.on) { if (LookAheadMode.on && state.lookEvents == null) vm.lookLoad() }
-            val sleeps = SleepMode.forPlan
-            val sleepStatus = SleepMode.status
-            val plan = remember(state.tasks, state.events, state.dayFill, state.profile, state.calendars, state.daysOff, now, sleeps, sleepStatus, LookAheadMode.on, state.lookEvents) { vm.fillPlan(state, now) }
+            // Made the one way the plan is made (see rememberDayPlan), as slim mode's keeper does too.
+            val plan = rememberDayPlan(state, vm, now)
             DayFillCard(state, vm, plan, now, { vm.fillInput(state, now) }, asks.size, { asking = true }, onOpen) { reviewingTask = it }
         } else if (daySections.isNotEmpty() || overdueSection == null) item {
             Card {

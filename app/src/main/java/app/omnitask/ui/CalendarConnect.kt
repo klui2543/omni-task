@@ -48,6 +48,8 @@ fun CalendarConnect(state: UiState, vm: TaskViewModel, modifier: Modifier = Modi
     val sync = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.calendarChanged() }
     if (!calendarConnectShows(state)) return
     val access = state.calendarAccess == true
+    // The phone's own calendars: the ones read from Google directly are not on the phone.
+    val onPhone = state.calendars.filter { !it.direct }
 
     Card(modifier, color = C.accentDeep, border = C.accentLine) {
         Column(Modifier.padding(14.dp)) {
@@ -62,8 +64,8 @@ fun CalendarConnect(state: UiState, vm: TaskViewModel, modifier: Modifier = Modi
                     tr(
                         "เปิด ตั้งค่า > ผู้ใช้และบัญชี > Google > ซิงค์ \"ปฏิทิน\" แล้วกลับมาที่แอป",
                         "Open Settings > Users & accounts > Google > sync \"Calendar\", then come back to the app",
-                    ) + if (state.calendars.isNotEmpty()) {
-                        tr("\nตอนนี้เห็น ${state.calendars.size} ปฏิทิน แต่ไม่ใช่ของ Google", "\nFound ${state.calendars.size} calendars, but none from Google")
+                    ) + if (onPhone.isNotEmpty()) {
+                        tr("\nตอนนี้เห็น ${onPhone.size} ปฏิทิน แต่ไม่ใช่ของ Google", "\nFound ${onPhone.size} calendars, but none from Google")
                     } else {
                         ""
                     }
@@ -87,10 +89,13 @@ fun CalendarConnect(state: UiState, vm: TaskViewModel, modifier: Modifier = Modi
     }
 }
 
-/** Whether [CalendarConnect] has something to say: calendar access not given yet, or given but no Google calendar found. */
+/**
+ * Whether [CalendarConnect] has something to say: calendar access not given yet, or given but no Google calendar on
+ * the phone (the ones read from Google directly do not count: the phone's sync is still off).
+ */
 fun calendarConnectShows(state: UiState): Boolean {
     val access = state.calendarAccess ?: return false
-    return !(access && state.calendars.any { it.isGoogle })
+    return !(access && state.calendars.any { it.isGoogle && !it.direct })
 }
 
 /**
@@ -111,8 +116,9 @@ fun CalendarRows(choices: CalendarChoices, mark: Long? = null, byAccount: Boolea
         // By account: a heading each time the account changes, so whose calendars these are is clear.
         if (byAccount && cal.account != lastAccount) {
             lastAccount = cal.account
+            // The calendars read from Google directly are under "Google" alone, not "Google (Google)".
             Text(
-                cal.account.ifBlank { tr("ไม่ระบุบัญชี", "No account") } + (cal.source?.let { " ($it)" } ?: ""),
+                cal.account.ifBlank { tr("ไม่ระบุบัญชี", "No account") } + (cal.source?.takeIf { !cal.direct }?.let { " ($it)" } ?: ""),
                 Modifier.padding(top = 10.dp), color = C.accentText, fontSize = TS.caption, fontWeight = FontWeight.SemiBold,
             )
         }
@@ -125,9 +131,10 @@ fun CalendarRows(choices: CalendarChoices, mark: Long? = null, byAccount: Boolea
                 Text(cal.name.ifBlank { cal.account }, color = if (cal.id == mark) C.accentText else C.text, fontSize = TS.body)
                 val notes = listOfNotNull(
                     CalendarStyles.label(cal.id)?.let { tr("ป้าย: $it", "Label: $it") },
+                    // A calendar read from Google directly says so, and that it is view only.
+                    if (cal.direct) tr("อ่านจาก Google ตรง ดูได้อย่างเดียว", "Read straight from Google, view only")
                     // Which of the same-named calendars this is: the account's own (Google) or the one DAVx5 brings.
-                    // A calendar read from Google directly has "Google" as both: said once.
-                    cal.source?.let { s -> cal.account.takeIf { it.isNotBlank() && it != cal.name && it != s }?.let { "$s, $it" } ?: s }
+                    else cal.source?.let { s -> cal.account.takeIf { it.isNotBlank() && it != cal.name }?.let { "$s, $it" } ?: s }
                         ?: cal.account.takeIf { it.isNotBlank() && it != cal.name },
                     if (cal.id == mark) tr("นัดที่แตะมาจากปฏิทินนี้", "The event you tapped is in this one") else null,
                 )

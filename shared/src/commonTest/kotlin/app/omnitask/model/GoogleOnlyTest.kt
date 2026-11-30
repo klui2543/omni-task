@@ -4,6 +4,7 @@ import app.omnitask.notify.CalendarEvent
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -14,33 +15,66 @@ class GoogleOnlyTest {
     private fun at(text: String) = LocalDateTime.parse(text)
 
     @Test
-    fun onlyCalendarsThePhoneLacksAndGoogleShowsAreKept() {
+    fun calendarsGoogleShowsAndThePhoneDoesNotAreKept() {
         val listed = listOf(
-            GoogleOnly.Listed("me@gmail.com", "me@gmail.com"),                              // the phone syncs it
-            GoogleOnly.Listed("job123@group.calendar.google.com", "Job"),                  // subscribed, never reached the phone
-            GoogleOnly.Listed("hiddenOnPhone@group.calendar.google.com", "Hidden here"),   // on the phone, switched off there
-            GoogleOnly.Listed("unticked@group.calendar.google.com", "Unticked", hidden = true),
+            GoogleOnly.Listed("me@gmail.com", "me@gmail.com"),                                  // the phone shows it
+            GoogleOnly.Listed("job123@group.calendar.google.com", "Job"),                      // subscribed, never reached the phone
+            GoogleOnly.Listed("hiddenOnPhone@group.calendar.google.com", "Hidden here"),       // on the phone, VISIBLE off there
+            GoogleOnly.Listed("notSynced@group.calendar.google.com", "Not synced"),            // on the phone, SYNC_EVENTS off there
+            GoogleOnly.Listed("Case@Group.Calendar.Google.com", "Case"),                       // the phone shows it, in lower case
+            GoogleOnly.Listed("unticked@group.calendar.google.com", "Unticked", selected = false), // unticked in Google Calendar
+            GoogleOnly.Listed("hiddenInList@group.calendar.google.com", "Hidden in Google", hidden = true),
             GoogleOnly.Listed("gone@group.calendar.google.com", "Gone", deleted = true),
-            GoogleOnly.Listed("Case@Group.Calendar.Google.com", "Case"),                   // the phone holds it in lower case
+            GoogleOnly.Listed("busy@group.calendar.google.com", "Free/busy only", accessRole = "freeBusyReader"),
+            GoogleOnly.Listed("shared@group.calendar.google.com", "Shared", accessRole = "reader"),
         )
-        // Google's ids of every phone calendar from a Google account, shown on the phone or not.
-        val phone = setOf("me@gmail.com", "hiddenonphone@group.calendar.google.com", "case@group.calendar.google.com")
+        // Google's id of each phone calendar from a Google account, with whether the phone shows it (VISIBLE and SYNC_EVENTS).
+        val phone = mapOf(
+            "me@gmail.com" to true,
+            "hiddenonphone@group.calendar.google.com" to false,
+            "notsynced@group.calendar.google.com" to false,
+            "case@group.calendar.google.com" to true,
+        )
         val picked = GoogleOnly.pick(listed, phone)
-        assertEquals(listOf("job123@group.calendar.google.com"), picked.map { it.googleId })
-        assertEquals("Job", picked.single().name)
+        assertEquals(
+            listOf("job123@group.calendar.google.com", "hiddenOnPhone@group.calendar.google.com", "notSynced@group.calendar.google.com", "shared@group.calendar.google.com"),
+            picked.map { it.googleId },
+        )
+        assertEquals("Job", picked.first().name)
     }
 
     @Test
-    fun nothingListedOrEverythingOnThePhoneGivesNone() {
-        assertEquals(emptyList(), GoogleOnly.pick(emptyList(), setOf("me@gmail.com")))
-        assertEquals(emptyList(), GoogleOnly.pick(listOf(GoogleOnly.Listed("me@gmail.com", "Me")), setOf("me@gmail.com")))
+    fun nothingListedOrEverythingShownOnThePhoneGivesNone() {
+        assertEquals(emptyList(), GoogleOnly.pick(emptyList(), mapOf("me@gmail.com" to true)))
+        assertEquals(emptyList(), GoogleOnly.pick(listOf(GoogleOnly.Listed("me@gmail.com", "Me")), mapOf("me@gmail.com" to true)))
+        // The same calendar hidden on the phone is read from Google, so it is not lost.
+        assertEquals(1, GoogleOnly.pick(listOf(GoogleOnly.Listed("me@gmail.com", "Me")), mapOf("me@gmail.com" to false)).size)
+    }
+
+    @Test
+    fun shownInGoogleReadsTheListAsTheWebAppDoes() {
+        // web/src/calendar.ts: selected !== false, and the list asked with minAccessRole=reader.
+        assertTrue(GoogleOnly.shownInGoogle(GoogleOnly.Listed("a@x", "A")))                          // selected left out
+        assertTrue(GoogleOnly.shownInGoogle(GoogleOnly.Listed("a@x", "A", selected = true)))
+        assertFalse(GoogleOnly.shownInGoogle(GoogleOnly.Listed("a@x", "A", selected = false)))
+        listOf("reader", "writer", "owner").forEach { assertTrue(GoogleOnly.shownInGoogle(GoogleOnly.Listed("a@x", "A", accessRole = it))) }
+        assertFalse(GoogleOnly.shownInGoogle(GoogleOnly.Listed("a@x", "A", accessRole = "freeBusyReader")))
+        assertEquals("reader", GoogleOnly.MIN_ACCESS_ROLE)
+    }
+
+    @Test
+    fun appCalendarIdsAreToldFromThePhonesAndTheEventsStillToSync() {
+        assertTrue(GoogleOnly.isAppCalendar(GoogleOnly.appId("job@x")))
+        assertFalse(GoogleOnly.isAppCalendar(3))
+        assertFalse(GoogleOnly.isAppCalendar(0))
+        assertFalse(GoogleOnly.isAppCalendar(Int.MIN_VALUE.toLong()))
     }
 
     @Test
     fun appIdsStayTheSameAreBelowZeroAndApart() {
         val listed = (1..500).map { GoogleOnly.Listed("cal$it@group.calendar.google.com", "Cal $it") }
-        val first = GoogleOnly.pick(listed, emptySet())
-        val again = GoogleOnly.pick(listed.reversed(), emptySet())
+        val first = GoogleOnly.pick(listed, emptyMap())
+        val again = GoogleOnly.pick(listed.reversed(), emptyMap())
         // The same id for the same calendar on every start, whatever order Google lists them in.
         assertEquals(first.associate { it.googleId to it.appId }, again.associate { it.googleId to it.appId })
         assertEquals(GoogleOnly.appId("cal1@group.calendar.google.com"), first.first { it.googleId == "cal1@group.calendar.google.com" }.appId)
@@ -53,7 +87,7 @@ class GoogleOnlyTest {
     @Test
     fun idsThatWouldMeetAreToldApart() {
         // Two spellings of one id are one calendar; listed twice, it is kept once.
-        val twice = GoogleOnly.pick(listOf(GoogleOnly.Listed("a@x", "A"), GoogleOnly.Listed("A@X", "A again")), emptySet())
+        val twice = GoogleOnly.pick(listOf(GoogleOnly.Listed("a@x", "A"), GoogleOnly.Listed("A@X", "A again")), emptyMap())
         assertEquals(1, twice.size)
         val events = setOf(GoogleOnly.eventId("a@x", "e1"), GoogleOnly.eventId("a@x", "e2"), GoogleOnly.eventId("b@x", "e1"))
         assertEquals(3, events.size)
@@ -65,8 +99,9 @@ class GoogleOnlyTest {
     fun googlesListIsReadWithItsOwnNamesAndFlags() {
         val body = """
             {"items":[
-              {"id":"me@gmail.com","summary":"me@gmail.com"},
-              {"id":"job@group.calendar.google.com","summary":"Work shifts","summaryOverride":"Job"},
+              {"id":"me@gmail.com","summary":"me@gmail.com","selected":true,"accessRole":"owner"},
+              {"id":"job@group.calendar.google.com","summary":"Work shifts","summaryOverride":"Job","accessRole":"reader"},
+              {"id":"off@group.calendar.google.com","summary":"Off","selected":false},
               {"id":"x@group.calendar.google.com","summary":"X","hidden":true},
               {"id":"y@group.calendar.google.com","deleted":true},
               {"summary":"no id"}
@@ -76,8 +111,9 @@ class GoogleOnlyTest {
         assertEquals("p2", next)
         assertEquals(
             listOf(
-                GoogleOnly.Listed("me@gmail.com", "me@gmail.com"),
-                GoogleOnly.Listed("job@group.calendar.google.com", "Job"),
+                GoogleOnly.Listed("me@gmail.com", "me@gmail.com", accessRole = "owner"),
+                GoogleOnly.Listed("job@group.calendar.google.com", "Job", accessRole = "reader"),
+                GoogleOnly.Listed("off@group.calendar.google.com", "Off", selected = false),
                 GoogleOnly.Listed("x@group.calendar.google.com", "X", hidden = true),
                 GoogleOnly.Listed("y@group.calendar.google.com", "y@group.calendar.google.com", deleted = true),
             ),

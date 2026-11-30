@@ -12,16 +12,37 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Calendars Google has that the phone's calendar store lacks entirely, such as one the owner subscribed to on the web
- * ("Job") that the Google Calendar app shows but the phone never synced. The app asks Google for its calendar list,
- * keeps the ones no phone calendar is a copy of and Google does not hide, and reads their events straight from
- * Google, read only (owner, 2026-11-30: "Read directly"). Here: which calendars count, their ids in the app, which of
- * their events show, which never ring Omni's reminders, and the copy kept on the phone so widgets see them too.
+ * Calendars Google shows the owner that the phone does not show, such as one the owner subscribed to ("Job"), ticked
+ * in the Google Calendar app (which reads Google itself) but missing from Omni. The app asks Google for its calendar
+ * list, keeps the ones Google shows (as the web app reads them) that no phone calendar shows, and reads their events
+ * straight from Google, read only (owner, 2026-11-30: "Read directly"). Here: which calendars count, their ids in the
+ * app, which of their events show, which never ring Omni's reminders, and the copy kept on the phone so widgets see
+ * them too.
  */
 object GoogleOnly {
 
-    /** One calendar in Google's calendar list for the signed-in account. */
-    data class Listed(val id: String, val name: String, val hidden: Boolean = false, val deleted: Boolean = false)
+    /**
+     * One calendar in Google's calendar list for the signed-in account. [selected] is Google's "selected" (ticked in
+     * Google Calendar), true when Google leaves it out, as the web app reads it; [accessRole] Google's access role,
+     * null when Google leaves it out.
+     */
+    data class Listed(
+        val id: String, val name: String, val hidden: Boolean = false, val deleted: Boolean = false,
+        val selected: Boolean = true, val accessRole: String? = null,
+    )
+
+    /** The least access asked for in Google's calendar list (its minAccessRole), as the web app asks (web/src/calendar.ts). */
+    const val MIN_ACCESS_ROLE = "reader"
+
+    /** Google's access roles that can read a calendar's events: [MIN_ACCESS_ROLE] and up (not "freeBusyReader"). */
+    private val READS = setOf("reader", "writer", "owner")
+
+    /**
+     * Whether Google shows [c] to the owner, as the web app reads its list (selected not false, at least reader):
+     * ticked in Google Calendar, not hidden or deleted, and its events readable.
+     */
+    fun shownInGoogle(c: Listed): Boolean =
+        c.selected && !c.hidden && !c.deleted && c.id.isNotBlank() && (c.accessRole == null || c.accessRole in READS)
 
     /** One calendar read from Google: [appId] its id in the app (below zero), [googleId] Google's id, [name] its name. */
     data class Cal(val appId: Long, val googleId: String, val name: String)
@@ -55,6 +76,9 @@ object GoogleOnly {
         return h
     }
 
+    /** Whether [calendarId] is the app's id of a calendar read from Google ([appId]), not a phone calendar's id. */
+    fun isAppCalendar(calendarId: Long): Boolean = calendarId <= TOP
+
     /** The app's id for Google's calendar [googleId]: the same on every start, below [TOP]. */
     fun appId(googleId: String): Long = TOP - (hash(googleId.trim().lowercase()) and 0x3fffffffffffffffL)
 
@@ -62,14 +86,17 @@ object GoogleOnly {
     fun eventId(googleId: String, eventId: String): Long = TOP - (hash(googleId.trim().lowercase() + "\n" + eventId) and 0x3fffffffffffffffL)
 
     /**
-     * The calendars of [listed] the phone lacks: not hidden or deleted in Google, and none of [onPhone] (Google's ids
-     * of every phone calendar from a Google account, shown or not) is the same calendar. In Google's order, each id
-     * once. Two ids that would meet (as good as never) are told apart in the order of Google's ids, so each start
-     * gives the same answer.
+     * The calendars of [listed] to read from Google: shown in Google ([shownInGoogle]) and not shown by the phone.
+     * [onPhone] holds Google's id of each phone calendar from a Google account, with whether the phone shows it
+     * (VISIBLE and SYNC_EVENTS both on); one the phone shows stays the phone's, so nothing is listed twice, while one
+     * the phone lacks, hides or no longer syncs is read from Google (the Google Calendar app may not use the phone's
+     * store, so the phone's row can be stale). In Google's order, each id once. Two ids that would meet (as good as
+     * never) are told apart in the order of Google's ids, so each start gives the same answer.
      */
-    fun pick(listed: List<Listed>, onPhone: Set<String>): List<Cal> {
-        val phone = onPhone.map { it.trim().lowercase() }.toSet()
-        val kept = listed.filter { !it.hidden && !it.deleted && it.id.isNotBlank() && it.id.trim().lowercase() !in phone }
+    fun pick(listed: List<Listed>, onPhone: Map<String, Boolean>): List<Cal> {
+        val shownOnPhone = HashSet<String>()
+        onPhone.forEach { (id, shown) -> if (shown) shownOnPhone += id.trim().lowercase() }
+        val kept = listed.filter { shownInGoogle(it) && it.id.trim().lowercase() !in shownOnPhone }
             .distinctBy { it.id.trim().lowercase() }
         val ids = HashMap<String, Long>()
         val used = HashSet<Long>()
@@ -123,7 +150,9 @@ object GoogleOnly {
             val o = el as? JsonObject ?: return@mapNotNull null
             val id = o.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val name = o.text("summaryOverride")?.takeIf { it.isNotBlank() } ?: o.text("summary")?.takeIf { it.isNotBlank() } ?: id
-            Listed(id, name, hidden = o.flag("hidden"), deleted = o.flag("deleted"))
+            // "selected" left out reads as ticked, as the web app reads it (selected !== false).
+            val selected = (o["selected"] as? JsonPrimitive)?.booleanOrNull != false
+            Listed(id, name, hidden = o.flag("hidden"), deleted = o.flag("deleted"), selected = selected, accessRole = o.text("accessRole"))
         }
         return out to root.text("nextPageToken")?.takeIf { it.isNotEmpty() }
     }

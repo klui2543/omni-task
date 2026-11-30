@@ -134,7 +134,7 @@ object GoogleCalendarCheck {
         cached = next
         pending = nextPending
         prefs(app).edit().putStringSet(KEY_GONE, next.map { it.toString() }.toSet()).apply()
-        // Calendars Google has and the phone lacks entirely (see GoogleOnlyCalendars), read in the same round.
+        // Calendars Google shows and the phone does not (see GoogleOnlyCalendars), read in the same round.
         val extra = GoogleOnlyCalendars.refresh(app, token) { google ->
             live(app, token, google, from, to)?.map { GoogleOnly.Live(it.id, it.title, it.begin, it.end, it.allDay, it.plain) }
         }

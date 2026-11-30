@@ -12,8 +12,8 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Calendars Google has that the phone's calendar store lacks entirely, such as the owner's subscribed "Job", which the
- * Google Calendar app shows (it reads Google itself) while the phone never synced it ([GoogleOnly]). They are read
+ * Calendars Google shows the owner that the phone does not show (lacks, hides or no longer syncs), such as the owner's
+ * subscribed "Job", which the Google Calendar app shows (it reads Google itself) while Omni never had it ([GoogleOnly]). They are read
  * straight from Google in the same round as [GoogleCalendarCheck.refresh] (the app coming to the front, pull to
  * refresh), with the Drive sign-in's read-only calendar access. What was read is kept in a file, so the widgets and
  * the lock card see it in a process of their own. Read only: nothing is written to any calendar or note.
@@ -24,6 +24,9 @@ object GoogleOnlyCalendars {
     private const val FILE = "google-only-calendars.json"
 
     @Volatile private var copy: GoogleOnly.Copy? = null
+
+    /** One write of the kept copy at a time: two rounds at once (pull to refresh while coming to the front) would race. */
+    private val writing = Any()
 
     private val client by lazy {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
@@ -53,21 +56,31 @@ object GoogleOnlyCalendars {
         return GoogleOnly.decode(text) ?: GoogleOnly.Copy.EMPTY.also { Log.w(TAG, "the kept copy could not be read back (${text.length} chars)") }
     }
 
-    /** Writes the copy beside the old one, then puts it in its place, so a cut write never leaves half a file. */
-    private fun save(context: Context, next: GoogleOnly.Copy): Boolean {
+    /**
+     * Keeps [next] as the copy: in memory, and in the file when [write] (false when nothing changed). The file is
+     * written beside the old one under a name of its own, then put in its place, so a cut write never leaves half a
+     * file, and one write at a time. False when the file could not be written (the copy in memory is still [next]).
+     */
+    internal fun keep(context: Context, next: GoogleOnly.Copy, write: Boolean = true): Boolean = synchronized(writing) {
+        copy = next
+        if (!write) return@synchronized true
         val f = file(context)
-        val tmp = File(f.parentFile, "$FILE.tmp")
-        return runCatching {
-            tmp.writeText(GoogleOnly.encode(next))
-            check(tmp.renameTo(f)) { "rename failed" }
-        }.onFailure { Log.w(TAG, "could not keep the copy", it) }.isSuccess
+        var tmp: File? = null
+        runCatching {
+            val t = File.createTempFile("$FILE.", ".tmp", f.parentFile).also { tmp = it }
+            t.writeText(GoogleOnly.encode(next))
+            check(t.renameTo(f)) { "rename failed" }
+        }.onFailure {
+            Log.w(TAG, "could not keep the copy", it)
+            tmp?.let { t -> if (t.exists() && !t.delete()) Log.w(TAG, "could not remove ${t.name}") }
+        }.isSuccess
     }
 
     /** How a round went: whether anything changed, and a line for the check's status, in Thai and English. */
     class Outcome(val changed: Boolean, val th: String, val en: String)
 
     /**
-     * Asks Google for its calendar list, keeps the calendars the phone lacks and reads their events with [live] (null
+     * Asks Google for its calendar list, keeps the calendars Google shows and the phone does not ([GoogleOnly.pick]) and reads their events with [live] (null
      * when Google did not answer for that calendar). Whatever can't be asked keeps what was read before: a list that
      * can't be read keeps the whole copy, a calendar that doesn't answer keeps its own events. Blocks: call it off the
      * main thread.
@@ -94,10 +107,9 @@ object GoogleOnlyCalendars {
         }
         val next = GoogleOnly.Copy(picked, events)
         val changed = next != before
-        val saved = !changed || save(app, next)
-        copy = next
-        val th = StringBuilder("ปฏิทินที่เครื่องไม่มี อ่านจาก Google ตรง ${picked.size} ปฏิทิน ${events.size} นัด")
-        val en = StringBuilder("Calendars the phone lacks, read from Google: ${picked.size}, with ${events.size} events.")
+        val saved = keep(app, next, write = changed)
+        val th = StringBuilder("ปฏิทินที่เครื่องไม่แสดง อ่านจาก Google ตรง ${picked.size} ปฏิทิน ${events.size} นัด")
+        val en = StringBuilder("Calendars the phone does not show, read from Google: ${picked.size}, with ${events.size} events.")
         if (failed.isNotEmpty()) {
             th.append(" อ่าน ${failed.joinToString(", ")} ไม่ได้ ใช้สำเนาเดิม")
             en.append(" ${failed.joinToString(", ")} did not answer and keep their last copy.")
@@ -110,19 +122,25 @@ object GoogleOnlyCalendars {
     }
 
     /**
-     * Google's id of every phone calendar from a Google account, shown on the phone or not, switched off in Omni or
-     * not. Null when the phone's calendar store can't be read: then every Google calendar would look missing.
+     * Google's id of every phone calendar from a Google account, switched off in Omni or not, with whether the phone
+     * shows it (VISIBLE and SYNC_EVENTS both on; one id on two rows counts as shown when either is). Null when the
+     * phone's calendar store can't be read: then every Google calendar would look missing.
      */
-    private fun phoneGoogleIds(context: Context): Set<String>? = runCatching {
+    private fun phoneGoogleIds(context: Context): Map<String, Boolean>? = runCatching {
         context.contentResolver.query(
             CalendarContract.Calendars.CONTENT_URI,
-            arrayOf(CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.ACCOUNT_TYPE),
+            arrayOf(
+                CalendarContract.Calendars.OWNER_ACCOUNT, CalendarContract.Calendars.ACCOUNT_TYPE,
+                CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS,
+            ),
             null, null, null,
         )?.use { c ->
-            val out = HashSet<String>()
+            val out = HashMap<String, Boolean>()
             while (c.moveToNext()) {
                 val owner = c.getString(0)
-                if (c.getString(1) == "com.google" && !owner.isNullOrBlank()) out += owner
+                if (c.getString(1) != "com.google" || owner.isNullOrBlank()) continue
+                val shown = c.getInt(2) == 1 && c.getInt(3) == 1
+                out[owner] = (out[owner] ?: false) || shown
             }
             out
         }
@@ -135,8 +153,9 @@ object GoogleOnlyCalendars {
         do {
             val url = "https://www.googleapis.com/calendar/v3/users/me/calendarList".toHttpUrl().newBuilder()
                 .addQueryParameter("maxResults", "250")
-                .addQueryParameter("showHidden", "true")
-                .addQueryParameter("fields", "items(id,summary,summaryOverride,hidden,deleted),nextPageToken")
+                // As the web app asks (web/src/calendar.ts): calendars whose events can be read, hidden ones left out.
+                .addQueryParameter("minAccessRole", GoogleOnly.MIN_ACCESS_ROLE)
+                .addQueryParameter("fields", "items(id,summary,summaryOverride,hidden,deleted,selected,accessRole),nextPageToken")
                 .apply { page?.let { addQueryParameter("pageToken", it) } }
                 .build()
             val body = runCatching {

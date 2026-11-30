@@ -46,8 +46,11 @@ object Places {
     /** One spot on the phone's bottom bar, left to right; [ADD] is the + in the middle (hold it to speak). */
     enum class Dock { FOCUS, TASKS, ADD, PROJECTS, SECRETARY, SETTINGS }
 
-    /** The pages slim mode hides. */
+    /** The pages slim mode hides from the tabs. */
     private val HIDDEN = setOf(Screen.FOCUS, Screen.PROJECTS, Screen.AI)
+
+    /** The hidden pages nothing in slim mode opens; the assistant's page is still opened by hand (widget, Settings, quick add). */
+    private val UNREACHED = setOf(Screen.FOCUS, Screen.PROJECTS)
 
     /** The page the app opens on. */
     fun start(slim: Boolean): Screen = if (slim) Screen.TASKS else Screen.FOCUS
@@ -60,8 +63,26 @@ object Places {
     /** The pages on the side rail, under its + (Settings is in the rail's menu, or the gear on Tasks in slim mode). */
     fun rail(slim: Boolean): List<Screen> = Screen.entries.filter { it != Screen.MORE && !(slim && it in HIDDEN) }
 
-    /** Where a jump to [target] made by the app itself (a widget's request) lands: in slim mode never a hidden page. */
-    fun land(target: Screen, slim: Boolean): Screen = if (slim && target in HIDDEN) Screen.TASKS else target
+    /**
+     * The page to show once the switch is read: [screen] as it was, except in slim mode a page nothing there opens
+     * (Today, Projects), and, the moment slim mode is [switchedOn], any hidden page, the assistant's too. The
+     * assistant's page opened by hand stays when the page is made again (the phone unfolded or turned).
+     */
+    fun settle(screen: Screen, slim: Boolean, switchedOn: Boolean): Screen = when {
+        !slim -> screen
+        screen in UNREACHED -> Screen.TASKS
+        switchedOn && screen in HIDDEN -> Screen.TASKS
+        else -> screen
+    }
+
+    /**
+     * Whether the day is planned without the today page (see DayPlanKeeper): in slim mode, which hides that page.
+     * Off, only the today page plans it, as before.
+     */
+    fun keepsPlan(screen: Screen, slim: Boolean): Boolean = slim && screen != Screen.FOCUS
+
+    /** Whether the Tasks page carries the app's menu: in slim mode, where Focus (which carries it) is hidden. */
+    fun menuOnTasks(slim: Boolean): Boolean = slim
 
     /** Whether the back button leads somewhere from [screen], and that place: the page the app opens on. */
     fun back(screen: Screen, slim: Boolean): Screen? = start(slim).takeIf { it != screen }
@@ -83,9 +104,13 @@ fun SlimSetting(context: Context) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             SettingSwitch(
                 tr("โหมดเรียบ", "Slim mode"),
-                tr(
-                    "เปิดแอปมาเจอหน้างาน ซ่อนแท็บ วันนี้ โปรเจกต์ เลขา ปิดแล้วกลับมาเหมือนเดิม",
-                    "Opens on Tasks and hides the Today, Projects and Secretary tabs. Switch off to go back.",
+                // The tabs it hides, as each look names them; Settings moves to the gear on Tasks in both.
+                if (NewLook.on) tr(
+                    "เปิดแอปมาเจอหน้างาน ซ่อนแท็บ วันนี้ โปรเจกต์ เลขา ตั้งค่าอยู่ที่เฟืองบนหน้างาน ปิดแล้วกลับมาเหมือนเดิม",
+                    "Opens on Tasks and hides the Today, Projects and Secretary tabs. Settings is the gear on Tasks. Switch off to go back.",
+                ) else tr(
+                    "เปิดแอปมาเจอหน้างาน ซ่อนแท็บ โฟกัส โปรเจกต์ ตั้งค่า และแถบถามผู้ช่วย ตั้งค่าอยู่ที่เฟืองบนหน้างาน ปิดแล้วกลับมาเหมือนเดิม",
+                    "Opens on Tasks and hides the Focus, Projects and Settings tabs and the assistant line. Settings is the gear on Tasks. Switch off to go back.",
                 ),
                 SlimMode.on,
             ) { SlimMode.set(context, it) }

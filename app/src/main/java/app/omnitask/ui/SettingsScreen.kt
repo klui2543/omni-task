@@ -269,8 +269,8 @@ fun SettingsScreen(
                         CalendarRows(calendars, byAccount = newLook)
                         Text(
                             tr(
-                                "เลือกได้เฉพาะปฏิทินที่เปิดแสดงไว้ในแอปปฏิทินของเครื่อง ปฏิทินที่ปิดตรงนี้จะไม่โผล่ในปฏิทินเดือน แกนต์ ไทม์ไลน์ วิดเจ็ต การแจ้งเตือน และผู้ช่วย",
-                                "Only calendars switched on in the phone's calendar app are listed. A calendar turned off here is left out of the month view, Gantt, timeline, widgets, reminders and the assistant.",
+                                "เลือกได้เฉพาะปฏิทินที่เปิดแสดงไว้ในแอปปฏิทินของเครื่อง และปฏิทินที่อ่านจาก Google ตรง ปฏิทินที่ปิดตรงนี้จะไม่โผล่ในปฏิทินเดือน แกนต์ ไทม์ไลน์ วิดเจ็ต การแจ้งเตือน และผู้ช่วย",
+                                "Only calendars switched on in the phone's calendar app, and those read straight from Google, are listed. A calendar turned off here is left out of the month view, Gantt, timeline, widgets, reminders and the assistant.",
                             ),
                             Modifier.padding(bottom = 12.dp), color = C.muted, fontSize = TS.caption,
                         )
