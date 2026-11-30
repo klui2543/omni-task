@@ -41,10 +41,27 @@ class GoogleOnlyCalendarsTest {
 
     @Before fun allow() {
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
+        GoogleReadMode.set(app, true)
     }
 
     @After fun clear() {
         GoogleOnlyCalendars.keep(app, GoogleOnly.Copy.EMPTY)
+        GoogleReadMode.set(app, false)
+    }
+
+    @Test
+    fun switchedOffNothingReadFromGoogleReachesTheViews() {
+        app.getSharedPreferences("omni-google-read", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        assertFalse(GoogleReadMode.isOn(app))
+        GoogleReadMode.set(app, true)
+        GoogleOnlyCalendars.keep(app, GoogleOnly.Copy(listOf(job), listOf(shift)))
+        GoogleReadMode.set(app, false)
+        // The switch starts off, and off, no screen, widget or reminder sees the calendars read from Google.
+        assertEquals(emptyList<CalendarEvent>(), CalendarReader.events(app, now, now.plusHours(1)))
+        assertTrue(CalendarReader.calendars(app).none { it.direct })
+        assertEquals(emptySet<Long>(), GoogleOnlyCalendars.ids(app))
+        GoogleReadMode.set(app, true)
+        assertEquals(listOf(shift), CalendarReader.events(app, now, now.plusHours(1)))
     }
 
     @Test

@@ -11,7 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import app.omnitask.ui.C
+import app.omnitask.ui.CrashDialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import app.omnitask.data.BehaviorLog
@@ -40,6 +46,22 @@ class MainActivity : ComponentActivity() {
         Lang.load(this)
         Appearance.load(this)
         Appearance.systemDark = systemDark()
+        // A crash last time: its report comes first, before the app's own screens and data are made, so a crash on
+        // every start still leaves a report the owner can copy (owner 30 Nov, the update that closed at once).
+        // Closing it opens the app as usual.
+        CrashLog.read(this)?.let { report ->
+            setContent {
+                OmniTheme {
+                    Box(Modifier.fillMaxSize().background(C.bg)) {
+                        CrashDialog(report) {
+                            CrashLog.clear(this@MainActivity)
+                            recreate()
+                        }
+                    }
+                }
+            }
+            return
+        }
         setContent {
             // Follows the phone's dark mode while the app is open, and keeps the bar icons readable.
             val phoneDark = isSystemInDarkTheme()

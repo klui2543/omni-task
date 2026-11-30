@@ -32,8 +32,11 @@ object GoogleOnlyCalendars {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
     }
 
-    /** What was last read from Google, from memory or else from the file. */
-    fun copy(context: Context): GoogleOnly.Copy = copy ?: synchronized(this) { copy ?: load(context).also { copy = it } }
+    /** What was last read from Google, from memory or else from the file; nothing while [GoogleReadMode] is off. */
+    fun copy(context: Context): GoogleOnly.Copy {
+        if (!GoogleReadMode.isOn(context)) return GoogleOnly.Copy.EMPTY
+        return copy ?: synchronized(this) { copy ?: load(context).also { copy = it } }
+    }
 
     /** The calendars read from Google, with their ids in the app (below zero). */
     fun calendars(context: Context): List<GoogleOnly.Cal> = copy(context).calendars
@@ -97,6 +100,8 @@ object GoogleOnlyCalendars {
      */
     internal fun refresh(context: Context, token: String, live: (String) -> List<GoogleOnly.Live>?): Outcome {
         val app = context.applicationContext
+        // Switched off (the default): Google is not asked, and the kept copy is left as it is.
+        if (!GoogleReadMode.isOn(app)) return Outcome(false, "", "")
         val before = copy(app)
         val kept = before.calendars.size
         val phone = phoneGoogleIds(app)

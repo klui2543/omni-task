@@ -776,7 +776,7 @@ private const val TWO_PANE_DP = 720
 
 /** Shown once after a crash: the report can be copied or shared, so the bug can be fixed from the real error. */
 @Composable
-private fun CrashDialog(report: String, onDismiss: () -> Unit) {
+internal fun CrashDialog(report: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     AlertDialog(

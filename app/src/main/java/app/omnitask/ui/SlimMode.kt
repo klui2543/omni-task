@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -114,6 +115,31 @@ fun SlimSetting(context: Context) {
                 ),
                 SlimMode.on,
             ) { SlimMode.set(context, it) }
+        }
+    }
+}
+
+/**
+ * The Settings switch for the calendars read straight from Google (see GoogleReadMode), off until switched on.
+ * [onChanged] reads the calendars again, so every screen follows at once.
+ */
+@Composable
+fun GoogleReadSetting(context: Context, onChanged: () -> Unit) {
+    var on by remember { mutableStateOf(app.omnitask.data.GoogleReadMode.isOn(context)) }
+    Card {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SettingSwitch(
+                tr("อ่านปฏิทินจาก Google ตรง", "Read calendars straight from Google"),
+                tr(
+                    "ปฏิทินที่ Google แสดงแต่เครื่องไม่แสดง เช่น Job ดูได้อย่างเดียว และ Omni ไม่เตือน อัปเดตตอนเปิดแอปและดึงลงโหลดใหม่",
+                    "Calendars Google shows that the phone does not, such as Job. View only, and Omni does not remind. Updated when the app opens and on pull to refresh.",
+                ),
+                on,
+            ) {
+                app.omnitask.data.GoogleReadMode.set(context, it)
+                on = it
+                onChanged()
+            }
         }
     }
 }

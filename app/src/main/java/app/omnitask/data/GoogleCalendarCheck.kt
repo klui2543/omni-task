@@ -139,8 +139,8 @@ object GoogleCalendarCheck {
             live(app, token, google, from, to)?.map { GoogleOnly.Live(it.id, it.title, it.begin, it.end, it.allDay, it.plain) }
         }
         val time = java.time.LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
-        if (failed == null) note(app, "เช็กกับ Google แล้ว $time ซ่อน ${next.size} นัดที่ Google ลบแล้ว เพิ่ม ${nextPending.size} นัดที่เครื่องยังไม่ซิงก์ ${extra.th}", "Checked with Google at $time, hiding ${next.size} events Google deleted, adding ${nextPending.size} the phone has not synced. ${extra.en}")
-        else note(app, "เช็กกับ Google $time ได้ไม่ครบ ($failed) ${extra.th}", "Checked with Google at $time, not all calendars answered ($failed). ${extra.en}")
+        if (failed == null) note(app, "เช็กกับ Google แล้ว $time ซ่อน ${next.size} นัดที่ Google ลบแล้ว เพิ่ม ${nextPending.size} นัดที่เครื่องยังไม่ซิงก์ ${extra.th}".trim(), "Checked with Google at $time, hiding ${next.size} events Google deleted, adding ${nextPending.size} the phone has not synced. ${extra.en}".trim())
+        else note(app, "เช็กกับ Google $time ได้ไม่ครบ ($failed) ${extra.th}".trim(), "Checked with Google at $time, not all calendars answered ($failed). ${extra.en}".trim())
         return changed || extra.changed
     }
 
