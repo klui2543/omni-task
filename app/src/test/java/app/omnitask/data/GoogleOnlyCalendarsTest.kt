@@ -57,11 +57,11 @@ class GoogleOnlyCalendarsTest {
         GoogleOnlyCalendars.keep(app, GoogleOnly.Copy(listOf(job), listOf(shift)))
         GoogleReadMode.set(app, false)
         // The switch starts off, and off, no screen, widget or reminder sees the calendars read from Google.
-        assertEquals(emptyList<CalendarEvent>(), CalendarReader.events(app, now, now.plusHours(1)))
+        assertEquals(emptyList<CalendarEvent>(), CalendarReader.events(app, now, now.plusHours(3)))
         assertTrue(CalendarReader.calendars(app).none { it.direct })
         assertEquals(emptySet<Long>(), GoogleOnlyCalendars.ids(app))
         GoogleReadMode.set(app, true)
-        assertEquals(listOf(shift), CalendarReader.events(app, now, now.plusHours(1)))
+        assertEquals(listOf(shift), CalendarReader.events(app, now, now.plusHours(3)))
     }
 
     @Test
