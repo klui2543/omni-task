@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.CalendarContract
+import app.omnitask.model.GoogleOnly
 import app.omnitask.model.RealDay
 import app.omnitask.model.tr
 import app.omnitask.model.Recurrence
@@ -74,7 +75,8 @@ object CalendarReader {
             putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
             putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
         }
-        calendars(context).filter { it.isGoogle }.map { it.account }.distinct().forEach { name ->
+        // The calendars read from Google directly (ids below zero) have no account on the phone to sync.
+        calendars(context).filter { it.isGoogle && it.id >= 0 }.map { it.account }.distinct().forEach { name ->
             runCatching { ContentResolver.requestSync(Account(name, "com.google"), CalendarContract.AUTHORITY, extras) }
         }
     }
@@ -149,6 +151,11 @@ object CalendarReader {
                     )
                 }
             }
+        }
+        // Calendars Google has that the phone lacks entirely, read from Google directly (see GoogleOnlyCalendars):
+        // listed with their switch in Omni, colour and label, never picked to add an event to.
+        GoogleOnlyCalendars.calendars(context).forEach { g ->
+            out += Calendar(id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false, source = "Google")
         }
         return out
     }
@@ -304,6 +311,9 @@ object CalendarReader {
                 if (listOf(e.title.trim(), e.begin, e.end, e.allDay) in held) return@forEach
                 out += e
             }
+            // Events of the calendars the phone lacks, read from Google directly (see GoogleOnlyCalendars), as last read.
+            val google = GoogleOnlyCalendars.events(context)
+            if (google.isNotEmpty()) out += GoogleOnly.inWindow(out, google, from, to, calendars, hidden, titleContains)
         }
         return CalendarEvent.distinct(out)
     }

@@ -126,7 +126,8 @@ fun CalendarRows(choices: CalendarChoices, mark: Long? = null, byAccount: Boolea
                 val notes = listOfNotNull(
                     CalendarStyles.label(cal.id)?.let { tr("ป้าย: $it", "Label: $it") },
                     // Which of the same-named calendars this is: the account's own (Google) or the one DAVx5 brings.
-                    cal.source?.let { s -> cal.account.takeIf { it.isNotBlank() && it != cal.name }?.let { "$s, $it" } ?: s }
+                    // A calendar read from Google directly has "Google" as both: said once.
+                    cal.source?.let { s -> cal.account.takeIf { it.isNotBlank() && it != cal.name && it != s }?.let { "$s, $it" } ?: s }
                         ?: cal.account.takeIf { it.isNotBlank() && it != cal.name },
                     if (cal.id == mark) tr("นัดที่แตะมาจากปฏิทินนี้", "The event you tapped is in this one") else null,
                 )

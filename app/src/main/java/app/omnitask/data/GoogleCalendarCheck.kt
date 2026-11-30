@@ -3,6 +3,7 @@ package app.omnitask.data
 import android.content.Context
 import android.provider.CalendarContract
 import app.omnitask.model.CalendarGone
+import app.omnitask.model.GoogleOnly
 import app.omnitask.notify.CalendarEvent
 import app.omnitask.time.*
 import kotlinx.datetime.LocalDate
@@ -67,7 +68,7 @@ object GoogleCalendarCheck {
     private class PhoneCalendar(val id: Long, val google: String, val owns: Boolean, val shown: Boolean)
 
     /** One event Google lists, with what the views need to show it before the phone has it. */
-    private class LiveEvent(
+    internal class LiveEvent(
         val id: String, val seriesId: String?, val title: String, val begin: LocalDateTime?, val end: LocalDateTime?, val allDay: Boolean,
         /** A plain event (Google's eventType "default"), not a birthday, focus time, out of office or working place. */
         val plain: Boolean,
@@ -133,10 +134,14 @@ object GoogleCalendarCheck {
         cached = next
         pending = nextPending
         prefs(app).edit().putStringSet(KEY_GONE, next.map { it.toString() }.toSet()).apply()
+        // Calendars Google has and the phone lacks entirely (see GoogleOnlyCalendars), read in the same round.
+        val extra = GoogleOnlyCalendars.refresh(app, token) { google ->
+            live(app, token, google, from, to)?.map { GoogleOnly.Live(it.id, it.title, it.begin, it.end, it.allDay, it.plain) }
+        }
         val time = java.time.LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
-        if (failed == null) note(app, "เช็กกับ Google แล้ว $time ซ่อน ${next.size} นัดที่ Google ลบแล้ว เพิ่ม ${nextPending.size} นัดที่เครื่องยังไม่ซิงก์", "Checked with Google at $time, hiding ${next.size} events Google deleted, adding ${nextPending.size} the phone has not synced")
-        else note(app, "เช็กกับ Google $time ได้ไม่ครบ ($failed)", "Checked with Google at $time, not all calendars answered ($failed)")
-        return changed
+        if (failed == null) note(app, "เช็กกับ Google แล้ว $time ซ่อน ${next.size} นัดที่ Google ลบแล้ว เพิ่ม ${nextPending.size} นัดที่เครื่องยังไม่ซิงก์ ${extra.th}", "Checked with Google at $time, hiding ${next.size} events Google deleted, adding ${nextPending.size} the phone has not synced. ${extra.en}")
+        else note(app, "เช็กกับ Google $time ได้ไม่ครบ ($failed) ${extra.th}", "Checked with Google at $time, not all calendars answered ($failed). ${extra.en}")
+        return changed || extra.changed
     }
 
     /** The phone's Google calendars, with Google's id for each. */
@@ -247,30 +252,34 @@ object GoogleCalendarCheck {
             val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
             val items = json.optJSONArray("items")
             if (items != null) for (i in 0 until items.length()) {
-                val item = items.getJSONObject(i)
-                val id = item.optString("id").takeIf { it.isNotEmpty() } ?: continue
-                val series = item.optString("recurringEventId").takeIf { it.isNotEmpty() }
-                val start = item.optJSONObject("start")
-                val end = item.optJSONObject("end")
-                val title = item.optString("summary").ifBlank { app.omnitask.model.tr("(ไม่มีชื่อ)", "(No title)") }
-                // An all-day event has dates, ending the day after its last day, as the phone stores it; a timed one
-                // has times with their offset, read in the phone's zone. One whose times can't be read only counts
-                // as live, so a deleted-elsewhere check still sees it.
-                val dates = runCatching {
-                    val day = start?.optString("date").orEmpty()
-                    if (day.isNotEmpty()) {
-                        Triple(LocalDate.parse(day).atStartOfDay(), LocalDate.parse(end?.optString("date").orEmpty().ifEmpty { day }).atStartOfDay(), true)
-                    } else {
-                        fun at(s: String) = LocalDateTime.ofInstant(OffsetDateTime.parse(s).toInstant(), zone)
-                        Triple(at(start!!.getString("dateTime")), at(end!!.getString("dateTime")), false)
-                    }
-                }.getOrNull()
-                val plain = item.optString("eventType").let { it.isEmpty() || it == "default" }
-                out += LiveEvent(id, series, title, dates?.first, dates?.second, dates?.third ?: false, plain)
+                out += read(items.getJSONObject(i), zone) ?: continue
             }
             page = json.optString("nextPageToken").takeIf { it.isNotEmpty() }
         } while (page != null)
         return out
+    }
+
+    /** One item of Google's event list, read in [zone]; null when it has no id. */
+    internal fun read(item: JSONObject, zone: ZoneId): LiveEvent? {
+        val id = item.optString("id").takeIf { it.isNotEmpty() } ?: return null
+        val series = item.optString("recurringEventId").takeIf { it.isNotEmpty() }
+        val start = item.optJSONObject("start")
+        val end = item.optJSONObject("end")
+        val title = item.optString("summary").ifBlank { app.omnitask.model.tr("(ไม่มีชื่อ)", "(No title)") }
+        // An all-day event has dates, ending the day after its last day, as the phone stores it; a timed one
+        // has times with their offset, read in the phone's zone. One whose times can't be read only counts
+        // as live, so a deleted-elsewhere check still sees it.
+        val dates = runCatching {
+            val day = start?.optString("date").orEmpty()
+            if (day.isNotEmpty()) {
+                Triple(LocalDate.parse(day).atStartOfDay(), LocalDate.parse(end?.optString("date").orEmpty().ifEmpty { day }).atStartOfDay(), true)
+            } else {
+                fun at(s: String) = LocalDateTime.ofInstant(OffsetDateTime.parse(s).toInstant(), zone)
+                Triple(at(start!!.getString("dateTime")), at(end!!.getString("dateTime")), false)
+            }
+        }.getOrNull()
+        val plain = item.optString("eventType").let { it.isEmpty() || it == "default" }
+        return LiveEvent(id, series, title, dates?.first, dates?.second, dates?.third ?: false, plain)
     }
 
     private fun note(context: Context, th: String, en: String): Boolean {

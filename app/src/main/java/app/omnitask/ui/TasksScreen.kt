@@ -78,7 +78,7 @@ private enum class Sheet { FILTER, SORT }
  * top. [layout] is null for the list. A view takes the whole screen, so on wide screens only the list keeps a reading width.
  */
 @Composable
-fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
+fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: (() -> Unit)? = null) {
     val q = state.query
     // The view last used stays while the app is open, kept by the view model as the tab comes and goes.
     val layout = state.tasksLayout
@@ -109,6 +109,8 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
                     backTo = null
                     if (!searching) vm.setQuery(q.copy(text = ""))
                 }, filled = searching)
+                // Slim mode: Settings has no tab, so its gear sits here (see Places.gearOnTasks).
+                onSettings?.let { SquareButton(Ic.gear, tr("ตั้งค่า", "Settings"), it) }
             }
             if (searching) {
                 BasicTextField(
