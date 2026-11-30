@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import app.omnitask.model.NextThing
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -96,7 +97,7 @@ class SmokeTest {
         NewLook.set(app, true)
         try {
             val monday = kotlinx.datetime.LocalDate(2026, 11, 30)
-            check(app.omnitask.model.NextThing.monday(monday)) { "the test day is not a Monday" }
+            check(NextThing.monday(monday)) { "the test day is not a Monday" }
             rule.setContent {
                 OmniTheme {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.requiredHeight(12000.dp)) {
