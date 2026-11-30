@@ -206,8 +206,8 @@ fun rememberDayPlan(state: UiState, vm: TaskViewModel, now: LocalDateTime): DayF
 }
 
 /**
- * What today's plan keeps beside the page, whether or not the page is on screen: the lock card's copy, the reminder
- * at a taken slot, the reminders that follow a changed line, the look-ahead's own time and the news line. The today
+ * What today's plan keeps beside the page: the lock card's copy, the reminder at a taken slot, the look-ahead's own
+ * time and the news line, and (only with [follow] on) the reminders that follow a changed line. The today
  * page's card runs it with [follow] on (it may write the lines to the vault), and [DayPlanKeeper] when slim mode hides
  * that page with [follow] off: only what stays on the phone and the lock card, no write to the vault.
  */
@@ -254,8 +254,9 @@ fun DayPlanUpkeep(state: UiState, vm: TaskViewModel, plan: DayFill.Plan, now: Lo
 
 /**
  * Slim mode hides the today page, and with it the only place that planned the day: this plans it the same way
- * ([rememberDayPlan], [DayPlanUpkeep]) without drawing anything, so the lock card, the reminder at a taken slot and
- * the lines that follow keep working as with the page shown. The clock moves on at every minute, as the page's does.
+ * ([rememberDayPlan], [DayPlanUpkeep]) without drawing anything, so the lock card and the reminder at a taken slot
+ * keep working as with the page shown. It passes follow = false, so the lines that follow are not written to the
+ * vault while the page is hidden. The clock moves on at every minute, as the page's does.
  */
 @Composable
 fun DayPlanKeeper(state: UiState, vm: TaskViewModel) {

@@ -81,8 +81,9 @@ object GoogleOnlyCalendars {
     private fun removeStale(f: File) {
         val dir = f.parentFile ?: return
         val left = runCatching { dir.listFiles { x -> x.name.startsWith("$FILE.") && x.name.endsWith(".tmp") } }
-            .onFailure { Log.w(TAG, "could not list stale temp files", it) }.getOrNull() ?: return
-        for (x in left) if (!x.delete()) Log.w(TAG, "could not remove stale ${x.name}")
+            .onFailure { Log.w(TAG, "could not list stale temp files", it) }.getOrNull()
+        if (left == null) { Log.w(TAG, "could not list stale temp files in ${dir.name}"); return }
+        for (x in left) if (!runCatching { x.delete() }.getOrDefault(false)) Log.w(TAG, "could not remove stale ${x.name}")
     }
 
     /** How a round went: whether anything changed, and a line for the check's status, in Thai and English. */
