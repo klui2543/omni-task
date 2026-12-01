@@ -176,7 +176,8 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
     }
 
     // The folder chip's picker: a folder goes into the sentence as its tag, a list sends the item there.
-    var choosingFolder by remember { mutableStateOf(false) }
+    // A link shared from another app asks for the folder first (owner, 2026-12-02, mock way ก); dismissing skips it.
+    var choosingFolder by remember { mutableStateOf(link != null) }
     if (choosingFolder) FolderPicker(
         state,
         current = if (target == null) Folders.ofTags(draft.tags) else null,
