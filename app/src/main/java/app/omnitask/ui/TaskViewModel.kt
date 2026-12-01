@@ -3794,7 +3794,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A shared link goes to the Bookmark note (a new file once one passes 200 lines or 10,000 characters). */
-    fun addBookmark(title: String, link: String, folder: String?) {
+    fun addBookmark(title: String, link: String, folder: String?, onDone: ((String) -> Unit)? = null) {
         val vault = _state.value.vault ?: return
         val line = Bookmarks.line(title, link, folder, LocalDate.now().toString())
         viewModelScope.launch {
@@ -3814,6 +3814,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },
             )
             _state.update { it.copy(message = text) }
+            // Called after the write, success or not, so the caller may close the screen without cutting it off.
+            onDone?.invoke(text)
         }
     }
 
