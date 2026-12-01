@@ -70,6 +70,7 @@ import app.omnitask.model.Swap
 import app.omnitask.notify.Digest
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.model.NoteLinks
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.OmniList
 import app.omnitask.notify.WatchAlarm
 import app.omnitask.model.Priority
@@ -3789,6 +3790,30 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             )
             _state.update { it.copy(message = text) }
             reload()
+        }
+    }
+
+    /** A shared link goes to the Bookmark note (a new file once one passes 200 lines or 10,000 characters). */
+    fun addBookmark(title: String, link: String, folder: String?) {
+        val vault = _state.value.vault ?: return
+        val line = Bookmarks.line(title, link, folder, LocalDate.now().toString())
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    var n = 1
+                    while (true) {
+                        val text = repo.readPath(vault, Bookmarks.path(n))
+                        if (text == null) { repo.writePath(vault, Bookmarks.path(n), Bookmarks.header(n) + line + "\n"); break }
+                        if (Bookmarks.fits(text)) { repo.writePath(vault, Bookmarks.path(n), text.trimEnd('\n') + "\n" + line + "\n"); break }
+                        n++
+                    }
+                }
+            }
+            val text = result.fold(
+                { tr("เก็บลิงก์ใน Bookmark แล้ว: $title", "Saved to Bookmark: $title") },
+                { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },
+            )
+            _state.update { it.copy(message = text) }
         }
     }
 

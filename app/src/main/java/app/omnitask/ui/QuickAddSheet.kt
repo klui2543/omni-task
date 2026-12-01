@@ -154,7 +154,9 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
         if (t != null && !extras.isEmpty) {
             vm.showMessage(tr("ของในลิสต์เก็บรูปและโน้ตไม่ได้ จึงไม่ได้แนบไป", "List items cannot hold images or notes, so they were left out"))
         }
-        if (t != null) vm.addListItem(t.list, draft.title, t.category, link) else vm.quickAdd(draft, status, link, extras.links.toList(), extras.images.toList())
+        if (t != null) vm.addListItem(t.list, draft.title, t.category, link)
+        else if (link != null && !asEvent) vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags))
+        else vm.quickAdd(draft, status, link, extras.links.toList(), extras.images.toList())
         onDismiss()
     }
     // Focus (and the keyboard) only after the sheet has finished opening; asking earlier is the likeliest

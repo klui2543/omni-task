@@ -1,0 +1,39 @@
+package app.omnitask.model
+
+/**
+ * Links shared into Omni go to the Bookmark note (owner's picks, 2026-12-02): one plain bullet per link, so one search
+ * of the note hands an AI the title, site, folder, day and address together. It is not a checkbox line, so the task views
+ * never read it as a task. A note that passes [MAX_LINES] lines or [MAX_CHARS] characters is left as it is and the next
+ * links go to the next file (Bookmark 2.md, Bookmark 3.md...).
+ */
+object Bookmarks {
+    const val FOLDER = "📁 Folder/หลังบ้าน/Omni"
+    const val MAX_LINES = 200
+    const val MAX_CHARS = 10_000
+
+    /** `Bookmark.md`, then `Bookmark 2.md`, `Bookmark 3.md`... */
+    fun fileName(n: Int) = if (n <= 1) "Bookmark.md" else "Bookmark $n.md"
+
+    fun path(n: Int) = "$FOLDER/${fileName(n)}"
+
+    /** Whether one more link still goes in this file's text. */
+    fun fits(text: String) = text.lines().size < MAX_LINES && text.length < MAX_CHARS
+
+    /** The site of an address: `https://www.example.com/a/b` is `example.com`. */
+    fun site(link: String) = link.substringAfter("://", link).substringBefore('/').substringBefore('?').substringBefore('#').removePrefix("www.")
+
+    /** `- title | site | #folder | 2026-12-02 | https://...`; a bar or line break in the title would break the fields. */
+    fun line(title: String, link: String, folder: String?, date: String): String {
+        val clean = title.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { site(link) }
+        val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.trim().replace(' ', '-') } ?: "-"
+        return "- $clean | ${site(link)} | $tag | $date | ${link.trim()}"
+    }
+
+    /** What a new file starts with, so a reader (or an AI) knows the fields without being told. */
+    fun header(n: Int) = buildString {
+        append("# Bookmark")
+        if (n > 1) append(" $n")
+        append("\n\nลิงก์ที่แชร์เข้า Omni 1 บรรทัดต่อ 1 ลิงก์ ช่อง: ชื่อ | เว็บ | โฟลเดอร์ | วันที่ | ที่อยู่ลิงก์ ใหม่สุดอยู่ท้ายไฟล์\n")
+        append("เกิน $MAX_LINES บรรทัดหรือ $MAX_CHARS ตัวอักษร จะขึ้นไฟล์ใหม่ชื่อ ${fileName(n + 1)}\n\n")
+    }
+}
