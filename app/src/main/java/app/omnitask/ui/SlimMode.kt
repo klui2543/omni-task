@@ -56,7 +56,7 @@ object Places {
     /** The page the app opens on. */
     fun start(slim: Boolean): Screen = if (slim) Screen.TASKS else Screen.FOCUS
 
-    /** The bottom bar's spots: in slim mode only the +; otherwise the tabs as before, the new look's secretary in place of Settings. */
+    /** The bottom bar's spots: in slim mode only the + (drawn only on the side rail now; the phone uses the floating tray); otherwise the tabs as before, the new look's secretary in place of Settings. */
     fun dock(slim: Boolean, newLook: Boolean): List<Dock> =
         if (slim) listOf(Dock.ADD)
         else listOf(Dock.FOCUS, Dock.TASKS, Dock.ADD, Dock.PROJECTS, if (newLook) Dock.SECRETARY else Dock.SETTINGS)

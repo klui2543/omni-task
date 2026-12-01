@@ -1628,17 +1628,21 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
      * secretary's last round, which popped Obsidian up by itself on a schedule; that is gone.
      */
     fun openObsidianNow() {
-        val vault = _state.value.vaultName
-        val uri = if (vault != null) "obsidian://open?vault=${Uri.encode(vault)}" else "obsidian://open"
-        val opened = runCatching {
-            getApplication<Application>().startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-        if (opened.isSuccess) {
-            showMessage(tr("เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Opened Obsidian to sync; come back to Omni when it is done"))
-        } else {
-            showMessage(tr("เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Obsidian could not be opened: open it yourself to sync"))
+        viewModelScope.launch {
+            // The vault's name is read on the first load; a press before that reads it here, so Obsidian opens the right vault.
+            val vault = _state.value.vaultName
+                ?: _state.value.vault?.let { v -> withContext(Dispatchers.IO) { runCatching { repo.vaultName(v) }.getOrNull() } }
+            val uri = if (vault != null) "obsidian://open?vault=${Uri.encode(vault)}" else "obsidian://open"
+            val opened = runCatching {
+                getApplication<Application>().startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            if (opened.isSuccess) {
+                showMessage(tr("เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Opened Obsidian to sync; come back to Omni when it is done"))
+            } else {
+                showMessage(tr("เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Obsidian could not be opened: open it yourself to sync"))
+            }
         }
     }
 

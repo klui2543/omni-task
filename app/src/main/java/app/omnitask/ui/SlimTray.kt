@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -62,11 +65,13 @@ val SLIM_TRAY_CLEARANCE = 72.dp
 @Composable
 fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
-    // The tray steps aside while the keyboard is up, so it never covers the field being typed in.
-    if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
+    // The tray steps aside while the keyboard is up, so it never covers the field being typed in; but while search is
+    // open it stays, riding above the keyboard, so search can still be closed from it.
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    if (keyboard && !hooks.searchOn) return
     val actions = Places.trayActions(slim = true, rail = false, hasSearch = hooks.search != null, hasPencil = hooks.pencil != null)
     Row(
-        modifier.navigationBarsPadding().padding(end = 14.dp, bottom = 14.dp),
+        modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)).padding(end = 14.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
