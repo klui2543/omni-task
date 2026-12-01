@@ -3794,8 +3794,15 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A shared link goes to the Bookmark note (a new file once one passes 200 lines or 10,000 characters). */
-    fun addBookmark(title: String, link: String, folder: String?, onDone: ((String) -> Unit)? = null) {
-        val vault = _state.value.vault ?: return
+    fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
+        val vault = _state.value.vault
+        if (vault == null) {
+            // No vault chosen yet: say so, never drop the link quietly.
+            val text = tr("เก็บลิงก์ไม่ได้: ยังไม่ได้เลือกที่เก็บโน้ต", "Cannot save the link: no vault chosen yet")
+            _state.update { it.copy(message = text) }
+            onDone?.invoke(text, false)
+            return
+        }
         val line = Bookmarks.line(title, link, folder, LocalDate.now().toString())
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -3804,7 +3811,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     while (true) {
                         val text = repo.readPath(vault, Bookmarks.path(n))
                         if (text == null) { repo.writePath(vault, Bookmarks.path(n), Bookmarks.header(n) + line + "\n"); break }
-                        if (Bookmarks.fits(text)) { repo.writePath(vault, Bookmarks.path(n), text.trimEnd('\n') + "\n" + line + "\n"); break }
+                        // Appended with a fresh read inside the write, so a line Obsidian added meanwhile is kept.
+                        if (Bookmarks.fits(text)) { repo.appendLine(vault, Bookmarks.path(n), line); break }
                         n++
                     }
                 }
@@ -3814,8 +3822,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },
             )
             _state.update { it.copy(message = text) }
-            // Called after the write, success or not, so the caller may close the screen without cutting it off.
-            onDone?.invoke(text)
+            // Called after the write, with whether it worked, so the caller may close the screen without cutting it off.
+            onDone?.invoke(text, result.isSuccess)
         }
     }
 

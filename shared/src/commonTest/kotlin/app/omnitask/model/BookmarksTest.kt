@@ -22,6 +22,14 @@ class BookmarksTest {
 
     @Test fun lineIsNotATaskCheckbox() {
         assertFalse(Bookmarks.line("t", "https://x.org", null, "d").startsWith("- ["))
+        // Reddit-style titles: "[D] ..." must not turn the line into a checkbox the task reader picks up.
+        val reddit = Bookmarks.line("[D] Discussion", "https://reddit.com/r/x", null, "d")
+        assertEquals("- (D) Discussion | reddit.com | - | d | https://reddit.com/r/x", reddit)
+        assertFalse(Regex("^\\s*-\\s+\\[(.)\\]\\s+").containsMatchIn(reddit))
+    }
+
+    @Test fun aTrailingLineBreakIsNotCountedAsALine() {
+        assertTrue(Bookmarks.fits((1..199).joinToString("\n") { "x" } + "\n"))
     }
 
     @Test fun splitsAtTwoHundredLinesOrTenThousandCharacters() {

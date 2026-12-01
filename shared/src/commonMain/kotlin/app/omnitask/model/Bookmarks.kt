@@ -17,7 +17,7 @@ object Bookmarks {
     fun path(n: Int) = "$FOLDER/${fileName(n)}"
 
     /** Whether one more link still goes in this file's text. */
-    fun fits(text: String) = text.lines().size < MAX_LINES && text.length < MAX_CHARS
+    fun fits(text: String) = text.trimEnd('\n').lines().size < MAX_LINES && text.length < MAX_CHARS
 
     /** The site of an address: `https://www.example.com/a/b` is `example.com`. */
     fun site(link: String) = link.substringAfter("://", link).substringBefore('/').substringBefore('?').substringBefore('#').removePrefix("www.")
@@ -25,6 +25,8 @@ object Bookmarks {
     /** `- title | site | #folder | 2026-12-02 | https://...`; a bar or line break in the title would break the fields. */
     fun line(title: String, link: String, folder: String?, date: String): String {
         val clean = title.replace('|', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { site(link) }
+            // A title like "[D] ..." would make "- [D] ..." a task checkbox line: its brackets become round ones.
+            .replace(Regex("^\\[(.)\\]"), "($1)")
         val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.trim().replace(' ', '-') } ?: "-"
         return "- $clean | ${site(link)} | $tag | $date | ${link.trim()}"
     }

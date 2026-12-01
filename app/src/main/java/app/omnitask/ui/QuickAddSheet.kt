@@ -159,9 +159,10 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
             // Saved, then the copy of Omni the share opened is closed and the owner is back in the app they shared from
             // (owner, 2026-12-02, way ก); it closes only after the note is written, so the write is never cut off.
             val activity = context.findActivity()
-            vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags)) { message ->
-                android.widget.Toast.makeText(context.applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
-                activity?.finishAndRemoveTask()
+            vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags)) { message, saved ->
+                android.widget.Toast.makeText(context.applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
+                // Not saved: Omni stays open, so the owner sees why and can share again.
+                if (saved) activity?.finishAndRemoveTask()
             }
             onDismiss()
             return
