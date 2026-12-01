@@ -54,8 +54,8 @@ class TrayHooks {
 /** Set only in slim mode on the phone's layout; null everywhere else, where the pages keep their own buttons. */
 val LocalTrayHooks = staticCompositionLocalOf<TrayHooks?> { null }
 
-/** Room the lists leave at the bottom for the tray's round button (56 dp and its margin, raised to 40 dp above the bottom: owner picked way ก, 2026-12-02). */
-val SLIM_TRAY_CLEARANCE = 98.dp
+/** Room the lists leave at the bottom for the tray's round button (56 dp and its margin, raised to 72 dp above the bottom: owner picked way ก, then asked for higher, mock way ข, 2026-12-02). */
+val SLIM_TRAY_CLEARANCE = 130.dp
 
 /**
  * Slim mode's bottom corner (owner's picks, 2026-12-01): one round ⋯ button that opens a row of round buttons to its left:
@@ -71,7 +71,7 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
     if (keyboard && !hooks.searchOn) return
     val actions = Places.trayActions(slim = true, rail = false, hasSearch = hooks.search != null, hasPencil = hooks.pencil != null)
     Row(
-        modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)).padding(end = 14.dp, bottom = 40.dp),
+        modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)).padding(end = 14.dp, bottom = 72.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
