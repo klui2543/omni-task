@@ -24,7 +24,7 @@ object Bookmarks {
 
     /** `- title | site | #folder | 2026-12-02 | https://...`; a bar or line break in the title would break the fields. */
     fun line(title: String, link: String, folder: String?, date: String): String {
-        val clean = title.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { site(link) }
+        val clean = title.replace('|', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { site(link) }
         val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.trim().replace(' ', '-') } ?: "-"
         return "- $clean | ${site(link)} | $tag | $date | ${link.trim()}"
     }
