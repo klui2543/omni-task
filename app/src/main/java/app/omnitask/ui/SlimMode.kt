@@ -94,6 +94,18 @@ object Places {
     /** Whether the side rail's floating assistant button shows. */
     fun assistantButton(screen: Screen, slim: Boolean): Boolean = screen != Screen.AI && !slim
 
+    /** One button of slim mode's floating tray, left to right. */
+    enum class TrayAction { SEARCH, PENCIL, ADD }
+
+    /**
+     * The tray's buttons (owner, 2026-12-01): only in slim mode on the phone's layout, where it replaces the bottom bar.
+     * Search and the pencil are there only while the page in front has them (the pencil is the calendar view's); add
+     * is always there. Off, or on the side rail, there is no tray and every page keeps its own buttons.
+     */
+    fun trayActions(slim: Boolean, rail: Boolean, hasSearch: Boolean, hasPencil: Boolean): List<TrayAction> =
+        if (!slim || rail) emptyList()
+        else listOfNotNull(TrayAction.SEARCH.takeIf { hasSearch }, TrayAction.PENCIL.takeIf { hasPencil }, TrayAction.ADD)
+
     /** Whether the Tasks page carries a gear to Settings: only in slim mode, where no tab leads there. */
     fun gearOnTasks(slim: Boolean): Boolean = slim
 }

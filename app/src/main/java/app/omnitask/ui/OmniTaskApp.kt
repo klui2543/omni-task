@@ -278,6 +278,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             onNotify = { notifyOpen = true },
             onSettings = { settingsOpen = true },
             onReload = vm::reload,
+            onObsidian = vm::openObsidianNow,
             onVault = { pickVault.launch(state.vault) },
         )
     }
@@ -288,11 +289,13 @@ fun OmniTaskApp(vm: TaskViewModel) {
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
     // The new look leaves the assistant line out: the secretary has its own tab instead. Slim mode leaves it out too.
     val askShown = Places.askLine(screen, SlimMode.on, NewLook.on)
-    val dockHeight = DOCK_HEIGHT + 1.dp + if (askShown) ASK_HEIGHT else 0.dp
+    // Slim mode on a phone has no bottom bar: one floating button opens the tray (SlimTray), and lists leave room for it.
+    val trayHooks = remember { TrayHooks() }.takeIf { SlimMode.on && !rail }
+    val dockHeight = if (trayHooks != null) SLIM_TRAY_CLEARANCE else DOCK_HEIGHT + 1.dp + if (askShown) ASK_HEIGHT else 0.dp
     val dock = if (rail || fullPage.intValue > 0) 0.dp else dockHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val content: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalFullPage provides fullPage, LocalDockClearance provides dock) {
+        CompositionLocalProvider(LocalFullPage provides fullPage, LocalDockClearance provides dock, LocalTrayHooks provides trayHooks) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 if (state.loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = C.accent, trackColor = C.bg)
@@ -338,7 +341,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                     UrgentGroup(state.urgentRule, vm::setUrgentRule)
                                 }
                             },
-                            tail = { VaultLinks(onReload = vm::reload, onVault = { pickVault.launch(state.vault) }) },
+                            tail = { VaultLinks(onReload = vm::reload, onVault = { pickVault.launch(state.vault) }, onObsidian = vm::openObsidianNow) },
                             urgent = { UrgentGroup(state.urgentRule, vm::setUrgentRule) },
                             notifyLink = { NotifyLink { notifyOpen = true } },
                             claudeRows = { ClaudeSettingsRows(vm) },
@@ -399,12 +402,15 @@ fun OmniTaskApp(vm: TaskViewModel) {
         Row(Modifier.fillMaxSize().background(C.bg).then(if (wide) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)) else Modifier)) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
-                if (fullPage.intValue == 0) DockNav(
-                    selected = screen, spots = Places.dock(SlimMode.on, NewLook.on), showAsk = askShown,
-                    onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },
-                    presets = askPresets(state, vm),
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                if (fullPage.intValue == 0) {
+                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, modifier = Modifier.align(Alignment.BottomEnd))
+                    else DockNav(
+                        selected = screen, spots = Places.dock(SlimMode.on, NewLook.on), showAsk = askShown,
+                        onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },
+                        presets = askPresets(state, vm),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = popupLift)) {
                     Snackbar(it, containerColor = C.raised, contentColor = C.text, shape = RoundedCornerShape(14.dp))
                 }
@@ -700,13 +706,14 @@ private fun DockItem(label: String, on: Boolean, onClick: () -> Unit, modifier: 
 }
 
 @Composable
-private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onVault: () -> Unit) {
+private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onObsidian: () -> Unit, onVault: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         SquareButton(Icons.Default.MoreVert, tr("เมนู", "Menu"), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.raised) {
             DropdownMenuItem(text = { Text(tr("การแจ้งเตือน", "Notifications")) }, onClick = { open = false; onNotify() })
             DropdownMenuItem(text = { Text(tr("โหลดใหม่", "Reload")) }, onClick = { open = false; onReload() })
+            DropdownMenuItem(text = { Text(tr("อัปเดตจาก Obsidian", "Update from Obsidian")) }, onClick = { open = false; onObsidian() })
             UrgentRule.entries.forEach { rule ->
                 DropdownMenuItem(
                     text = { Text(tr("ด่วน = ", "Urgent = ") + rule.label, color = if (rule == urgentRule) C.accentText else C.text) },

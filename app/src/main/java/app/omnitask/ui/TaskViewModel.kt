@@ -1617,26 +1617,17 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** Set when the app comes to the front, so the next load checks once whether Obsidian has synced the book. */
-    @Volatile private var checkSyncOnLoad = false
-
-    /** The app came to the front: read the vault again, and check whether this phone's copy is behind the secretary. */
+    /** The app came to the front: read the vault again. Obsidian is opened only by the owner's button ([openObsidianNow]), never on its own. */
     fun resumed() {
-        checkSyncOnLoad = true
         reload()
     }
 
     /**
-     * When this phone's Claude log is older than the newest secretary round that should be in it, Obsidian has not
-     * synced (it syncs only while open): open Obsidian so it does (owner, 2026-10-26). Once per round, so a secretary
-     * that really stopped does not send the owner to Obsidian again and again; the warning card covers that case.
+     * Opens Obsidian so it syncs the vault, when the owner asks for it with the button in the menu (owner, 2026-12-01:
+     * "on demand popup button to update"). It used to open on its own whenever the phone's Claude log was behind the
+     * secretary's last round, which popped Obsidian up by itself on a schedule; that is gone.
      */
-    private fun openObsidianIfBehind(last: Long?, attempt: Long?) {
-        val now = System.currentTimeMillis()
-        if (!Secretary.behind(last, now, attempt)) return
-        val round = Secretary.expectedRound(now)
-        if (prefs.getLong(KEY_SYNC_OPENED_FOR, 0L) == round) return
-        prefs.edit().putLong(KEY_SYNC_OPENED_FOR, round).apply()
+    fun openObsidianNow() {
         val vault = _state.value.vaultName
         val uri = if (vault != null) "obsidian://open?vault=${Uri.encode(vault)}" else "obsidian://open"
         val opened = runCatching {
@@ -1645,9 +1636,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         if (opened.isSuccess) {
-            showMessage(tr("งานในเครื่องเก่ากว่ารอบเลขาล่าสุด เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Your copy is older than the secretary's last round. Opened Obsidian to sync; come back when it is done"))
+            showMessage(tr("เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Opened Obsidian to sync; come back to Omni when it is done"))
         } else {
-            showMessage(tr("งานในเครื่องเก่ากว่ารอบเลขาล่าสุด แต่เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Your copy is older than the secretary's last round, and Obsidian could not be opened: open it yourself to sync"))
+            showMessage(tr("เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Obsidian could not be opened: open it yourself to sync"))
         }
     }
 
@@ -1732,13 +1723,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // The big picture's start-by lines, for the Monday look ahead; a file that cannot be read keeps the last one.
             val mileText = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, NextThing.MILESTONES_PATH) } }
             if (mileText.isSuccess) _state.update { it.copy(milestones = mileText.getOrNull()) }
-            if (checkSyncOnLoad) {
-                checkSyncOnLoad = false
-                val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
-                if (vaultName != null && _state.value.vaultName == null) _state.update { it.copy(vaultName = vaultName) }
-                val health = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, Secretary.HEALTH_PATH) }.getOrNull() }
-                openObsidianIfBehind(secretary, Secretary.lastAttempt(health))
-            }
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
@@ -5027,8 +5011,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         /** The brief is read again on opening the assistant only when it is older than this. */
         const val BRIEF_EVERY_MS = 60 * 60 * 1000L
         const val KEY_VAULT = "vault"
-        /** The secretary round (its start, epoch ms) for which Obsidian was last opened to sync the book. */
-        const val KEY_SYNC_OPENED_FOR = "secretary.syncOpenedFor"
         const val KEY_URGENT = "urgentRule"
         const val KEY_FUTURE_COUNT = "futureCount"
         const val KEY_SKIPPED = "skippedFuture"

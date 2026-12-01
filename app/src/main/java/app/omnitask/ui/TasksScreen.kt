@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,15 +107,28 @@ fun TasksScreen(
         vm.requestCalendar(e.begin.date)
     }
 
+    // Search and its pressed look, for the tray's button while the tray stands in for the header's.
+    val trayHooks = LocalTrayHooks.current
+    val toggleSearch = {
+        searching = !searching
+        backTo = null
+        if (!searching) vm.setQuery(q.copy(text = ""))
+    }
+    if (trayHooks != null) {
+        val toggleNow by rememberUpdatedState(toggleSearch)
+        DisposableEffect(trayHooks) {
+            trayHooks.search = { toggleNow() }
+            onDispose { trayHooks.search = null; trayHooks.searchOn = false }
+        }
+        SideEffect { trayHooks.searchOn = searching }
+    }
+
     val header: @Composable () -> Unit = {
         Column {
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("งาน", "Tasks"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = C.text)
-                SquareButton(Ic.search, tr("ค้นหา", "Search"), {
-                    searching = !searching
-                    backTo = null
-                    if (!searching) vm.setQuery(q.copy(text = ""))
-                }, filled = searching)
+                // Slim mode on a phone: search is a button of the floating tray (SlimTray) instead.
+                if (trayHooks == null) SquareButton(Ic.search, tr("ค้นหา", "Search"), toggleSearch, filled = searching)
                 // Slim mode: Settings has no tab, so its gear sits here (see Places.gearOnTasks).
                 onSettings?.let { SquareButton(Ic.gear, tr("ตั้งค่า", "Settings"), it) }
                 menu?.invoke()
