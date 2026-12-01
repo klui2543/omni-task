@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -65,7 +67,7 @@ class TrayHooks {
 /** Set only in slim mode on the phone's layout; null everywhere else, where the pages keep their own buttons. */
 val LocalTrayHooks = staticCompositionLocalOf<TrayHooks?> { null }
 
-/** Room the lists leave at the bottom for the tray's round button (56 dp and its margin, raised to 72 dp above the bottom: owner picked way ก, then asked for higher, mock way ข, 2026-12-02). */
+/** Room the lists leave at the bottom for the tray's round button (56 dp and its margin): the ball starts 72 dp above the bottom; since 2026-12-02 it can be dragged elsewhere, and then this room stays empty. */
 val SLIM_TRAY_CLEARANCE = 130.dp
 
 /**
@@ -86,7 +88,10 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
     val context = LocalContext.current
     val density = LocalDensity.current
     BoxWithConstraints(
-        modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
+        // Kept clear of the status bar and the camera hole too, not only the bottom bar (reviewer, 2026-12-02).
+        modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         val areaW = constraints.maxWidth.toFloat()
         val areaH = constraints.maxHeight.toFloat()
@@ -102,6 +107,7 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
         )
         // The drag handler outlives this pass; it reads the place as it is now, not as it was when it was made.
         val hereNow by rememberUpdatedState(here)
+        val room by rememberUpdatedState(TrayPlace.Spot(areaW, areaH))
         val toLeft = TrayPlace.trayToLeft(here, areaW, ballPx)
         var trayW by remember { mutableStateOf(0) }
         var trayH by remember { mutableStateOf(0) }
@@ -109,8 +115,11 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
             visible = open,
             modifier = Modifier
                 .offset {
-                    val x = if (toLeft) here.x - gap - trayW else here.x + ballPx + gap
-                    IntOffset(x.roundToInt(), (here.y + (ballPx - trayH) / 2).roundToInt())
+                    // Kept on the screen even when the ball sits near the middle of a narrow screen.
+                    val want = if (toLeft) here.x - gap - trayW else here.x + ballPx + gap
+                    val x = want.coerceIn(0f, (areaW - trayW).coerceAtLeast(0f))
+                    val h = if (trayH > 0) trayH.toFloat() else ballPx
+                    IntOffset(x.roundToInt(), (here.y + (ballPx - h) / 2).roundToInt())
                 }
                 .onSizeChanged { trayW = it.width; trayH = it.height },
             enter = fadeIn() + expandHorizontally(expandFrom = if (toLeft) Alignment.End else Alignment.Start),
@@ -137,14 +146,18 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
             Modifier
                 .offset { IntOffset(here.x.roundToInt(), here.y.roundToInt()) }
                 .size(56.dp).clip(CircleShape).background(if (C.calm) C.raised else C.accent)
-                .pointerInput(areaW, areaH) {
+                .pointerInput(Unit) {
+                    // Starts from where the ball is drawn now (clamped to the room it has now), so a ball squeezed up
+                    // by the keyboard moves at once; the room is read fresh, so a changing room never cuts a drag off.
+                    fun save() { spot?.let { TrayBallStore.write(context, TrayPlace.toShare(it, room.x, room.y, ballPx)) } }
                     detectDragGestures(
-                        onDragStart = { open = false },
-                        onDragEnd = { spot?.let { TrayBallStore.write(context, TrayPlace.toShare(it, areaW, areaH, ballPx)) } },
+                        onDragStart = { open = false; spot = hereNow },
+                        onDragEnd = { save() },
+                        onDragCancel = { save() },
                     ) { change, drag ->
                         change.consume()
                         val from = spot ?: hereNow
-                        spot = TrayPlace.clamp(TrayPlace.Spot(from.x + drag.x, from.y + drag.y), areaW, areaH, ballPx, margin)
+                        spot = TrayPlace.clamp(TrayPlace.Spot(from.x + drag.x, from.y + drag.y), room.x, room.y, ballPx, margin)
                     }
                 }
                 .combinedClickable(onClick = { open = !open }),
