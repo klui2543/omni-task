@@ -38,6 +38,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.tr
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 /**
  * What the Tasks page hands to the floating tray in slim mode (owner's pick, 2026-12-01): its search and, in the calendar
@@ -58,9 +69,11 @@ val LocalTrayHooks = staticCompositionLocalOf<TrayHooks?> { null }
 val SLIM_TRAY_CLEARANCE = 130.dp
 
 /**
- * Slim mode's bottom corner (owner's picks, 2026-12-01): one round ⋯ button that opens a row of round buttons to its left:
- * search, the pencil (calendar view only) and add a task. It replaces the bottom bar, which held only the add button.
- * Holding add still notes by voice, as it did on the bar.
+ * Slim mode's ⋯ ball (owner's picks, 2026-12-01): one round button that opens a row of round buttons: search, the pencil
+ * (calendar view only) and add a task. It replaces the bottom bar, which held only the add button. Holding add still
+ * notes by voice, as it did on the bar. Since 2026-12-02 (owner, mock way ข) it can be dragged anywhere on the screen,
+ * like a chat bubble, stays where it is dropped and is remembered on the phone; a tap still opens the row, which opens
+ * toward the side with more room.
  */
 @Composable
 fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier) {
@@ -70,15 +83,38 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     if (keyboard && !hooks.searchOn) return
     val actions = Places.trayActions(slim = true, rail = false, hasSearch = hooks.search != null, hasPencil = hooks.pencil != null)
-    Row(
-        modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)).padding(end = 14.dp, bottom = 72.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
+        val areaW = constraints.maxWidth.toFloat()
+        val areaH = constraints.maxHeight.toFloat()
+        val ballPx = with(density) { 56.dp.toPx() }
+        val margin = with(density) { 8.dp.toPx() }
+        val gap = with(density) { 10.dp.toPx() }
+        var spot by remember { mutableStateOf<TrayPlace.Spot?>(null) }
+        // First the saved place (a share of the room), else the corner it always had: 14 dp from the right, 72 dp up.
+        val here = TrayPlace.clamp(
+            spot ?: TrayBallStore.read(context)?.let { TrayPlace.fromShare(it, areaW, areaH, ballPx, margin) }
+                ?: TrayPlace.default(areaW, areaH, ballPx, with(density) { 14.dp.toPx() }, with(density) { 72.dp.toPx() }),
+            areaW, areaH, ballPx, margin,
+        )
+        // The drag handler outlives this pass; it reads the place as it is now, not as it was when it was made.
+        val hereNow by rememberUpdatedState(here)
+        val toLeft = TrayPlace.trayToLeft(here, areaW, ballPx)
+        var trayW by remember { mutableStateOf(0) }
+        var trayH by remember { mutableStateOf(0) }
         AnimatedVisibility(
             visible = open,
-            enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
-            exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End),
+            modifier = Modifier
+                .offset {
+                    val x = if (toLeft) here.x - gap - trayW else here.x + ballPx + gap
+                    IntOffset(x.roundToInt(), (here.y + (ballPx - trayH) / 2).roundToInt())
+                }
+                .onSizeChanged { trayW = it.width; trayH = it.height },
+            enter = fadeIn() + expandHorizontally(expandFrom = if (toLeft) Alignment.End else Alignment.Start),
+            exit = fadeOut() + shrinkHorizontally(shrinkTowards = if (toLeft) Alignment.End else Alignment.Start),
         ) {
             Row(
                 Modifier.clip(CircleShape).background(C.card).border(1.dp, C.cardBorder, CircleShape).padding(6.dp),
@@ -98,7 +134,19 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
             }
         }
         Box(
-            Modifier.size(56.dp).clip(CircleShape).background(if (C.calm) C.raised else C.accent)
+            Modifier
+                .offset { IntOffset(here.x.roundToInt(), here.y.roundToInt()) }
+                .size(56.dp).clip(CircleShape).background(if (C.calm) C.raised else C.accent)
+                .pointerInput(areaW, areaH) {
+                    detectDragGestures(
+                        onDragStart = { open = false },
+                        onDragEnd = { spot?.let { TrayBallStore.write(context, TrayPlace.toShare(it, areaW, areaH, ballPx)) } },
+                    ) { change, drag ->
+                        change.consume()
+                        val from = spot ?: hereNow
+                        spot = TrayPlace.clamp(TrayPlace.Spot(from.x + drag.x, from.y + drag.y), areaW, areaH, ballPx, margin)
+                    }
+                }
                 .combinedClickable(onClick = { open = !open }),
             contentAlignment = Alignment.Center,
         ) {
@@ -108,6 +156,22 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
                 tint = if (C.calm) C.accentText else C.onAccent, modifier = Modifier.size(24.dp),
             )
         }
+    }
+}
+
+/** The ball's last place on this phone, as shares of the room (see [TrayPlace]); null until it was first moved. */
+private object TrayBallStore {
+    private const val PREFS = "slim_tray"
+
+    fun read(context: android.content.Context): TrayPlace.Spot? {
+        val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        if (!p.contains("x") || !p.contains("y")) return null
+        return TrayPlace.Spot(p.getFloat("x", 1f), p.getFloat("y", 1f))
+    }
+
+    fun write(context: android.content.Context, share: TrayPlace.Spot) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putFloat("x", share.x).putFloat("y", share.y).apply()
     }
 }
 
