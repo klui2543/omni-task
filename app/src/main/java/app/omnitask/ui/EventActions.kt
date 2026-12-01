@@ -109,7 +109,14 @@ private fun EventInfoDialog(
         return
     }
     fun yes(b: Boolean) = if (b) tr("ใช่", "Yes") else tr("ไม่", "No")
-    val lines = if (info == null) {
+    val lines = if (info == null && app.omnitask.model.GoogleOnly.isAppCalendar(e.calendarId)) {
+        // An event of a calendar read from Google directly: the phone's store never had it.
+        listOfNotNull(
+            tr("นัดนี้อ่านจาก Google ตรง ปฏิทินนี้ไม่ได้แสดงในเครื่อง", "Read straight from Google: the phone does not show this calendar"),
+            tr("ดูได้อย่างเดียว", "View only"),
+            app.omnitask.data.GoogleCalendarCheck.status(androidx.compose.ui.platform.LocalContext.current),
+        )
+    } else if (info == null) {
         listOf(
             tr("ไม่พบนัดนี้ในฐานข้อมูลปฏิทินของเครื่อง (id ${e.id})", "This event is not in the phone's calendar store (id ${e.id})"),
             tr("แต่รายการรอบนัดยังมีอยู่ จึงยังแสดงใน Omni", "but its occurrences are still listed, so Omni still shows it"),

@@ -269,8 +269,8 @@ fun SettingsScreen(
                         CalendarRows(calendars, byAccount = newLook)
                         Text(
                             tr(
-                                "เลือกได้เฉพาะปฏิทินที่เปิดแสดงไว้ในแอปปฏิทินของเครื่อง ปฏิทินที่ปิดตรงนี้จะไม่โผล่ในปฏิทินเดือน แกนต์ ไทม์ไลน์ วิดเจ็ต การแจ้งเตือน และผู้ช่วย",
-                                "Only calendars switched on in the phone's calendar app are listed. A calendar turned off here is left out of the month view, Gantt, timeline, widgets, reminders and the assistant.",
+                                "เลือกได้เฉพาะปฏิทินที่เปิดแสดงไว้ในแอปปฏิทินของเครื่อง และปฏิทินที่อ่านจาก Google ตรง (เมื่อเปิดสวิตช์ด้านล่าง) ปฏิทินที่ปิดตรงนี้จะไม่โผล่ในปฏิทินเดือน แกนต์ ไทม์ไลน์ วิดเจ็ต การแจ้งเตือน และผู้ช่วย",
+                                "Only calendars switched on in the phone's calendar app, and those read straight from Google (when the switch below is on), are listed. A calendar turned off here is left out of the month view, Gantt, timeline, widgets, reminders and the assistant.",
                             ),
                             Modifier.padding(bottom = 12.dp), color = C.muted, fontSize = TS.caption,
                         )
@@ -278,6 +278,8 @@ fun SettingsScreen(
                 }
             }
         }
+        if (calendars != null && show("cal")) item { GoogleReadSetting(context, calendars.onPermissionChanged) }
+        if (show("look")) item { SlimSetting(context) }
         if (show("look")) item { NewLookSetting(context) }
         if (show("look")) item { ReviewSetting(context) }
         if (show("look")) item { DayFillSetting(context) }

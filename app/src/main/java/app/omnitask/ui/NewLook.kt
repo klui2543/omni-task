@@ -116,10 +116,13 @@ fun NewLookSetting(context: Context) {
         Row(Modifier.fillMaxWidth().clickable { NewLook.set(context, !NewLook.on) }.padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(tr("หน้าวันนี้ แท็บเลขา และหน้าตาที่สงบขึ้น", "Today, a Secretary tab and a calmer look"), color = C.text, fontSize = TS.body)
+                // With slim mode on, these tabs are hidden and Settings is the gear on Tasks: said instead of the gear on Today.
+                val gear = if (SlimMode.on) tr("(ตอนนี้เปิดโหมดเรียบอยู่ ตั้งค่าอยู่ที่เฟืองบนหน้างาน)", "(Slim mode is on; Settings is the gear on Tasks)")
+                else tr("(ตั้งค่าอยู่ที่เฟืองบนหน้าวันนี้)", "(Settings is the gear on Today)")
                 Text(
                     tr(
-                        "แท็บ วันนี้ งาน + โปรเจกต์ เลขา (ตั้งค่าอยู่ที่เฟืองบนหน้าวันนี้) หน้าวันนี้มีกองการ์ด ทำต่อไป, ค้าง และเรื่องให้ตัดสิน ปัดดูทีละใบ, แดงเฉพาะกำหนดจริง (📅), เรื่องที่รอตัดสินอยู่ในกองบนหน้าเลขา, เลขาเปิดที่แชต, มุมมองงานรวมเป็นปุ่มเดียว ปฏิทินเหมือนเดิม ปิดเมื่อไหร่ก็กลับเป็นแบบเดิม",
-                        "Tabs Today, Tasks, +, Projects, Secretary (Settings is the gear on Today). Today has a deck of do next, left over and decisions to swipe through, red only for real deadlines (📅), decisions wait in a deck on the secretary page, the secretary opens on its chat, one button for the task views. The calendar is unchanged. Switch off to go back.",
+                        "แท็บ วันนี้ งาน + โปรเจกต์ เลขา $gear หน้าวันนี้มีกองการ์ด ทำต่อไป, ค้าง และเรื่องให้ตัดสิน ปัดดูทีละใบ, แดงเฉพาะกำหนดจริง (📅), เรื่องที่รอตัดสินอยู่ในกองบนหน้าเลขา, เลขาเปิดที่แชต, มุมมองงานรวมเป็นปุ่มเดียว ปฏิทินเหมือนเดิม ปิดเมื่อไหร่ก็กลับเป็นแบบเดิม",
+                        "Tabs Today, Tasks, +, Projects, Secretary $gear. Today has a deck of do next, left over and decisions to swipe through, red only for real deadlines (📅), decisions wait in a deck on the secretary page, the secretary opens on its chat, one button for the task views. The calendar is unchanged. Switch off to go back.",
                     ),
                     color = C.muted, fontSize = TS.caption,
                 )
