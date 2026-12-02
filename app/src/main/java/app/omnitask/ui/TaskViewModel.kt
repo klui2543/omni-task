@@ -1735,7 +1735,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
-                    bookmarkUses = linkUses.getOrNull() ?: it.bookmarkUses,
+                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
                     events = events,
                     pinnedEvents = pinned,
                     calendarAccess = CalendarReader.hasPermission(app),
@@ -1757,8 +1757,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     insight = Insight.next(result.getOrNull()?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
                     drive = driveUi(it.drive, result.getOrNull()?.drive),
                     message = result.exceptionOrNull()?.let { e -> tr("อ่านตู้โน้ตไม่ได้: ${e.message}", "Cannot read the vault: ${e.message}") }
-                        // Said out loud, not swallowed: the picker would otherwise lose the folders of the saved links without a word.
-                        ?: linkUses.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
                         ?: result.getOrNull()?.drive?.lost?.takeIf { l -> l.isNotEmpty() }?.let { l ->
                             tr(
                                 "การแก้ตอนออฟไลน์ชนกับการแก้จากที่อื่น จึงใช้ของใน Drive ไว้ ที่แก้ไว้คือ:\n${l.joinToString("\n")}",
@@ -1768,6 +1766,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                         ?: result.getOrNull()?.drive?.takeIf { d -> d.signIn && !it.drive.signIn }?.let {
                             tr("ต้องลงชื่อ Google อีกครั้งในหน้าตั้งค่า การแก้ยังเก็บไว้ในเครื่อง", "Sign in to Google again in Settings. Your edits are kept on the phone.")
                         }
+                        // Said out loud, not swallowed: the picker would otherwise lose the folders of the saved links without a word.
+                        ?: linkUses.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
                         ?: swept.takeIf { s -> s.isNotEmpty() }?.let { s -> tr("ย้ายงานที่เสร็จ ${s.size} งานเข้าคลังแล้ว", "Moved ${s.size} finished tasks to the archive") }
                         ?: it.message,
                 )
