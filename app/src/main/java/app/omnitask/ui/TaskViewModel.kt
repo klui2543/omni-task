@@ -3802,7 +3802,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
     private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
-        Bookmarks.allUses { n -> repo.readPath(vault, bookmarkPath(vault, n)) }
+        // The first file's old name too: while a device still has both names (or only the old one), no link's folder is skipped.
+        Bookmarks.allUses { n -> repo.readPath(vault, Bookmarks.path(n)) } + Bookmarks.uses(repo.readPath(vault, Bookmarks.FIRST_OLD_PATH))
 
     /** File n's path; the first file is found under its old name when the new one has not reached this device yet. */
     private fun bookmarkPath(vault: Uri, n: Int): String =
