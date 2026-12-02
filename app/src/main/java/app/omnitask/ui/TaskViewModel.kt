@@ -5108,6 +5108,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_PROJECT_ORDER = "projectOrder"
         const val KEY_STARRED = "starredProjects"
         const val KEY_PICKED_FOLDERS = "pickedFolders"
+        /** Kept out of omni-settings.json: SettingsSync.LOCAL names the same key. */
         const val KEY_FREQUENT_KEPT = "frequentKept"
         const val KEY_PROPOSED_PROJECTS = "proposedProjects"
         const val KEY_PROJECT_TAGS = "projectTags"
@@ -5146,6 +5147,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val UNDO_KEEP = 500
 
         /** Keys that change on their own (alarm bookkeeping, sync stamps) and must not trigger a settings save. */
-        val SYNC_IGNORED = setOf("alarmIds", "settings.syncedAt", KEY_VAULT, KEY_ARCHIVE_SWEPT, CalendarReader.KEY_HIDDEN, DriveLink.KEY_ON)
+        val SYNC_IGNORED = setOf("alarmIds", "settings.syncedAt", KEY_VAULT, KEY_ARCHIVE_SWEPT, CalendarReader.KEY_HIDDEN, DriveLink.KEY_ON, KEY_FREQUENT_KEPT)
     }
 }

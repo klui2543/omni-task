@@ -101,7 +101,6 @@ fun PinMark(modifier: Modifier = Modifier, color: Color = C.amber) {
     }
 }
 
-/** Folder names as a path to read: `Siriraj › ตารางเวรเภสัช`. */
 /** Every folder the picker offers: the tasks' and parked tasks' folders, the branches, and the saved links' folders. */
 internal fun allFolders(state: UiState): List<String> {
     val branches = state.branchStates.keys.map { (p, b) -> if (b.isEmpty()) p else "$p/$b" }.toSet()
@@ -112,6 +111,7 @@ internal fun allFolders(state: UiState): List<String> {
 internal fun frequentFolders(state: UiState): List<Pair<String, Int>> =
     Folders.frequent(state.tasks, state.today, state.pickedFolders, allFolders(state), links = state.bookmarkUses)
 
+/** Folder names as a path to read: `Siriraj › ตารางเวรเภสัช`. */
 fun folderTrail(path: String) = path.split('/').joinToString(" › ")
 
 /**
@@ -150,8 +150,8 @@ fun FolderPicker(
     // picked here lately, worked out by itself with nothing to pin.
     // Until this copy of the app has read the vault (a link shared from another app opens a fresh copy), the row kept
     // from the last read shows at once instead of only the folders picked lately (owner, 2026-12-02, way ค).
-    val frequent = remember(state.tasks, state.pickedFolders, all, state.today, state.bookmarkUses, state.tasksRead, state.frequentKept) {
-        if (state.tasksRead || state.frequentKept.isEmpty()) Folders.frequent(state.tasks, state.today, state.pickedFolders, all, links = state.bookmarkUses)
+    val frequent = remember(state.tasks, state.parked, state.branchStates, state.pickedFolders, state.today, state.bookmarkUses, state.tasksRead, state.frequentKept) {
+        if (state.tasksRead || state.frequentKept.isEmpty()) frequentFolders(state)
         else state.frequentKept
     }
     val usedLabels = remember(state.tasks) {
