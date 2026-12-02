@@ -3802,7 +3802,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
     private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
-        Bookmarks.allUses { n -> repo.readPath(vault, Bookmarks.path(n)) }
+        Bookmarks.allUses { n -> repo.readPath(vault, bookmarkPath(vault, n)) }
+
+    /** File n's path; the first file is found under its old name when the new one has not reached this device yet. */
+    private fun bookmarkPath(vault: Uri, n: Int): String =
+        if (n == 1 && repo.readPath(vault, Bookmarks.path(1)) == null && repo.readPath(vault, Bookmarks.FIRST_OLD_PATH) != null) Bookmarks.FIRST_OLD_PATH
+        else Bookmarks.path(n)
 
     /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
     fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
@@ -3820,10 +3825,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     var n = 1
                     while (true) {
-                        val text = repo.readPath(vault, Bookmarks.path(n))
-                        if (text == null) { repo.writePath(vault, Bookmarks.path(n), Bookmarks.header(n) + line + "\n"); break }
+                        val at = bookmarkPath(vault, n)
+                        val text = repo.readPath(vault, at)
+                        if (text == null) { repo.writePath(vault, at, Bookmarks.header(n) + line + "\n"); break }
                         // Appended with a fresh read inside the write, so a line Obsidian added meanwhile is kept.
-                        if (Bookmarks.fits(text)) { repo.appendLine(vault, Bookmarks.path(n), line); break }
+                        if (Bookmarks.fits(text)) { repo.appendLine(vault, at, line); break }
                         n++
                     }
                 }

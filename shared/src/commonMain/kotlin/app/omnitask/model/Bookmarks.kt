@@ -21,6 +21,12 @@ object Bookmarks {
 
     fun path(n: Int) = "$FOLDER/${fileName(n)}"
 
+    /**
+     * The first file's old name. Until the rename to `Bookmark 1.md` reaches a device (Drive can lag behind Obsidian),
+     * the first file is still there under this name, and reading or writing only `Bookmark 1.md` would miss it.
+     */
+    const val FIRST_OLD_PATH = "$FOLDER/Bookmark.md"
+
     /** Whether one more link still goes in this file's text. */
     fun fits(text: String) = text.trimEnd('\n').lines().size < MAX_LINES && text.length < MAX_CHARS
 
