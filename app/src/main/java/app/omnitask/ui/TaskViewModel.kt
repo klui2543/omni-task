@@ -250,6 +250,10 @@ data class UiState(
     val parked: List<Task> = emptyList(),
     /** The folders of the saved links, read from the Bookmark files: a link is no task, yet its folder is a folder in the picker and counts as "used often". */
     val bookmarkUses: List<Bookmarks.Use> = emptyList(),
+    /** True once this copy of the app has read the task notes; until then the picker shows [frequentKept]. */
+    val tasksRead: Boolean = false,
+    /** The picker's "ใช้บ่อย" row as the last read worked it out, kept on the phone so a fresh copy shows it at once. */
+    val frequentKept: List<Pair<String, Int>> = emptyList(),
     /** Kinds the owner made, and the built-in ones they hid. */
     val customKinds: List<CustomKind> = emptyList(),
     val hiddenKinds: Set<TaskKind> = emptySet(),
@@ -479,6 +483,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         projectOrder = prefs.getString(KEY_PROJECT_ORDER, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
         starred = prefs.getStringSet(KEY_STARRED, emptySet()).orEmpty().toSet(),
         pickedFolders = prefs.getString(KEY_PICKED_FOLDERS, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
+        frequentKept = prefs.getString(KEY_FREQUENT_KEPT, null)?.split('\n')?.mapNotNull { l ->
+            l.substringBeforeLast('\t').takeIf { it.isNotEmpty() }?.let { it to (l.substringAfterLast('\t', "").toIntOrNull() ?: 0) }
+        }.orEmpty(),
         proposedProjects = prefs.getString(KEY_PROPOSED_PROJECTS, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
         // The project logic reads the choice too, so it is applied wherever the settings are.
         projectTags = prefs.getStringSet(KEY_PROJECT_TAGS, null)?.toSet().also { Projects.chosen = it },
@@ -1663,27 +1670,47 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrDefault(false)
             }
-            // The month widget's frames and emoji, saved on another phone or before the app was cleared.
-            withContext(Dispatchers.IO) { runCatching { MonthMarksStore.sync(getApplication(), repo, vault) } }
             if (imported) {
                 Lang.load(getApplication())
                 Appearance.load(getApplication())
                 _state.update { fromPrefs(it) }
             }
-            // What the owner did on every device, for the assistant to learn from; what this phone kept goes out first.
-            behavior = withContext(Dispatchers.IO) {
-                runCatching { BehaviorLog.sync(getApplication(), repo, vault) }.getOrElse { (behavior + BehaviorLog.waiting(getApplication())).distinctBy { e -> e.id } }
-            }
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
-            val result = withContext(Dispatchers.IO) {
-                runCatching { repo.load(vault) }.onSuccess { snap ->
+            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault) } }
+            // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
+            val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
+            // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
+            // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
+            _state.update {
+                val snap = result.getOrNull()
+                it.copy(
+                    tasks = snap?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
+                    parked = snap?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
+                    listItems = snap?.tasks?.filter { t -> t.list != null } ?: it.listItems,
+                    lists = snap?.lists ?: it.lists,
+                    notePaths = snap?.notePaths ?: it.notePaths,
+                    conflicts = snap?.conflicts ?: it.conflicts,
+                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
+                    tasksRead = it.tasksRead || snap != null,
+                    today = LocalDate.now(),
+                )
+            }
+            if (result.isSuccess) keepFrequent()
+            result.getOrNull()?.let { snap ->
+                withContext(Dispatchers.IO) {
                     // Every load refreshes the reminders and the widgets, so edits made anywhere reach both.
                     // Tasks in parked branches stay quiet.
                     val states = _state.value.branchStates
                     runCatching { Scheduler.reschedule(getApplication(), snap.tasks.filterNot { Branches.isParked(it, states) }) }
                 }
+            }
+            // The month widget's frames and emoji, saved on another phone or before the app was cleared.
+            withContext(Dispatchers.IO) { runCatching { MonthMarksStore.sync(getApplication(), repo, vault) } }
+            // What the owner did on every device, for the assistant to learn from; what this phone kept goes out first.
+            behavior = withContext(Dispatchers.IO) {
+                runCatching { BehaviorLog.sync(getApplication(), repo, vault) }.getOrElse { (behavior + BehaviorLog.waiting(getApplication())).distinctBy { e -> e.id } }
             }
             val app = getApplication<Application>()
             launch { runCatching { OmniWidgets.refresh(app) } }
@@ -1730,12 +1757,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // The big picture's start-by lines, for the Monday look ahead; a file that cannot be read keeps the last one.
             val mileText = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, NextThing.MILESTONES_PATH) } }
             if (mileText.isSuccess) _state.update { it.copy(milestones = mileText.getOrNull()) }
-            // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
-            val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
-                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
                     events = events,
                     pinnedEvents = pinned,
                     calendarAccess = CalendarReader.hasPermission(app),
@@ -1745,12 +1769,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     ownTime = own,
                     loading = false,
                     today = LocalDate.now(),
-                    tasks = result.getOrNull()?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
-                    parked = result.getOrNull()?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
-                    listItems = result.getOrNull()?.tasks?.filter { t -> t.list != null } ?: it.listItems,
-                    lists = result.getOrNull()?.lists ?: it.lists,
-                    notePaths = result.getOrNull()?.notePaths ?: it.notePaths,
-                    conflicts = result.getOrNull()?.conflicts ?: it.conflicts,
                     vaultName = vaultName,
                     profile = profile,
                     timeWords = timeWords,
@@ -3800,6 +3818,14 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keeps the picker's "ใช้บ่อย" row on the phone, so the next fresh copy of the app (a shared link) shows it at once. */
+    private fun keepFrequent() {
+        val row = frequentFolders(_state.value)
+        if (row == _state.value.frequentKept) return
+        prefs.edit().putString(KEY_FREQUENT_KEPT, row.joinToString("\n") { (p, n) -> "$p\t$n" }).apply()
+        _state.update { it.copy(frequentKept = row) }
+    }
+
     /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
     private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
         // The first file's old name too: while a device still has both names (or only the old one), no link's folder is skipped.
@@ -5082,6 +5108,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_PROJECT_ORDER = "projectOrder"
         const val KEY_STARRED = "starredProjects"
         const val KEY_PICKED_FOLDERS = "pickedFolders"
+        const val KEY_FREQUENT_KEPT = "frequentKept"
         const val KEY_PROPOSED_PROJECTS = "proposedProjects"
         const val KEY_PROJECT_TAGS = "projectTags"
         /** Kept among the stars when the owner has unpinned every project; no tag can hold a tab. */
