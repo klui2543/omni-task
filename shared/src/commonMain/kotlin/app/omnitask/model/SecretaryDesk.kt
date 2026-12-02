@@ -315,7 +315,7 @@ object SecretaryDesk {
     }
 
     private fun ownEvents(ctx: Ctx, d: LocalDate) = ctx.events.filter { e ->
-        !ctx.othersEvent(e) && e.begin.date <= d && (e.end.date > d || e.begin.date == d)
+        !ctx.othersEvent(e) && e.onDay(d)
     }.sortedWith(compareBy({ !it.allDay }, { it.begin }))
 
     private fun dated(ctx: Ctx, d: LocalDate) = ctx.tasks.filter { it.isOpen && it.parent == null && (it.due ?: it.scheduled) == d }

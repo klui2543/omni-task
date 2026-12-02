@@ -3,6 +3,7 @@ package app.omnitask.notify
 import app.omnitask.model.Task
 import app.omnitask.model.tr
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
@@ -51,6 +52,21 @@ data class CalendarEvent(
     /** The phone calendar it is in, so Focus can say which one; 0 where that is not known (the web). */
     val calendarId: Long = 0,
 ) {
+    /**
+     * Whether the event shows on [d] in the month page, its widget, the week card and the plans: from its first day up
+     * to the day before the day it ends, so an all-day event (which ends at the next midnight) shows on each of its
+     * days. A timed event that runs past midnight shows on the day it starts only; the day timeline draws its part
+     * after midnight too. One rule for every view (it was written out in three places).
+     */
+    fun onDay(d: LocalDate): Boolean = begin.date <= d && (end.date > d || begin.date == d)
+
+    /** How the lists say when the event is: "ทั้งวัน", or "09:00 ถึง 10:00". One wording for every list. */
+    fun timeText(): String {
+        if (allDay) return tr("ทั้งวัน", "All day")
+        fun hm(t: LocalDateTime) = t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+        return tr("${hm(begin)} ถึง ${hm(end)}", "${hm(begin)} to ${hm(end)}")
+    }
+
     companion object {
         /**
          * One of each event. The same event can sit in two calendars on the phone (an account synced twice, or another

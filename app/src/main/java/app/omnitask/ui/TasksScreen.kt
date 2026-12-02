@@ -319,7 +319,7 @@ private fun BackToSearch(e: CalendarEvent, onBack: () -> Unit, onDismiss: () -> 
         Icon(Ic.calendar, null, tint = C.tealChip, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Text(e.title, color = C.text, fontSize = TS.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val time = if (e.allDay) tr("ทั้งวัน", "All day") else "%02d:%02d".format(e.begin.hour, e.begin.minute) + " " + tr("ถึง", "to") + " " + "%02d:%02d".format(e.end.hour, e.end.minute)
+            val time = e.timeText()
             Text(Countdown.day(e.begin.date) + "  " + time, color = C.muted, fontSize = TS.caption, maxLines = 1)
         }
         Text(
