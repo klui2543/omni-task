@@ -138,6 +138,27 @@ class AlarmPlanTest {
         assertEquals(2, alarms.size)
     }
 
+    // Owner, 2026-12-02 (video: Duplicate in Google Calendar, and Omni still listed one): two events the owner made
+    // with the same title and time in one calendar are two events, as Google shows them.
+    @Test
+    fun twoEventsWithTheSameTitleAndTimeInOneCalendarBothStay() {
+        val at = LocalDateTime.parse("2026-12-02T00:00")
+        val end = at.plusDays(2)
+        fun e(id: Long, calendar: Long) = CalendarEvent(id, "ตรวจสอบหน่วยกิจ", at, end, allDay = true, calendarId = calendar)
+        // A copy made in the same calendar: both stay, lowest id first.
+        assertEquals(listOf(5L, 7L), CalendarEvent.distinct(listOf(e(7, 11), e(5, 11))).map { it.id })
+        // The same event in a second calendar (an account synced twice): once.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(5, 11), e(20, 12))).map { it.id })
+        // Two copies in a calendar synced twice: two, not four.
+        assertEquals(listOf(5L, 7L), CalendarEvent.distinct(listOf(e(20, 12), e(5, 11), e(21, 12), e(7, 11))).map { it.id })
+        // The same row read twice (two reads joined): once.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(5, 11), e(5, 11))).map { it.id })
+        // An event Google has that the phone has not synced (id below zero) next to the phone's row: the phone's.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(-9, 11), e(5, 11))).map { it.id })
+        // Where the calendar is not known (0, the web), copies still match on title and time alone, as before.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(7, 0), e(5, 0))).map { it.id })
+    }
+
     @Test
     fun dailyDigestListsWhatIsSwitchedOn() {
         val today = LocalDate.parse("2026-10-07")

@@ -55,10 +55,24 @@ data class CalendarEvent(
         /**
          * One of each event. The same event can sit in two calendars on the phone (an account synced twice, or another
          * app's copy of a Google calendar) and comes back once from each; Google Calendar shows it once, so Omni does too.
-         * Copies match on title and time; the one with the lowest id is kept, so every read keeps the same one.
+         * Copies match on title and time in different calendars; the calendar holding the most of them is kept (the
+         * one with the lowest id when even), so every read keeps the same ones.
+         *
+         * In one calendar, events with the same title and time are the owner's own copies and all stay (owner,
+         * 2026-12-02: a Duplicate in Google Calendar left Omni listing one). Only the same row read twice, or an event
+         * Google has that the phone has not synced yet (id below zero, see GoogleCalendarCheck) next to a phone row,
+         * count once. Where the calendar is not known (0, the web), copies match on title and time alone.
          */
         fun distinct(events: List<CalendarEvent>): List<CalendarEvent> =
-            events.groupBy { listOf(it.title.trim(), it.begin, it.end, it.allDay) }.values.map { copies -> copies.minBy { it.id } }
+            events.groupBy { listOf(it.title.trim(), it.begin, it.end, it.allDay) }.values.flatMap { copies ->
+                if (copies.any { it.calendarId == 0L }) return@flatMap listOf(copies.minBy { it.id })
+                copies.distinctBy { it.id }.groupBy { it.calendarId }.values
+                    // An event not synced yet gives way to the phone's own row of it. A calendar read from Google
+                    // (GoogleOnly) has ids below zero and no phone rows, so all of its events stay.
+                    .map { inOne -> inOne.filter { it.id >= 0 }.ifEmpty { inOne }.sortedBy { it.id } }
+                    .sortedWith(compareByDescending<List<CalendarEvent>> { it.size }.thenBy { it.first().id })
+                    .first()
+            }
     }
 }
 
