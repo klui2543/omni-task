@@ -545,7 +545,7 @@ internal class MonthData(
     }
 
     companion object {
-        /** Whether [e] shows on [d]: [CalendarEvent.onDay], the one rule every view uses. */
+        /** Whether [e] shows on [d]: [CalendarEvent.onDay] (which views share it, and which still have their own rule, is listed there). */
         fun onDay(e: CalendarEvent, d: LocalDate): Boolean = e.onDay(d)
 
         /** What the grid shows on each of [days], from the open work and the events on them. */

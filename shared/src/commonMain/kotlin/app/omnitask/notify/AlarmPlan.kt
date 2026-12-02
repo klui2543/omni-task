@@ -55,8 +55,10 @@ data class CalendarEvent(
     /**
      * Whether the event shows on [d] in the month page, its widget, the week card and the plans: from its first day up
      * to the day before the day it ends, so an all-day event (which ends at the next midnight) shows on each of its
-     * days. A timed event that runs past midnight shows on the day it starts only; the day timeline draws its part
-     * after midnight too. One rule for every view (it was written out in three places).
+     * days. A timed event that runs past midnight shows on the day it starts only. The month page, the month widget,
+     * the week card, the secretary desk and the look-ahead use this (each wrote it out before). Still with their own
+     * rule, not changed yet: the day timeline, the Focus page and the web page (a timed event shows on the day after
+     * midnight too), the lock card, and RealDay.
      */
     fun onDay(d: LocalDate): Boolean = begin.date <= d && (end.date > d || begin.date == d)
 
