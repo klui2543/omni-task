@@ -1735,8 +1735,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
-                    // An empty answer after links were known is a failed listing, not links gone: the last ones stay.
-                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
+                    bookmarkUses = linkUses.getOrNull() ?: it.bookmarkUses,
                     events = events,
                     pinnedEvents = pinned,
                     calendarAccess = CalendarReader.hasPermission(app),
@@ -1758,6 +1757,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     insight = Insight.next(result.getOrNull()?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
                     drive = driveUi(it.drive, result.getOrNull()?.drive),
                     message = result.exceptionOrNull()?.let { e -> tr("อ่านตู้โน้ตไม่ได้: ${e.message}", "Cannot read the vault: ${e.message}") }
+                        // Said out loud, not swallowed: the picker would otherwise lose the folders of the saved links without a word.
+                        ?: linkUses.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
                         ?: result.getOrNull()?.drive?.lost?.takeIf { l -> l.isNotEmpty() }?.let { l ->
                             tr(
                                 "การแก้ตอนออฟไลน์ชนกับการแก้จากที่อื่น จึงใช้ของใน Drive ไว้ ที่แก้ไว้คือ:\n${l.joinToString("\n")}",
@@ -3799,14 +3800,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Every saved link's folder and day, from all the files of the Bookmark folder (Bookmark 1.md, Bookmark 2.md...). */
-    private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> {
-        val files = repo.namesIn(vault, Bookmarks.FOLDER).filter { Regex("Bookmark \\d+\\.md").matches(it) }
-        // A listed file that cannot be read is an error, not an empty file, so the caller keeps the last answer.
-        return files.flatMap { name ->
-            Bookmarks.uses(repo.readPath(vault, "${Bookmarks.FOLDER}/$name") ?: throw java.io.IOException("Cannot read $name"))
-        }
-    }
+    /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
+    private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
+        Bookmarks.allUses { n -> repo.readPath(vault, Bookmarks.path(n)) }
 
     /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
     fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {

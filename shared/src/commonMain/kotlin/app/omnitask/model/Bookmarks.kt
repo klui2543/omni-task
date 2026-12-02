@@ -13,6 +13,8 @@ object Bookmarks {
     const val FOLDER = "📁 Folder/หลังบ้าน/Omni/Bookmark"
     const val MAX_LINES = 200
     const val MAX_CHARS = 10_000
+    /** A stop for the reading loop; a vault with this many Bookmark files would be 2,000,000 characters of links. */
+    const val MAX_FILES = 200
 
     /** `Bookmark 1.md`, `Bookmark 2.md`, `Bookmark 3.md`... */
     fun fileName(n: Int) = "Bookmark ${n.coerceAtLeast(1)}.md"
@@ -45,6 +47,18 @@ object Bookmarks {
         if (f.size != 5) return@mapNotNull null
         val folder = f[2].trim().removePrefix("#").takeIf { it.isNotEmpty() && it != "-" } ?: return@mapNotNull null
         Use(folder, runCatching { LocalDate.parse(f[3].trim()) }.getOrNull())
+    }
+
+    /**
+     * Every saved link's folder and day, reading Bookmark 1.md, 2.md, 3.md... one after another until a file is missing:
+     * the way the files are written (see [fits]), so no folder listing is needed. [read] gives a file's text by its
+     * number, null when there is none; a failed read throws and the caller keeps what it had.
+     */
+    fun allUses(read: (Int) -> String?): List<Use> {
+        val out = ArrayList<Use>()
+        var n = 1
+        while (n <= MAX_FILES) { out += uses(read(n) ?: break); n++ }
+        return out
     }
 
     /** What a new file starts with, so a reader (or an AI) knows the fields without being told. */

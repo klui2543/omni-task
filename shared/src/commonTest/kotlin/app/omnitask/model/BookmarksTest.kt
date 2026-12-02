@@ -48,4 +48,19 @@ class BookmarksTest {
         assertTrue(Bookmarks.header(1).startsWith("# Bookmark 1\n"))
         assertTrue("Bookmark 2.md" in Bookmarks.header(1))
     }
+
+    /** The picker reads the files by number, as they are written, until one is missing (no folder listing is needed). */
+    @Test fun allUsesReadsFilesInOrderUntilOneIsMissing() {
+        val files = mapOf(
+            1 to "# Bookmark 1\n\n- a | x.org | #My-space/ai-r2r | 2026-12-01 | https://x.org/a\n",
+            2 to "# Bookmark 2\n\n- b | y.org | #My-space/Run | 2026-12-02 | https://y.org/b\n",
+        )
+        val asked = ArrayList<Int>()
+        val uses = Bookmarks.allUses { n -> asked += n; files[n] }
+        assertEquals(listOf("My-space/ai-r2r", "My-space/Run"), uses.map { it.folder })
+        assertEquals(listOf(1, 2, 3), asked)
+        assertEquals(emptyList(), Bookmarks.allUses { null })
+        // A failed read is not an empty file: it reaches the caller.
+        assertTrue(runCatching { Bookmarks.allUses { error("no network") } }.isFailure)
+    }
 }
