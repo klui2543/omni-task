@@ -20,6 +20,22 @@ class OmniDriveTest {
     private var saved: String? = null
     private fun store(state: String? = saved) = OmniDrive(drive, state) { saved = it }.also { if (!it.connected) it.connect(omni) }
 
+    /** The folder picker lists the Bookmark files by name and reads each; both must work in a folder inside the Omni folder, also after a folder is added later. */
+    @Test
+    fun filesInASubfolderAreListedByNameAndRead() {
+        val s = store()
+        s.refresh()
+        val bm = drive.folder("Bookmark", omni)
+        drive.file("Bookmark 1.md", bm, "- a | x.org | #My-space/ai-r2r | 2026-12-01 | https://x.org\n")
+        s.refresh()
+        assertEquals(listOf("Bookmark 1.md"), s.namesIn("Bookmark"))
+        assertEquals("- a | x.org | #My-space/ai-r2r | 2026-12-01 | https://x.org\n", s.read("Bookmark/Bookmark 1.md"))
+        // A new file in it is seen on the next refresh.
+        drive.file("Bookmark 2.md", bm, "x")
+        s.refresh()
+        assertEquals(setOf("Bookmark 1.md", "Bookmark 2.md"), s.namesIn("Bookmark").toSet())
+    }
+
     @Test
     fun locatesTheOmniFolderByItsParents() {
         // A folder named Omni elsewhere is not it.
