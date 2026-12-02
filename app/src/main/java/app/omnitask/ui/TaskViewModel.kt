@@ -248,6 +248,8 @@ data class UiState(
     /** Branch states by (project, path), and the tasks hidden because their branch is parked. */
     val branchStates: Map<Pair<String, String>, Branches.State> = emptyMap(),
     val parked: List<Task> = emptyList(),
+    /** The folders of the saved links, read from the Bookmark files: a link is no task, yet its folder is a folder in the picker and counts as "used often". */
+    val bookmarkUses: List<Bookmarks.Use> = emptyList(),
     /** Kinds the owner made, and the built-in ones they hid. */
     val customKinds: List<CustomKind> = emptyList(),
     val hiddenKinds: Set<TaskKind> = emptySet(),
@@ -1728,9 +1730,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // The big picture's start-by lines, for the Monday look ahead; a file that cannot be read keeps the last one.
             val mileText = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, NextThing.MILESTONES_PATH) } }
             if (mileText.isSuccess) _state.update { it.copy(milestones = mileText.getOrNull()) }
+            // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
+            val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
+                    bookmarkUses = linkUses.getOrNull() ?: it.bookmarkUses,
                     events = events,
                     pinnedEvents = pinned,
                     calendarAccess = CalendarReader.hasPermission(app),
@@ -3793,6 +3798,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Every saved link's folder and day, from all the files of the Bookmark folder (Bookmark 1.md, Bookmark 2.md...). */
+    private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> {
+        val files = repo.namesIn(vault, Bookmarks.FOLDER).filter { Regex("Bookmark \\d+\\.md").matches(it) }
+        return files.flatMap { name -> Bookmarks.uses(repo.readPath(vault, "${Bookmarks.FOLDER}/$name")) }
+    }
+
     /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
     fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
         val vault = _state.value.vault
@@ -3817,6 +3828,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
+            // The new link's folder counts at once, without waiting for the next load.
+            if (result.isSuccess) Bookmarks.uses(line).let { added -> _state.update { it.copy(bookmarkUses = it.bookmarkUses + added) } }
             val text = result.fold(
                 { tr("เก็บลิงก์ใน Bookmark แล้ว: $title", "Saved to Bookmark: $title") },
                 { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },

@@ -1,5 +1,7 @@
 package app.omnitask.model
 
+import kotlinx.datetime.LocalDate
+
 /**
  * Links shared into Omni go to the Bookmark note (owner's picks, 2026-12-02): one plain bullet per link, so one search
  * of the note hands an AI the title, site, folder, day and address together. It is not a checkbox line, so the task views
@@ -30,6 +32,19 @@ object Bookmarks {
             .replace(Regex("^\\[(.)\\]"), "($1)")
         val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.trim().replace(' ', '-') } ?: "-"
         return "- $clean | ${site(link)} | $tag | $date | ${link.trim()}"
+    }
+
+    /** One saved link as the folder picker sees it: the folder it was filed in and the day it was shared (null when unreadable). */
+    data class Use(val folder: String, val date: LocalDate?)
+
+    /** Every line of a Bookmark file that names a folder (`-` means none); anything else in the file is skipped. */
+    fun uses(text: String?): List<Use> = text.orEmpty().lines().mapNotNull { raw ->
+        if (!raw.startsWith("- ")) return@mapNotNull null
+        val f = raw.removePrefix("- ").split(" | ")
+        // Title, site, folder, day and address: a title never holds a bar, so anything but 5 fields is not ours.
+        if (f.size != 5) return@mapNotNull null
+        val folder = f[2].trim().removePrefix("#").takeIf { it.isNotEmpty() && it != "-" } ?: return@mapNotNull null
+        Use(folder, runCatching { LocalDate.parse(f[3].trim()) }.getOrNull())
     }
 
     /** What a new file starts with, so a reader (or an AI) knows the fields without being told. */

@@ -131,9 +131,9 @@ fun FolderPicker(
     onDismiss: () -> Unit,
 ) {
     val withLists = onPickList != null
-    val all = remember(state.tasks, state.branchStates) {
+    val all = remember(state.tasks, state.branchStates, state.bookmarkUses) {
         val branches = state.branchStates.keys.map { (p, b) -> if (b.isEmpty()) p else "$p/$b" }.toSet()
-        Folders.paths(state.tasks + state.parked, branches)
+        Folders.paths(state.tasks + state.parked, branches, state.bookmarkUses)
     }
     val counts = remember(state.tasks) {
         val open = state.tasks.filter { it.isOpen && it.list == null }.mapNotNull { Folders.of(it) }
@@ -141,8 +141,8 @@ fun FolderPicker(
     }
     // "ใช้บ่อย" (owner's pick, 2026-10-30, way ค): the folders with the most tasks made in 30 days, then the ones
     // picked here lately, worked out by itself with nothing to pin.
-    val frequent = remember(state.tasks, state.pickedFolders, all, state.today) {
-        Folders.frequent(state.tasks, state.today, state.pickedFolders, all)
+    val frequent = remember(state.tasks, state.pickedFolders, all, state.today, state.bookmarkUses) {
+        Folders.frequent(state.tasks, state.today, state.pickedFolders, all, links = state.bookmarkUses)
     }
     val usedLabels = remember(state.tasks) {
         state.tasks.flatMap { it.tags }.filter { Folders.isLabel(it) && !it.startsWith("remind-at-") }
