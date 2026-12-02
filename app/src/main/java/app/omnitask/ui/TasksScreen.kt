@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,7 +81,11 @@ private enum class Sheet { FILTER, SORT }
  * top. [layout] is null for the list. A view takes the whole screen, so on wide screens only the list keeps a reading width.
  */
 @Composable
-fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
+fun TasksScreen(
+    state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: (() -> Unit)? = null,
+    /** Slim mode on the side rail: the app's menu (vault folder, reload), which Focus carries otherwise. */
+    menu: (@Composable () -> Unit)? = null,
+) {
     val q = state.query
     // The view last used stays while the app is open, kept by the view model as the tab comes and goes.
     val layout = state.tasksLayout
@@ -100,15 +107,31 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
         vm.requestCalendar(e.begin.date)
     }
 
+    // Search and its pressed look, for the tray's button while the tray stands in for the header's.
+    val trayHooks = LocalTrayHooks.current
+    val toggleSearch = {
+        searching = !searching
+        backTo = null
+        if (!searching) vm.setQuery(q.copy(text = ""))
+    }
+    if (trayHooks != null) {
+        val toggleNow by rememberUpdatedState(toggleSearch)
+        DisposableEffect(trayHooks) {
+            trayHooks.search = { toggleNow() }
+            onDispose { trayHooks.search = null; trayHooks.searchOn = false }
+        }
+        SideEffect { trayHooks.searchOn = searching }
+    }
+
     val header: @Composable () -> Unit = {
         Column {
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("งาน", "Tasks"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = C.text)
-                SquareButton(Ic.search, tr("ค้นหา", "Search"), {
-                    searching = !searching
-                    backTo = null
-                    if (!searching) vm.setQuery(q.copy(text = ""))
-                }, filled = searching)
+                // Slim mode on a phone: search is a button of the floating tray (SlimTray) instead.
+                if (trayHooks == null) SquareButton(Ic.search, tr("ค้นหา", "Search"), toggleSearch, filled = searching)
+                // Slim mode: Settings has no tab, so its gear sits here (see Places.gearOnTasks).
+                onSettings?.let { SquareButton(Ic.gear, tr("ตั้งค่า", "Settings"), it) }
+                menu?.invoke()
             }
             if (searching) {
                 BasicTextField(
@@ -296,7 +319,7 @@ private fun BackToSearch(e: CalendarEvent, onBack: () -> Unit, onDismiss: () -> 
         Icon(Ic.calendar, null, tint = C.tealChip, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Text(e.title, color = C.text, fontSize = TS.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val time = if (e.allDay) tr("ทั้งวัน", "All day") else "%02d:%02d".format(e.begin.hour, e.begin.minute) + " " + tr("ถึง", "to") + " " + "%02d:%02d".format(e.end.hour, e.end.minute)
+            val time = e.timeText()
             Text(Countdown.day(e.begin.date) + "  " + time, color = C.muted, fontSize = TS.caption, maxLines = 1)
         }
         Text(

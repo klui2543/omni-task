@@ -170,6 +170,13 @@ object Scheduler {
 
     fun hasCalendarPermission(context: Context) = CalendarReader.hasPermission(context)
 
-    private fun readCalendar(context: Context, now: LocalDateTime, settings: NotifySettings): List<CalendarEvent> =
-        CalendarReader.events(context, now, now.plusHours(AlarmPlan.eventReadHours(settings)))
+    /**
+     * The events Omni may ring a reminder for. The calendars read from Google directly (the phone does not show them, see
+     * GoogleOnlyCalendars) are left out: the Google Calendar app already rings theirs. Internal for its test.
+     */
+    internal fun readCalendar(context: Context, now: LocalDateTime, settings: NotifySettings): List<CalendarEvent> =
+        app.omnitask.model.GoogleOnly.forReminders(
+            CalendarReader.events(context, now, now.plusHours(AlarmPlan.eventReadHours(settings))),
+            app.omnitask.data.GoogleOnlyCalendars.ids(context),
+        )
 }

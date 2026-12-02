@@ -115,6 +115,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     // Each calendar's colour and label, read once (see CalendarStyles).
     CalendarStyles.load(LocalContext.current)
     NewLook.load(LocalContext.current)
+    SlimMode.load(LocalContext.current)
     ReviewMode.load(LocalContext.current)
     DayFillMode.load(LocalContext.current)
     LookAheadMode.load(LocalContext.current)
@@ -127,7 +128,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
         return
     }
 
-    var screen by rememberSaveable { mutableStateOf(Screen.FOCUS) }
+    // Slim mode opens on Tasks (see Places); otherwise on Focus, as always.
+    var screen by rememberSaveable { mutableStateOf(Places.start(SlimMode.on)) }
     var notifyOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -156,11 +158,24 @@ fun OmniTaskApp(vm: TaskViewModel) {
         settingsOpen = false
     }
 
+    // Slim mode switched on, or the app opened again on a page slim mode hides: Tasks instead (see Places.settle).
+    // The assistant's page, opened by hand (a widget's button, Settings, quick add), stays open, also when the phone
+    // is unfolded and the page is made again.
+    var slimBefore by rememberSaveable { mutableStateOf(SlimMode.on) }
+    LaunchedEffect(SlimMode.on) {
+        screen = Places.settle(screen, SlimMode.on, switchedOn = SlimMode.on && !slimBefore)
+        slimBefore = SlimMode.on
+    }
+    // Slim mode hides the today page, which plans the day: the plan is still made and kept (the lock card, the
+    // reminder at a taken slot), without the page (see DayPlanKeeper).
+    if (DayFillMode.on && Places.keepsPlan(screen, SlimMode.on)) DayPlanKeeper(state, vm)
+
     // A widget or shortcut asked for quick add (or the assistant): open it once, then clear the request.
     LaunchedEffect(state.quickAdd) {
         state.quickAdd?.let { r ->
             leavePages()
             // A widget's mic records as holding + does, with the app's own recorder (owner picked ก, 2 Nov).
+            // The widget's assistant button opens the assistant, in slim mode too (only the tabs are hidden).
             if (r.assistant) screen = Screen.AI else if (r.voice) startVoice() else adding = r
             vm.requestQuickAdd(null)
         }
@@ -243,7 +258,9 @@ fun OmniTaskApp(vm: TaskViewModel) {
         return
     }
 
-    BackHandler(enabled = screen != Screen.FOCUS) { screen = Screen.FOCUS }
+    // Back leads to the page the app opens on: Focus, or Tasks in slim mode.
+    val home = Places.back(screen, SlimMode.on)
+    BackHandler(enabled = home != null) { home?.let { screen = it } }
 
     val config = LocalConfiguration.current
     val width = config.screenWidthDp
@@ -261,6 +278,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             onNotify = { notifyOpen = true },
             onSettings = { settingsOpen = true },
             onReload = vm::reload,
+            onObsidian = vm::openObsidianNow,
             onVault = { pickVault.launch(state.vault) },
         )
     }
@@ -269,13 +287,15 @@ fun OmniTaskApp(vm: TaskViewModel) {
 
     val fullPage = remember { mutableIntStateOf(0) }
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
-    // The new look leaves the assistant line out: the secretary has its own tab instead.
-    val askShown = screen != Screen.AI && !NewLook.on
-    val dockHeight = DOCK_HEIGHT + 1.dp + if (askShown) ASK_HEIGHT else 0.dp
+    // The new look leaves the assistant line out: the secretary has its own tab instead. Slim mode leaves it out too.
+    val askShown = Places.askLine(screen, SlimMode.on, NewLook.on)
+    // Slim mode on a phone has no bottom bar: one floating button opens the tray (SlimTray), and lists leave room for it.
+    val trayHooks = remember { TrayHooks() }.takeIf { SlimMode.on && !rail }
+    val dockHeight = if (trayHooks != null) SLIM_TRAY_CLEARANCE else DOCK_HEIGHT + 1.dp + if (askShown) ASK_HEIGHT else 0.dp
     val dock = if (rail || fullPage.intValue > 0) 0.dp else dockHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val content: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalFullPage provides fullPage, LocalDockClearance provides dock) {
+        CompositionLocalProvider(LocalFullPage provides fullPage, LocalDockClearance provides dock, LocalTrayHooks provides trayHooks) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 if (state.loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = C.accent, trackColor = C.bg)
@@ -295,7 +315,15 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                 onSecretary = { screen = Screen.AI },
                             )
                         }
-                        Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) { TasksScreen(state, vm, open) }
+                        // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the
+                        // menu (vault folder, reload) that Focus carries otherwise.
+                        Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) {
+                            val toSettings: () -> Unit = { if (rail) settingsOpen = true else screen = Screen.MORE }
+                            TasksScreen(
+                                state, vm, open, onSettings = toSettings.takeIf { Places.gearOnTasks(SlimMode.on) },
+                                menu = if (Places.menuOnTasks(SlimMode.on)) menu else null,
+                            )
+                        }
                         Screen.PROJECTS -> PullToReload(state.loading, vm::pullRefresh) { ProjectsScreen(state, vm, open) }
                         // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.
                         Screen.AI -> if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
@@ -313,7 +341,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                     UrgentGroup(state.urgentRule, vm::setUrgentRule)
                                 }
                             },
-                            tail = { VaultLinks(onReload = vm::reload, onVault = { pickVault.launch(state.vault) }) },
+                            tail = { VaultLinks(onReload = vm::reload, onVault = { pickVault.launch(state.vault) }, onObsidian = vm::openObsidianNow) },
                             urgent = { UrgentGroup(state.urgentRule, vm::setUrgentRule) },
                             notifyLink = { NotifyLink { notifyOpen = true } },
                             claudeRows = { ClaudeSettingsRows(vm) },
@@ -328,7 +356,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     // On a phone the assistant opens from the line on the bottom bar; on the side rail it floats at the bottom corner.
     // A page that fills the screen (the project mind map) hides it and the bottom bar ([FullPage]).
     val assistantButton: @Composable (Modifier) -> Unit = { m ->
-        if (screen != Screen.AI && fullPage.intValue == 0) {
+        if (Places.assistantButton(screen, SlimMode.on) && fullPage.intValue == 0) {
             Box(
                 m.size(56.dp).clip(RoundedCornerShape(18.dp)).background(if (C.calm) C.raised else C.accentSoft)
                     .border(1.dp, if (C.calm) C.control else C.accentLine, RoundedCornerShape(18.dp)).clickable { screen = Screen.AI },
@@ -355,7 +383,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         // Room at the end of the lists for the assistant button floating at the bottom corner.
         CompositionLocalProvider(LocalNavClearance provides 76.dp) {
             Row(Modifier.fillMaxSize().background(C.bg).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-                NavRail(screen, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice) { screen = it }
+                NavRail(screen, Places.rail(SlimMode.on), onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice) { screen = it }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     content()
                     assistantButton(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 18.dp, bottom = 18.dp))
@@ -374,12 +402,15 @@ fun OmniTaskApp(vm: TaskViewModel) {
         Row(Modifier.fillMaxSize().background(C.bg).then(if (wide) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)) else Modifier)) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
-                if (fullPage.intValue == 0) DockNav(
-                    selected = screen, showAsk = askShown,
-                    onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },
-                    presets = askPresets(state, vm),
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                if (fullPage.intValue == 0) {
+                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, modifier = Modifier.align(Alignment.BottomEnd))
+                    else DockNav(
+                        selected = screen, spots = Places.dock(SlimMode.on, NewLook.on), showAsk = askShown,
+                        onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },
+                        presets = askPresets(state, vm),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = popupLift)) {
                     Snackbar(it, containerColor = C.raised, contentColor = C.text, shape = RoundedCornerShape(14.dp))
                 }
@@ -420,7 +451,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         )
     }
     state.pendingImage?.let { AttachChoiceDialog(it, vm::resolvePendingImage) }
-    state.crash?.let { report -> CrashDialog(report, vm::dismissCrash) }
+    state.crash?.let { report -> CrashDialog(report, onDismiss = vm::dismissCrash) }
     state.closingParent?.let { parent ->
         val left = state.subtasksOf(parent).count { it.isOpen }
         AlertDialog(
@@ -511,7 +542,7 @@ private fun TickBar(step: TaskViewModel.UndoStep, more: Int, vm: TaskViewModel, 
 
 /** The same destinations as a vertical pill on the left, for wide screens. */
 @Composable
-private fun NavRail(selected: Screen, onAdd: () -> Unit, onVoice: () -> Unit, onSelect: (Screen) -> Unit) {
+private fun NavRail(selected: Screen, screens: List<Screen>, onAdd: () -> Unit, onVoice: () -> Unit, onSelect: (Screen) -> Unit) {
     // A phone on its side is short: smaller items, and the rail scrolls rather than clips.
     val itemH = if (LocalConfiguration.current.screenHeightDp < 440) 46.dp else 56.dp
     Column(
@@ -530,7 +561,8 @@ private fun NavRail(selected: Screen, onAdd: () -> Unit, onVoice: () -> Unit, on
                     .combinedClickable(onClick = onAdd, onLongClick = onVoice, onLongClickLabel = tr("จดด้วยเสียง", "Note by voice")),
                 contentAlignment = Alignment.Center,
             ) { Icon(Ic.plus, tr("เพิ่มงาน", "New task"), tint = if (C.calm) C.accentText else C.onAccent, modifier = Modifier.size(24.dp)) }
-            Screen.entries.filter { it != Screen.MORE }.forEach { s ->
+            // Every page but Settings (in the menu), less the ones slim mode hides (see Places.rail).
+            screens.forEach { s ->
                 val on = s == selected
                 // The quiet look marks the current place softly, as the bottom bar does, instead of a filled pill.
                 val onBg = if (C.calm) C.accentSoft else C.accent
@@ -568,6 +600,8 @@ private val ASK_HEIGHT = 67.dp
 @Composable
 private fun DockNav(
     selected: Screen,
+    /** What the bar holds, left to right (see Places.dock). */
+    spots: List<Places.Dock>,
     showAsk: Boolean,
     onSelect: (Screen) -> Unit,
     onAdd: () -> Unit,
@@ -636,19 +670,24 @@ private fun DockNav(
         if (showAsk) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(C.divider))
         Row(Modifier.fillMaxWidth().height(DOCK_HEIGHT).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // The new look: Today, Tasks, add, Projects and the secretary; Settings moves to the gear on Today.
-            DockItem(if (NewLook.on) tr("วันนี้", "Today") else Screen.FOCUS.label, selected == Screen.FOCUS, { onSelect(Screen.FOCUS) }, Modifier.weight(1f))
-            DockItem(Screen.TASKS.label, selected == Screen.TASKS, { onSelect(Screen.TASKS) }, Modifier.weight(1f))
-            // Adding a task, in the middle of the tabs where it always was.
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(width = 56.dp, height = 38.dp).clip(RoundedCornerShape(14.dp)).background(if (C.calm) C.raised else C.accent)
-                        .combinedClickable(onClick = onAdd, onLongClick = onVoice, onLongClickLabel = tr("จดด้วยเสียง", "Note by voice")),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Ic.plus, tr("เพิ่มงาน", "New task"), tint = if (C.calm) C.accentText else C.onAccent, modifier = Modifier.size(22.dp)) }
+            // Slim mode: only the add button, in the middle (Settings is the gear on Tasks).
+            spots.forEach { spot ->
+                when (spot) {
+                    Places.Dock.FOCUS -> DockItem(if (NewLook.on) tr("วันนี้", "Today") else Screen.FOCUS.label, selected == Screen.FOCUS, { onSelect(Screen.FOCUS) }, Modifier.weight(1f))
+                    Places.Dock.TASKS -> DockItem(Screen.TASKS.label, selected == Screen.TASKS, { onSelect(Screen.TASKS) }, Modifier.weight(1f))
+                    // Adding a task, in the middle of the tabs where it always was.
+                    Places.Dock.ADD -> Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(width = 56.dp, height = 38.dp).clip(RoundedCornerShape(14.dp)).background(if (C.calm) C.raised else C.accent)
+                                .combinedClickable(onClick = onAdd, onLongClick = onVoice, onLongClickLabel = tr("จดด้วยเสียง", "Note by voice")),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Ic.plus, tr("เพิ่มงาน", "New task"), tint = if (C.calm) C.accentText else C.onAccent, modifier = Modifier.size(22.dp)) }
+                    }
+                    Places.Dock.PROJECTS -> DockItem(tr("โปรเจกต์", "Projects"), selected == Screen.PROJECTS, { onSelect(Screen.PROJECTS) }, Modifier.weight(1f))
+                    Places.Dock.SECRETARY -> DockItem(tr("เลขา", "Secretary"), selected == Screen.AI, { onSelect(Screen.AI) }, Modifier.weight(1f))
+                    Places.Dock.SETTINGS -> DockItem(Screen.MORE.label, selected == Screen.MORE, { onSelect(Screen.MORE) }, Modifier.weight(1f))
+                }
             }
-            DockItem(tr("โปรเจกต์", "Projects"), selected == Screen.PROJECTS, { onSelect(Screen.PROJECTS) }, Modifier.weight(1f))
-            if (NewLook.on) DockItem(tr("เลขา", "Secretary"), selected == Screen.AI, { onSelect(Screen.AI) }, Modifier.weight(1f))
-            else DockItem(Screen.MORE.label, selected == Screen.MORE, { onSelect(Screen.MORE) }, Modifier.weight(1f))
         }
     }
 }
@@ -667,13 +706,14 @@ private fun DockItem(label: String, on: Boolean, onClick: () -> Unit, modifier: 
 }
 
 @Composable
-private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onVault: () -> Unit) {
+private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onObsidian: () -> Unit, onVault: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         SquareButton(Icons.Default.MoreVert, tr("เมนู", "Menu"), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.raised) {
             DropdownMenuItem(text = { Text(tr("การแจ้งเตือน", "Notifications")) }, onClick = { open = false; onNotify() })
             DropdownMenuItem(text = { Text(tr("โหลดใหม่", "Reload")) }, onClick = { open = false; onReload() })
+            DropdownMenuItem(text = { Text(tr("อัปเดตจาก Obsidian", "Update from Obsidian")) }, onClick = { open = false; onObsidian() })
             UrgentRule.entries.forEach { rule ->
                 DropdownMenuItem(
                     text = { Text(tr("ด่วน = ", "Urgent = ") + rule.label, color = if (rule == urgentRule) C.accentText else C.text) },
@@ -743,11 +783,11 @@ private const val TWO_PANE_DP = 720
 
 /** Shown once after a crash: the report can be copied or shared, so the bug can be fixed from the real error. */
 @Composable
-private fun CrashDialog(report: String, onDismiss: () -> Unit) {
+internal fun CrashDialog(report: String, closeOutside: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (closeOutside) onDismiss() },
         containerColor = C.raised,
         title = { Text(tr("แอปปิดไปเองเมื่อครั้งก่อน", "The app closed unexpectedly last time")) },
         text = {

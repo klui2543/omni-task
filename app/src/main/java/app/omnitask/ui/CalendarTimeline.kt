@@ -414,8 +414,7 @@ private fun CalendarEvent.covers(d: LocalDate): Boolean {
     return begin < to && (end > from || (end <= begin && begin >= from))
 }
 
-private fun eventTime(e: CalendarEvent) =
-    tr("${e.begin.format(CLOCK)} ถึง ${e.end.format(CLOCK)}", "${e.begin.format(CLOCK)} to ${e.end.format(CLOCK)}")
+private fun eventTime(e: CalendarEvent) = e.timeText()
 
 /** "8 ถึง 14 ต.ค.", "29 ก.ย. ถึง 5 ต.ค.", or the full day name for a single day; the year only when it is not this year. */
 private fun rangeLabel(start: LocalDate, end: LocalDate, today: LocalDate): String {

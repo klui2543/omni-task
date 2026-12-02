@@ -154,7 +154,20 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
         if (t != null && !extras.isEmpty) {
             vm.showMessage(tr("ของในลิสต์เก็บรูปและโน้ตไม่ได้ จึงไม่ได้แนบไป", "List items cannot hold images or notes, so they were left out"))
         }
-        if (t != null) vm.addListItem(t.list, draft.title, t.category, link) else vm.quickAdd(draft, status, link, extras.links.toList(), extras.images.toList())
+        if (t != null) vm.addListItem(t.list, draft.title, t.category, link)
+        else if (link != null && !asEvent) {
+            // Saved, then the copy of Omni the share opened is closed and the owner is back in the app they shared from
+            // (owner, 2026-12-02, way ก); it closes only after the note is written, so the write is never cut off.
+            val activity = context.findActivity()
+            vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags)) { message, saved ->
+                android.widget.Toast.makeText(context.applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
+                // Not saved: Omni stays open, so the owner sees why and can share again.
+                if (saved) activity?.finishAndRemoveTask()
+            }
+            onDismiss()
+            return
+        }
+        else vm.quickAdd(draft, status, link, extras.links.toList(), extras.images.toList())
         onDismiss()
     }
     // Focus (and the keyboard) only after the sheet has finished opening; asking earlier is the likeliest
@@ -166,17 +179,22 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
             if (title != null && field.text.isBlank()) setText(title)
         }
     }
+    // The folder chip's picker: a folder goes into the sentence as its tag, a list sends the item there.
+    var choosingFolder by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (voice) {
             startListening()
+        } else if (link != null) {
+            // A link shared from another app asks for the folder first (owner, 2026-12-02, mock way ก); dismissing skips
+            // it. It opens once the sheet is up: opened together with it, the picker's window came out behind the sheet
+            // (owner's video, 0.2.499). No keyboard meanwhile, so it does not cover the picker.
+            delay(350)
+            choosingFolder = true
         } else {
             delay(350)
             runCatching { focus.requestFocus() }
         }
     }
-
-    // The folder chip's picker: a folder goes into the sentence as its tag, a list sends the item there.
-    var choosingFolder by remember { mutableStateOf(false) }
     if (choosingFolder) FolderPicker(
         state,
         current = if (target == null) Folders.ofTags(draft.tags) else null,
@@ -197,7 +215,9 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
     var full by remember { mutableStateOf(false) }
     if (full) AddDetailPage(state, vm, text, status, link, extras, startAsEvent = asEvent, onClose = { full = false }, onSaved = { full = false; onDismiss() })
 
-    SheetFrame(onDismiss) {
+    // Closing a shared link's sheet without saving also closes the copy of Omni the share opened, so none is left
+    // behind in recent apps (owner's video, 2026-12-02); nothing is being written then, so closing cuts nothing off.
+    SheetFrame({ onDismiss(); if (link != null) context.findActivity()?.finishAndRemoveTask() }) {
         if (target == null) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.sunken).padding(4.dp),
@@ -421,4 +441,14 @@ private fun RoundIcon(icon: ImageVector, description: String, bg: Color, fg: Col
     Box(Modifier.size(44.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, description, tint = fg, modifier = Modifier.size(19.dp))
     }
+}
+
+/** The activity behind a Compose context (it may be wrapped, e.g. by a theme). */
+private fun android.content.Context.findActivity(): Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

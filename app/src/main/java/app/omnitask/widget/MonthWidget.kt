@@ -545,9 +545,8 @@ internal class MonthData(
     }
 
     companion object {
-        /** An all-day event ends at the next midnight; a timed one counts on every day it touches. */
-        fun onDay(e: CalendarEvent, d: LocalDate): Boolean =
-            e.begin.date <= d && (e.end.date > d || (e.begin.date == d))
+        /** Whether [e] shows on [d]: [CalendarEvent.onDay] (which views share it, and which still have their own rule, is listed there). */
+        fun onDay(e: CalendarEvent, d: LocalDate): Boolean = e.onDay(d)
 
         /** What the grid shows on each of [days], from the open work and the events on them. */
         fun work(
