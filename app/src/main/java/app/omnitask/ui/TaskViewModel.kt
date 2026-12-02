@@ -3793,7 +3793,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A shared link goes to the Bookmark note (a new file once one passes 200 lines or 10,000 characters). */
+    /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
     fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
         val vault = _state.value.vault
         if (vault == null) {

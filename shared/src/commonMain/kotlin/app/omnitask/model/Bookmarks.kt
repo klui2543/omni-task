@@ -3,16 +3,17 @@ package app.omnitask.model
 /**
  * Links shared into Omni go to the Bookmark note (owner's picks, 2026-12-02): one plain bullet per link, so one search
  * of the note hands an AI the title, site, folder, day and address together. It is not a checkbox line, so the task views
- * never read it as a task. A note that passes [MAX_LINES] lines or [MAX_CHARS] characters is left as it is and the next
- * links go to the next file (Bookmark 2.md, Bookmark 3.md...).
+ * never read it as a task. The files live in their own folder, Omni/Bookmark (owner's pick ก, 2026-12-02): a file that
+ * passes [MAX_LINES] lines or [MAX_CHARS] characters is left as it is and the next links go to the next file
+ * (Bookmark 1.md, Bookmark 2.md, Bookmark 3.md...).
  */
 object Bookmarks {
-    const val FOLDER = "📁 Folder/หลังบ้าน/Omni"
+    const val FOLDER = "📁 Folder/หลังบ้าน/Omni/Bookmark"
     const val MAX_LINES = 200
     const val MAX_CHARS = 10_000
 
-    /** `Bookmark.md`, then `Bookmark 2.md`, `Bookmark 3.md`... */
-    fun fileName(n: Int) = if (n <= 1) "Bookmark.md" else "Bookmark $n.md"
+    /** `Bookmark 1.md`, `Bookmark 2.md`, `Bookmark 3.md`... */
+    fun fileName(n: Int) = "Bookmark ${n.coerceAtLeast(1)}.md"
 
     fun path(n: Int) = "$FOLDER/${fileName(n)}"
 
@@ -33,8 +34,7 @@ object Bookmarks {
 
     /** What a new file starts with, so a reader (or an AI) knows the fields without being told. */
     fun header(n: Int) = buildString {
-        append("# Bookmark")
-        if (n > 1) append(" $n")
+        append("# Bookmark ${n.coerceAtLeast(1)}")
         append("\n\nลิงก์ที่แชร์เข้า Omni 1 บรรทัดต่อ 1 ลิงก์ ช่อง: ชื่อ | เว็บ | โฟลเดอร์ | วันที่ | ที่อยู่ลิงก์ ใหม่สุดอยู่ท้ายไฟล์\n")
         append("เกิน $MAX_LINES บรรทัดหรือ $MAX_CHARS ตัวอักษร จะขึ้นไฟล์ใหม่ชื่อ ${fileName(n + 1)}\n\n")
     }

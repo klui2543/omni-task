@@ -39,9 +39,13 @@ class BookmarksTest {
         assertFalse(Bookmarks.fits("a".repeat(10_000)))
     }
 
-    @Test fun fileNames() {
-        assertEquals("Bookmark.md", Bookmarks.fileName(1))
+    /** Owner's pick ก, 2026-12-02: the split files sit in a folder named after them, numbered from the first. */
+    @Test fun filesLiveInTheirOwnFolderNumberedFromOne() {
+        assertEquals("Bookmark 1.md", Bookmarks.fileName(1))
         assertEquals("Bookmark 2.md", Bookmarks.fileName(2))
-        assertEquals("📁 Folder/หลังบ้าน/Omni/Bookmark 3.md", Bookmarks.path(3))
+        assertEquals("📁 Folder/หลังบ้าน/Omni/Bookmark/Bookmark 1.md", Bookmarks.path(1))
+        assertEquals("📁 Folder/หลังบ้าน/Omni/Bookmark/Bookmark 3.md", Bookmarks.path(3))
+        assertTrue(Bookmarks.header(1).startsWith("# Bookmark 1\n"))
+        assertTrue("Bookmark 2.md" in Bookmarks.header(1))
     }
 }
