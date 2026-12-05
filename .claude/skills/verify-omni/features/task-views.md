@@ -7,14 +7,17 @@ card on), `Matrix` (urgent and important quadrants), `Timeline` (projects as row
 ## Sub-features
 
 - `views-kanban` columns ยังไม่เริ่ม, กำลังทำ, ... ; `ย้ายไป กำลังทำ` writes the status to the note.
-- `views-matrix` four quadrants (ด่วนและสำคัญ ...), arrows move a task between them by changing its priority or date.
-- `views-timeline` rows per project, zoom (`ย่อ`, `ขยาย`), `วันนี้`, previous and next 7 days, who's tasks (ทั้งหมด, ฉัน, Claude, ค้างนาน).
+- `views-matrix` four quadrants (ด่วนและสำคัญ ...); arrows move a task between important and not by changing its
+  priority only; a move across the urgent line is refused with a notice (urgency comes from the date).
+- `views-timeline` rows per project, zoom (`ย่อ ดูภาพกว้าง`, `ขยาย ดูรายวัน`), `วันนี้`, `ย้อน 7 วัน`, `ถัดไป 7 วัน`, who's tasks (ทั้งหมด, ฉัน, Claude, ค้างนาน).
 - `views-calendar` month grid with day buttons (`พฤหัสบดี 8 ตุลาคม`), and 7 วัน, 3 วัน, วัน tabs.
 
 ## How to get to it (user POV)
 
 - Bottom bar `งาน`, then the tab in `tablist "มุมมอง"`.
-- A project page has the same tabs in `tablist "มุมมองของโปรเจกต์"`, limited to that project.
+- A project page has the same tabs in `tablist "มุมมองของโปรเจกต์"` (named `ชนิดมุมมอง` once a view is open), limited to
+  that project.
+- Kanban's per-column `เพิ่มงานใน <status>` opens quick add for that status.
 
 ## Driving it with control-omni
 
@@ -39,4 +42,5 @@ Preconditions:
 
 - The `ปฏิทิน` tab has its own inner tabs (`เดือน`, `7 วัน`, `3 วัน`, `วัน`) with the same role; name them exactly.
 - The chosen view is kept on the device; the next visit to `งาน` opens on it. Click `รายการ` to go back.
+- Inside a view the search box is `ค้นหาชื่องานในมุมมอง`, not `ค้นหาชื่องาน`.
 - `ย้ายไป กำลังทำ` repeats on every card; use `--nth` and check which card moved in the note, not on screen.

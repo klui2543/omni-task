@@ -40,5 +40,6 @@ Preconditions:
 
 - A list counts tasks tagged with its tag from any note too (`จองตั๋วไปเชียงใหม่` lives in `Omni note.md` but shows in
   Bucket list as `เที่ยว, Omni note`); count 3 is 2 from the list note plus 1 tagged.
-- Starring and ordering are kept in `omni-settings.json` in the vault, not on the device; check that note for them.
-- `ตั้งค่า` on this page is the project settings button, not the bottom bar one; scope with `--withinRole main`.
+- Stars and order live on the device and are mirrored to `omni-settings.json` in the vault (`starredProjects`,
+  `projectOrder`) after the app's first settings sync; check both.
+- `ตั้งค่า` on this page only opens the Settings page (narrow screens); it is not a project setting.

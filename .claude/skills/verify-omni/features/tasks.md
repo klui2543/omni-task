@@ -8,7 +8,7 @@ The `งาน` page: every open task in the vault, grouped by when it is due (�
 - `tasks-groups` groups by due date with counts; done tasks are hidden.
 - `tasks-tick` the round checkbox ticks a task and writes `- [x] ... ✅ <today>` to its line only.
 - `tasks-search` `ค้นหาชื่องาน` narrows the list as the owner types.
-- `tasks-filter` `กรอง` sheet: quick filters (ฉัน, Claude, วันนี้, เลยกำหนด), more filters, saved filters; the button shows how many are on.
+- `tasks-filter` `กรอง` sheet (`/` focuses search): quick filters (ฉัน, Claude, วันนี้, เลยกำหนด), more filters, saved filters; the button shows how many are on.
 - `tasks-edit` tapping a task opens `แก้ไขงาน`: status, due, scheduled, reminder, repeat, priority, kind, tag, subtasks, stuck log, notes, images, delete.
 - `tasks-sort` `เรียงและจัดกลุ่ม` changes order and grouping.
 
@@ -38,12 +38,15 @@ Preconditions:
 - **Proof in the note.** `control-omni note --path tasks/after-edit.md` shows
   `- [/] เขียน paper 📅 2026-10-14` followed by `    - [ ] ร่างบทนำ ➕ 2026-10-08`; `control-omni writes` lists the
   PATCH writes.
-- **Tick.** Run `control-omni click --role checkbox --name "ติ๊กเสร็จ ส่งรายงาน"`. The task leaves the list and the
-  note line becomes `- [x] ส่งรายงาน #งาน ⏫ ➕ 2026-10-01 📅 2026-10-07 ✅ 2026-10-08`.
+- **Tick.** Run `control-omni click --role checkbox --name "ติ๊กเสร็จ ส่งรายงาน"`. The task moves under
+  `heading "› เสร็จวันนี้ 1"` and the note line becomes `- [x] ส่งรายงาน #งาน ⏫ ➕ 2026-10-01 📅 2026-10-07 ✅ 2026-10-08`.
 
 ## Gotchas
 
 - `งาน` is also the name of a tag group and a project; scope the bar button with `--within เมนูหลัก --withinRole navigation`.
-- Ticking a task that has open subtasks asks first (a dialog), it does not tick at once.
+- Ticking a task that has open subtasks opens the dialog `งานย่อยยังค้าง` (`ติ๊กงานย่อยด้วย`, `ติ๊กแค่งานนี้`, `ยกเลิก`)
+  instead of ticking; a 🔁 task skips it.
+- With `ถามเมื่อติ๊กเสร็จ` on, the source offers a toast (`ไว้ก่อน`, `ลบ`, `เก็บเข้าคลัง`) after a plain top-level tick;
+  it did not show in the seed run of 2026-12-05 [not yet confirmed live], so do not wait for it.
 - Search and filters are kept on the device between visits; clear them before another recipe counts tasks.
 - The edit sheet writes as each field changes; `ปิด` only closes it.

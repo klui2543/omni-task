@@ -9,9 +9,10 @@ parts of the day (เช้า, บ่าย, เย็น, ไม่ระบ�
 - `focus-plan` today's tasks grouped by part of the day, with times and subtask counts.
 - `focus-tick` ticking a task here writes it done in the note; a 🔁 task moves to its next date instead.
 - `focus-calendar` `อนุญาต` asks Google for the calendar; events then sit in the plan and the counts change.
-- `focus-stuck` `ติดอะไร: <task>` logs why a task is stuck as a dated `ค้าง` line under it.
+- `focus-stuck` `ติดอะไร: <task>` (only on tasks the app counts as stuck: late or open long) logs why a task is stuck as a dated `ค้าง` line under it.
 - `focus-cards` suggestion and nudge cards (`ข้อเสนอ`, `คนรออยู่`, `ลงทุนอนาคต`, review round) with `ซ่อน`/`ตกลง`.
-- `focus-sleep` `นอน 22:30` and `ตื่น 06:30 พรุ่งนี้` change tonight only.
+- `focus-sleep` `นอน 22:30` and `ตื่น 06:30 พรุ่งนี้` open a dialog that changes tonight only.
+- `focus-menu` `เมนู` (⋮): โหลดใหม่, the `ด่วน = ...` rule, ตั้งค่า; and the countdown (`ตั้งนับถอยหลัง...`) and review round dialogs.
 
 ## How to get to it (user POV)
 

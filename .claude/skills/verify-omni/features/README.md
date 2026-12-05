@@ -25,7 +25,9 @@ nothing reaches the owner's real vault or calendar.
   the owner sees; copy them from a `snapshot`, never translate.
 - `--within "<dialog name>"` keeps a touch inside one sheet; `--withinRole main` (no name) keeps it inside the page,
   away from the bottom bar, which repeats names like `ตั้งค่า` and `งาน`.
-- The bottom bar is `navigation "เมนูหลัก"`: `โฟกัส`, `งาน`, `เพิ่มงาน` (+), `โปรเจกต์`, `ตั้งค่า`. The assistant is
+- Below 1000 px wide (phone, iPad) the menu is a bottom bar, `navigation "เมนูหลัก"`: `โฟกัส`, `งาน`, `เพิ่มงาน` (+),
+  `โปรเจกต์`, `ตั้งค่า`. At 1000 px or wider (`--viewport desktop`) the same navigation is a sidebar with `+ เพิ่มงาน`,
+  `โปรเจกต์/ลิสต์` and a direct `ผู้ช่วย`; the recipes are written for the default iPad width. The assistant is
   reached from `ตั้งค่า` > `ผู้ช่วย` (or the `ถามผู้ช่วย` line under every page). `goto '#/tasks'` jumps straight
   to a page (`focus`, `tasks`, `projects`, `assistant`, `settings`) when the route itself is not what is being checked.
 - A run's state carries over between recipes. Start a feature from a fresh `launch` when its preconditions need the
@@ -64,6 +66,14 @@ and the observable result), and `Gotchas`. Keep code paths out; `FEATURE_MAP.md`
 These are real features with no web surface; prove them on the owner's phone or in Obsidian, not here.
 
 - Android only (needs the APK from the Build APK workflow and an Android device): home widgets (today, week, month
-  with tap), the lock-screen card, time reminders ⏰ 🎯 and the watch, voice notes (long press +).
+  with tap), the lock-screen card, system notifications for ⏰ 🎯 and the watch, voice notes by long press on +.
+- Web, but needs a microphone and a browser with speech recognition, which the headless browser lacks: `พูด` in quick add.
+
+## Known gaps (web surfaces not mapped yet)
+
+Found by the source pass of 2026-12-05; add a feature file before relying on them: the in-page reminder banner and its
+`การแจ้งเตือน` settings card, the review queue and countdown dialogs on Focus, the stuck-log sheet `บันทึกงานค้าง`,
+image attach and note linking in the edit sheet, the sign-in, vault picker and conflict banners, the Ygdrasil
+`งานที่ยังไม่มีบ้าน` tray and the mind map.
 - Obsidian only (needs Obsidian with Excalidraw and the plugin): the Ygdrasil drawing page and its side panel.
   `npm run preview` in `obsidian/` shows the Omni Task tab layout only.
