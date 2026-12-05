@@ -30,14 +30,15 @@ Preconditions:
 - **Filter.** Run `control-omni click --role button --name กรอง --exact`, then
   `control-omni click --role button --name เลยกำหนด --exact --within กรอง` and
   `control-omni click --role button --name แสดง --within กรอง`. `control-omni count --role checkbox --name "ติ๊กเสร็จ"`
-  prints `1`; the button now reads `กรอง 1`. Undo: `click --name "กรอง 1"`, `click --name ล้างทั้งหมด`, `press Escape`.
+  prints `1`; the button now reads `กรอง 1`. Undo: `control-omni click --role button --name "กรอง 1"`,
+  `control-omni click --role button --name ล้างทั้งหมด`, `control-omni press Escape`.
 - **Edit a task.** Run `control-omni click --role button --name "เขียน paper"`. Dialog `แก้ไขงาน` shows
   `Omni note.md บรรทัด 16`. Run `control-omni fill --role textbox --name "เพิ่มงานย่อย" --value "ร่างบทนำ"`,
   `control-omni press Enter`, `control-omni click --role radio --name "กำลังทำ"`,
   `control-omni click --role button --name ปิด --within "แก้ไขงาน"`.
 - **Proof in the note.** `control-omni note --path tasks/after-edit.md` shows
   `- [/] เขียน paper 📅 2026-10-14` followed by `    - [ ] ร่างบทนำ ➕ 2026-10-08`; `control-omni writes` lists the
-  PATCH writes.
+  writes to the note.
 - **Tick.** Run `control-omni click --role checkbox --name "ติ๊กเสร็จ ส่งรายงาน"`. The task moves under
   `heading "› เสร็จวันนี้ 1"` and the note line becomes `- [x] ส่งรายงาน #งาน ⏫ ➕ 2026-10-01 📅 2026-10-07 ✅ 2026-10-08`.
 
@@ -46,7 +47,9 @@ Preconditions:
 - `งาน` is also the name of a tag group and a project; scope the bar button with `--within เมนูหลัก --withinRole navigation`.
 - Ticking a task that has open subtasks opens the dialog `งานย่อยยังค้าง` (`ติ๊กงานย่อยด้วย`, `ติ๊กแค่งานนี้`, `ยกเลิก`)
   instead of ticking; a 🔁 task skips it.
-- With `ถามเมื่อติ๊กเสร็จ` on, the source offers a toast (`ไว้ก่อน`, `ลบ`, `เก็บเข้าคลัง`) after a plain top-level tick;
-  it did not show in the seed run of 2026-12-05 [not yet confirmed live], so do not wait for it.
+- With `ถามเมื่อติ๊กเสร็จ` on (the default), ticking a top-level task that is not in a project, a list or a 🔁 shows a
+  `status` toast `เสร็จแล้ว: <task>` with `ไว้ก่อน`, `ลบ`, `เก็บเข้าคลัง` (driven 2026-12-05 on `ทบทวนเคส`:
+  `เก็บเข้าคลัง` moves the line to `Omni note Archive.md`). `ส่งรายงาน` is in project `งาน`, so it shows no toast.
+- Entry points not driven here: opening the edit sheet from the Focus page or a project page (same sheet).
 - Search and filters are kept on the device between visits; clear them before another recipe counts tasks.
 - The edit sheet writes as each field changes; `ปิด` only closes it.

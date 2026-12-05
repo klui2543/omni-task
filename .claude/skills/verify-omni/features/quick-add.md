@@ -38,4 +38,5 @@ Preconditions:
 
 - `เพิ่ม` exists elsewhere (settings, lists); always scope it `--within เพิ่มงาน`.
 - `!!` is high (⏫); one `!` and three `!!!` map to other levels; check the token, not the word under the box.
+- Entry points not driven here: the sidebar `+ เพิ่มงาน` (desktop width) and Kanban's `เพิ่มงานใน <status>`.
 - `พูด` needs a microphone; this harness cannot prove voice (see the index).

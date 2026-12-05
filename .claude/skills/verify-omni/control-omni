@@ -35,16 +35,18 @@ const runDir = (id) => join(RUNS, id)
 const stateOf = (id) => JSON.parse(readFileSync(join(runDir(id), 'state.json'), 'utf8'))
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
-/** The run to talk to: --run, else $VERIFY_OMNI_RUN, else the only live run. */
+/** The run to talk to: --run, else $VERIFY_OMNI_RUN. Never guessed, since other sessions share the runs folder. */
 function pickRun() {
   const id = flags.run ?? process.env.VERIFY_OMNI_RUN
   if (id) { if (!existsSync(join(runDir(id), 'state.json'))) die(`no run ${id} under ${RUNS}`); return id }
   const live = existsSync(RUNS) ? readdirSync(RUNS).filter((r) => existsSync(join(runDir(r), 'state.json'))) : []
-  if (live.length === 1) return live[0]
-  die(live.length ? `several runs (${live.join(', ')}); pass --run <id>` : 'no run; start one with: control-omni launch')
+  die(`say which run: --run <id> or export VERIFY_OMNI_RUN=<id> (live runs: ${live.join(', ') || 'none'})`)
 }
 
 /** A hash of the built app, so doctor can tell the server is serving this checkout's build. */
+/** Newest change time of everything the build reads. */
+const sourcesTime = () => Math.max(newest(join(WEB, 'src')), newest(join(WEB, 'public')), ...['index.html', 'vite.config.ts'].map((f) => statSync(join(WEB, f)).mtimeMs))
+
 function distHash() {
   const dist = join(WEB, 'dist', 'index.html')
   return existsSync(dist) ? createHash('sha1').update(readFileSync(dist)).digest('hex').slice(0, 12) : null
@@ -67,9 +69,10 @@ function sh(command, args, opts = {}) {
   })
 }
 
-async function waitHttp(url, ms) {
+async function waitHttp(url, ms, pid) {
   const end = Date.now() + ms
   while (Date.now() < end) {
+    if (pid && !alive(pid)) return false
     try { if ((await fetch(url)).ok) return true } catch {}
     await new Promise((r) => setTimeout(r, 300))
   }
@@ -90,7 +93,7 @@ async function launch() {
   if (!existsSync(join(WEB, 'node_modules'))) await sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: WEB })
   if (!existsSync(join(WEB, 'src', 'kotlin'))) await sh('npm', ['run', 'core'], { cwd: WEB })
   const dist = join(WEB, 'dist', 'index.html')
-  const stale = !existsSync(dist) || newest(join(WEB, 'src')) > statSync(dist).mtimeMs
+  const stale = !existsSync(dist) || sourcesTime() > statSync(dist).mtimeMs
   if (flags.build || stale) await sh('npm', ['run', 'build'], { cwd: WEB, env: { ...process.env, VITE_GOOGLE_CLIENT_ID: 'test.apps.googleusercontent.com' } })
 
   const id = flags.id ?? `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(2).toString('hex')}`
@@ -106,7 +109,7 @@ async function launch() {
   const state = {
     id, port, daemonPort, evidence, seed, url: `http://localhost:${port}/`,
     now: flags.now ?? '2026-10-08T09:20:00+07:00', viewport: flags.viewport ?? 'ipad', calendar: !!flags.calendar,
-    dist: distHash(), rev: await gitRev(), pids: {},
+    dist: distHash(), builtAt: statSync(dist).mtimeMs, rev: await gitRev(), pids: {},
   }
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
 
@@ -116,20 +119,21 @@ async function launch() {
   server.unref()
   state.pids.server = server.pid
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
-  if (!(await waitHttp(`http://127.0.0.1:${port}/`, 30_000))) die(`server did not answer on ${port}; see ${dir}/server.log`)
+  const failed = async (msg) => { await stopRun(id); die(`${msg}; logs were in ${dir} (removed), evidence folder ${evidence}`) }
+  if (!(await waitHttp(`http://127.0.0.1:${port}/`, 30_000, server.pid))) await failed(`server did not start on ${port} (port taken?)`)
 
   const daemon = spawn(process.execPath, [fileURLToPath(import.meta.url), '_serve', '--run', id], {
-    detached: true, stdio: ['ignore', open(join(dir, 'daemon.log')), open(join(dir, 'daemon.log'))],
+    detached: true, env: { ...process.env, TZ: 'Asia/Bangkok' }, stdio: ['ignore', open(join(dir, 'daemon.log')), open(join(dir, 'daemon.log'))],
   })
   daemon.unref()
   state.pids.daemon = daemon.pid
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
   const end = Date.now() + 60_000
   while (Date.now() < end && !existsSync(join(dir, 'ready'))) {
-    if (!alive(daemon.pid)) die(`daemon died; see ${dir}/daemon.log`)
+    if (!alive(daemon.pid)) { console.error(readFileSync(join(dir, 'daemon.log'), 'utf8').slice(-1500)); await failed('daemon died') }
     await new Promise((r) => setTimeout(r, 300))
   }
-  if (!existsSync(join(dir, 'ready'))) die(`daemon not ready in 60 s; see ${dir}/daemon.log`)
+  if (!existsSync(join(dir, 'ready'))) { console.error(readFileSync(join(dir, 'daemon.log'), 'utf8').slice(-1500)); await failed('daemon not ready in 60 s') }
   console.log(readFileSync(join(dir, 'ready'), 'utf8'))
   console.log(`run=${id}\nevidence=${evidence}\nexport VERIFY_OMNI_RUN=${id}`)
 }
@@ -149,9 +153,8 @@ async function serve() {
   const st = stateOf(id)
   const { chromium } = createRequire(join(WEB, 'package.json'))('@playwright/test')
   const { FakeDrive } = await import(join(WEB, 'tests', 'fakeGoogle.ts'))
-  const { allowFolders } = await import(join(WEB, 'tests', 'assistantHelpers.ts'))
 
-  const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'], handleSIGTERM: false, handleSIGINT: false })
+  const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox', `--verify-omni-run=${id}`], handleSIGTERM: false, handleSIGINT: false })
   const quit = async () => { await browser.close().catch(() => {}); process.exit(0) }
   process.on('SIGTERM', quit)
   process.on('SIGINT', quit)
@@ -178,16 +181,16 @@ async function serve() {
   page.on('pageerror', (e) => consoleErrors.push(String(e)))
   await page.clock.setFixedTime(new Date(st.now))
   await drive.install(page)
-  await allowFolders(page, drive)
   await page.goto(st.url)
   await page.getByRole('button', { name: 'เข้าสู่ระบบด้วย Google' }).click()
   await page.getByRole('button', { name: /ObsidianVault/ }).click()
   await page.getByRole('heading', { level: 1 }).filter({ hasText: 'สวัสดี' }).waitFor({ timeout: 20_000 })
 
-  const loc = (a) => {
+  const loc = (a, all = false) => {
     let l = a.role ? page.getByRole(a.role, { name: a.name, exact: !!a.exact }) : a.label ? page.getByLabel(a.label, { exact: !!a.exact }) : a.text ? page.getByText(a.text, { exact: !!a.exact }) : null
     if (!l) throw new Error('say what to touch: --role R --name N, --label L, or --text T')
     if (a.within || a.withinRole) l = page.getByRole(a.withinRole ?? 'dialog', typeof a.within === 'string' ? { name: a.within } : {}).locator(l)
+    if (all) return l
     return a.nth !== undefined ? l.nth(Number(a.nth)) : l.first()
   }
   const ev = (p) => { const f = resolve(st.evidence, p); mkdirSync(dirname(f), { recursive: true }); return f }
@@ -214,7 +217,7 @@ async function serve() {
     async select(a) { await loc(a).selectOption(a.value); return 'selected' },
     async press(a) { await page.keyboard.press(a.key); await page.waitForTimeout(200); return 'pressed' },
     async see(a) { const l = loc(a); await l.waitFor({ state: a.gone ? 'hidden' : 'visible', timeout: Number(a.timeout ?? 10_000) }); return a.gone ? 'gone' : (await l.innerText()).slice(0, 300) },
-    async count(a) { const l = a.role ? page.getByRole(a.role, { name: a.name, exact: !!a.exact }) : a.label ? page.getByLabel(a.label) : page.getByText(a.text, { exact: !!a.exact }); return String(await l.count()) },
+    async count(a) { return String(await loc(a, true).count()) },
     async snapshot(a) { const s = await page.locator(a.scope ?? 'body').ariaSnapshot(); if (a.path) writeFileSync(ev(a.path), s); return a.path ? `${s}\n(saved ${ev(a.path)})` : s },
     async screenshot(a) { const f = ev(a.path ?? `shot-${Date.now()}.png`); await page.screenshot({ path: f, fullPage: !!a.full }); return f },
     async note(a) { const t = noteText(a.name ?? 'Omni note.md'); if (a.path) writeFileSync(ev(a.path), t); return t },
@@ -251,6 +254,7 @@ async function doctor() {
   const problems = []
   for (const [k, pid] of Object.entries(st.pids)) if (!alive(pid)) problems.push(`${k} (pid ${pid}) is not running`)
   try { const r = await fetch(`http://127.0.0.1:${st.port}/`); if (!r.ok) problems.push(`server answered ${r.status}`); else if (!(await r.text()).includes('<div id="app"')) problems.push('server does not serve the Omni web app') } catch (e) { problems.push(`server on ${st.port} does not answer`) }
+  if (sourcesTime() > st.builtAt) problems.push('web sources changed after the build this run serves: relaunch (it rebuilds) before proving a change')
   if (distHash() !== st.dist) problems.push(`web/dist changed since launch (${st.dist} -> ${distHash()}): relaunch to drive the new build`)
   console.log(`run ${id}: server ${st.url} pid ${st.pids.server}, daemon port ${st.daemonPort} pid ${st.pids.daemon}, git ${st.rev}, evidence ${st.evidence}`)
   if (problems.length) die(`DOCTOR FAIL\n- ${problems.join('\n- ')}`)
@@ -258,22 +262,33 @@ async function doctor() {
   console.log('DOCTOR OK')
 }
 
+const cmdline = (pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ') } catch { return '' } }
+/** Process ids whose command line carries [mark]: how this run's own processes are told from anyone else's. */
+const marked = (mark) => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(Number).filter((p) => p !== process.pid && cmdline(p).includes(mark))
+
+/** Stops what run [id] started (checked by its command line, never by name) and removes the run folder; evidence stays. */
+async function stopRun(id) {
+  const st = existsSync(join(runDir(id), 'state.json')) ? stateOf(id) : { pids: {} }
+  const ours = { server: `--port ${st.port} `, daemon: `_serve --run ${id}` }
+  for (const [k, pid] of Object.entries(st.pids)) {
+    if (!alive(pid)) continue
+    if (!(cmdline(pid) + ' ').includes(ours[k])) { console.log(`pid ${pid} is no longer this run's ${k}; left alone`); continue }
+    try { process.kill(-pid, 'SIGTERM') } catch {}
+    for (let i = 0; i < 30 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100))
+    if (alive(pid)) { try { process.kill(-pid, 'SIGKILL') } catch {} }
+    await new Promise((r) => setTimeout(r, 200))
+    if (alive(pid)) die(`could not stop ${k} pid ${pid}; stop it by hand`)
+    console.log(`stopped ${k} pid ${pid}`)
+  }
+  // The browser is in its own process group; anything still carrying this run's mark is left over.
+  for (const pid of marked(`--verify-omni-run=${id}`)) { try { process.kill(pid, 'SIGKILL') } catch {} }
+  rmSync(runDir(id), { recursive: true, force: true })
+  console.log(`removed run ${id}; evidence kept at ${st.evidence ?? join(EVIDENCE, id)}`)
+}
+
 async function cleanup() {
   const ids = flags.all ? (existsSync(RUNS) ? readdirSync(RUNS) : []) : [pickRun()]
-  for (const id of ids) {
-    const st = existsSync(join(runDir(id), 'state.json')) ? stateOf(id) : { pids: {} }
-    for (const [k, pid] of Object.entries(st.pids)) {
-      if (!alive(pid)) continue
-      try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
-      for (let i = 0; i < 30 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100))
-      if (alive(pid)) { try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} } }
-      await new Promise((r) => setTimeout(r, 200))
-      if (alive(pid)) die(`could not stop ${k} pid ${pid}; stop it by hand`)
-      console.log(`stopped ${k} pid ${pid}`)
-    }
-    rmSync(runDir(id), { recursive: true, force: true })
-    console.log(`removed run ${id}; evidence kept at ${st.evidence ?? join(EVIDENCE, id)}`)
-  }
+  for (const id of ids) await stopRun(id)
 }
 
 /* ---------------- dispatch ---------------- */
@@ -300,5 +315,5 @@ else if (DRIVE.includes(cmd)) {
   snapshot [--scope css] [--path rel]      screenshot [--path rel.png] [--full]
   note ['Omni note.md' | vault/path.md] [--path rel]   notes   writes   edit <note> --file f   reload
   cleanup [--all]
-Run selection: --run ID, or VERIFY_OMNI_RUN, or the only live run.`)
+Run selection: --run ID or VERIFY_OMNI_RUN (required; never guessed). cleanup --all stops every run under the runs folder, other sessions' too.`)
 }

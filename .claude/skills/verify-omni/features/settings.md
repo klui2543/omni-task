@@ -10,7 +10,8 @@ the built-in ones, add your own), and the account, calendar and data section. It
 - `set-archive` `ย้ายเข้าคลังอัตโนมัติหลัง` (ไม่ย้าย ... 30 วัน) and the switch `ถามเมื่อติ๊กเสร็จ ...`.
 - `set-look` theme (ตามระบบ, สว่าง, มืด), colour set (`สงบ (Graphite)`, `สีเดิม (มืดเท่านั้น)`, which disables สว่าง), text size (90% to 130%), font.
 - `set-kinds` `region "ประเภทงาน"`: hide `มีคนรอ`, `ลงทุนอนาคต`, `พักไว้ก่อน`; add a kind with emoji and name.
-- `set-account` `บัญชีและข้อมูล`: Google account, calendars shown, sync.
+- `set-account` `บัญชีและข้อมูล`: Google account, calendars shown (`ปฏิทินที่แสดง`, once the calendar is allowed), sync.
+- `set-notify` `การแจ้งเตือน`: in-page reminders and a `ทดสอบ` button (no recipe yet, see the index).
 
 ## How to get to it (user POV)
 
@@ -33,7 +34,8 @@ Preconditions:
 
 ## Gotchas
 
-- The time box saves on its change event, which `fill` fires; `press Tab` is harmless. A value not `HH:MM` is not saved.
+- The time box saves as soon as its value changes; `fill` is enough and `press Tab` is harmless. A value that is not
+  a full `HH:MM` time is not saved.
 - Changing the sleep time or theme writes no new note. Other pages write `omni-settings.json` (project order, stars,
   views) and `omni-behavior.json` in the Omni folder as the owner works; `control-omni notes` lists them.
 - `เพิ่ม` here belongs to the kinds form; scope it `--within ประเภทงาน --withinRole region`.

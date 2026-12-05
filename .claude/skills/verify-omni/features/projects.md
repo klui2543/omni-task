@@ -9,6 +9,7 @@ list and others) where each item is a task.
 - `proj-list` each project card: `เสร็จ N%`, `เสร็จ x จาก y งาน`, `ถัดไป:`, late and blocked counts; `ติดดาว`; `จัดลำดับ`.
 - `proj-page` one project's page: tabs (ภาพรวม, Kanban, Matrix, Timeline, ปฏิทิน), rename, stop being a project, mind map, `ต้องทำตามลำดับ` switch, ordered tasks with locks for waits, done tasks.
 - `proj-ygdrasil` `Project Ygdrasil`: the tree of projects, branches (`#peddose/แอป/เว็บ`) and tasks, filters, zoom, tick from the tree.
+- `proj-stray` Ygdrasil's tray `งานที่ยังไม่มีบ้าน` for tasks with no project, with a `ย้ายไปไว้ที่` picker (no recipe yet).
 - `proj-lists` a list note (`Bucket list`): category chips, `เพิ่มรายการ` writes to the list note, `ดึงงานที่มีอยู่แล้วเข้ามา`, change icon, delete list; `+ สร้างรายการใหม่`.
 
 ## How to get to it (user POV)
@@ -40,6 +41,6 @@ Preconditions:
 
 - A list counts tasks tagged with its tag from any note too (`จองตั๋วไปเชียงใหม่` lives in `Omni note.md` but shows in
   Bucket list as `เที่ยว, Omni note`); count 3 is 2 from the list note plus 1 tagged.
-- Stars and order live on the device and are mirrored to `omni-settings.json` in the vault (`starredProjects`,
-  `projectOrder`) after the app's first settings sync; check both.
+- Stars and order are kept on the device and copied into `omni-settings.json` in the vault a moment later; after
+  starring, read that note too (`control-omni note omni-settings.json`).
 - `ตั้งค่า` on this page only opens the Settings page (narrow screens); it is not a project setting.

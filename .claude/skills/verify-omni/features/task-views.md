@@ -42,5 +42,6 @@ Preconditions:
 
 - The `ปฏิทิน` tab has its own inner tabs (`เดือน`, `7 วัน`, `3 วัน`, `วัน`) with the same role; name them exactly.
 - The chosen view is kept on the device; the next visit to `งาน` opens on it. Click `รายการ` to go back.
+- Entry points not driven here: the same tabs on a project page, and Kanban's `เพิ่มงานใน <status>`.
 - Inside a view the search box is `ค้นหาชื่องานในมุมมอง`, not `ค้นหาชื่องาน`.
 - `ย้ายไป กำลังทำ` repeats on every card; use `--nth` and check which card moved in the note, not on screen.

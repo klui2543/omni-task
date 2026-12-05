@@ -20,7 +20,9 @@ nothing reaches the owner's real vault or calendar.
 
 ## Driving conventions
 
-- Every command is `control-omni <cmd>` from `.claude/skills/verify-omni/`. Touch things by role and accessible name
+- Put the CLI on `PATH` once per shell: `export PATH="$(git rev-parse --show-toplevel)/.claude/skills/verify-omni:$PATH"`.
+  Every command below is then literal: `control-omni <cmd>`. After `launch`, `export VERIFY_OMNI_RUN=<run id>` as it
+  prints; commands refuse to guess the run. Touch things by role and accessible name
   (`--role button --name "เพิ่มงาน" --exact`), by label (`--label`), or by visible text (`--text`). Names are the Thai
   the owner sees; copy them from a `snapshot`, never translate.
 - `--within "<dialog name>"` keeps a touch inside one sheet; `--withinRole main` (no name) keeps it inside the page,
@@ -68,12 +70,16 @@ These are real features with no web surface; prove them on the owner's phone or 
 - Android only (needs the APK from the Build APK workflow and an Android device): home widgets (today, week, month
   with tap), the lock-screen card, system notifications for ⏰ 🎯 and the watch, voice notes by long press on +.
 - Web, but needs a microphone and a browser with speech recognition, which the headless browser lacks: `พูด` in quick add.
-
-## Known gaps (web surfaces not mapped yet)
-
-Found by the source pass of 2026-12-05; add a feature file before relying on them: the in-page reminder banner and its
-`การแจ้งเตือน` settings card, the review queue and countdown dialogs on Focus, the stuck-log sheet `บันทึกงานค้าง`,
-image attach and note linking in the edit sheet, the sign-in, vault picker and conflict banners, the Ygdrasil
-`งานที่ยังไม่มีบ้าน` tray and the mind map.
 - Obsidian only (needs Obsidian with Excalidraw and the plugin): the Ygdrasil drawing page and its side panel.
   `npm run preview` in `obsidian/` shows the Omni Task tab layout only.
+
+## Known gaps (web surfaces with no recipe yet)
+
+Found by the source pass of 2026-12-05. They are listed as sub-features but no step drives them; write a step before
+calling them verified.
+
+- The in-page reminder banner (`web/src/ui/Reminders.tsx`) and the `การแจ้งเตือน` settings card (`set-notify`).
+- The stuck-log sheet `บันทึกงานค้าง` and the review queue (`web/src/ui/Stuck.tsx`).
+- Image attach and note linking in the edit sheet (`web/src/ui/EditPanel.tsx`).
+- Sign-in errors, the vault picker's folder browser and the conflict banner (`web/src/App.tsx`, `web/src/Home.tsx`).
+- The Ygdrasil tray `งานที่ยังไม่มีบ้าน` (`web/src/ui/projects/StrayTray.tsx`, `proj-stray`).

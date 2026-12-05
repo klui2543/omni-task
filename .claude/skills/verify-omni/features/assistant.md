@@ -45,3 +45,4 @@ Preconditions:
 - The slots depend on the clock, the profile and the calendar; with `launch --calendar` the seed's events push slots.
 - `ถาม Claude` opens a new browser tab to claude.ai; do not follow it in a verification run.
 - `ส่ง` is disabled until the box has text.
+- Entry points not driven here: the `ถามผู้ช่วย` line under other pages and `ถามผู้ช่วยว่าควรทำตอนไหน` in quick add.
