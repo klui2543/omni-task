@@ -36,7 +36,7 @@ Preconditions:
   `omni-settings.json` yet.
 - **Change sleep time.** Run `control-omni fill --role textbox --name "เวลานอนประจำ" --value "23:00"` and
   `control-omni press Tab`. `control-omni note โปรไฟล์.md --path settings/profile.md` has `- นอน: 23:00`. The Focus
-  page then shows `นอน 23:00`. `เวลาตื่นประจำ` the same way (`07:00` gave `- ตื่น: 07:00`); one write to the profile each.
+  page then shows it: `control-omni snapshot | grep 'button "นอน 23:00"'` (`see --text` can hit a hidden copy first). `เวลาตื่นประจำ` the same way (`07:00` gave `- ตื่น: 07:00`); one write to the profile each.
 - **Archive days.** Run `control-omni click --role radio --name "3 วัน"`. `control-omni note omni-settings.json` now exists
   and has `"archive.days": { "int": 3 }`; the sleep time was not touched. With 3 days nothing moves (the only plain
   done task is 1 day old). Run `control-omni click --role radio --name "1 วัน"`: the page shows the alert

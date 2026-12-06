@@ -38,7 +38,7 @@ based.
 
 ## Driving it with control-omni
 
-Preconditions: `export PATH=/home/user/omni-task/.claude/skills/verify-omni:$PATH`. Three launches are used, each
+Preconditions: the CLI on `PATH` as in the index. Three launches are used, each
 fresh and with `doctor` OK; `export VERIFY_OMNI_RUN=<id>` after each. The numbers below are for the seed clock, Thu 8
 Oct 2026 09:20, unless a launch says otherwise.
 

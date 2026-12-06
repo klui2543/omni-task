@@ -29,7 +29,7 @@ export VERIFY_OMNI_RUN=<run id it prints>   # required: commands never guess the
   primary calendar, or `{ "events": [...], "others": [{ "id", "name", "selected", "events" }] }` for more calendars.
   Seeds today: `default`, `D-views` (two extra tasks, quick-add hints), `F-noprofile` (no profile note, so the assistant
   interviews), `G-reminders` (tasks at 10:00 for the reminder banner).
-- Options: `--viewport phone|ipad|desktop` (412x915, 820x1180, 1440x900), `--now <ISO>` (where the page's clock starts; it then runs on),
+- Options: `--id <name>` (the run id; default a timestamp), `--viewport phone|ipad|desktop` (412x915, 820x1180, 1440x900), `--now <ISO>` (where the page's clock starts; it then runs on),
   `--calendar` (calendar already allowed; otherwise the owner presses `อนุญาต`), `--seed <dir under seed/>`, `--port N`.
 - Each run is isolated: its own port, its own browser, its own in-memory Drive. Two runs can live side by side.
 - Chromium: `$CHROMIUM_PATH`, else `/opt/pw-browsers/chromium`, else Playwright's own.
@@ -78,7 +78,7 @@ rebuilds) to drive the new code.
   touches. Paths you give are relative to it; folders are made as needed.
 - `snapshot [--scope css] --path <feature>/<step>.aria.txt` saves the accessibility tree; `screenshot --path
   <feature>/<step>.png [--full]` saves the screen; `note ['<name or vault path>'] --path <feature>/<note>.md` saves a
-  note's text as Drive holds it (default `Omni note.md`); `notes` lists every note (an image prints its kind and size, e.g. `(binary: WebP, ...)`); `writes` lists every write the app
+  note's text as Drive holds it (default `Omni note.md`); `notes` lists every note; `note` on an image prints its kind and size (`(binary: WebP, ...)`), not its bytes; `writes` lists every write the app
   sent to Drive.
 - Proof standards: drive the owner's real path (buttons, sheets, the bottom bar), not `goto` or `edit` when the path is
   what you are checking. Capture the action and the state after it, not only the last screen. A change the owner makes

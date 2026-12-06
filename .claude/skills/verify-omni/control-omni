@@ -209,7 +209,7 @@ async function serve() {
   const noteText = (name) => {
     const n = drive.nodes.filter((x) => !x.folder && (x.name === name || pathOf(x) === name))
     if (!n.length) throw new Error(`no note ${name}; notes: ${drive.nodes.filter((x) => !x.folder).map(pathOf).join(', ')}`)
-    if (n[0].bytes?.length || !n[0].text) {
+    if (n[0].bytes || n[0].text === undefined) {
       const b = n[0].bytes ?? new Uint8Array()
       const kind = b[0] === 0x52 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 ? 'WebP' : b[0] === 0x89 && b[1] === 0x50 ? 'PNG' : b[0] === 0xff && b[1] === 0xd8 ? 'JPEG' : 'unknown'
       return `(binary: ${kind}, type ${n[0].mime ?? '?'}, ${b.length} bytes)`
@@ -236,9 +236,12 @@ async function serve() {
       // A held press, then small steps, as a finger or mouse does: the app waits about 250 ms before a drag starts.
       const to = loc({ role: a.toRole, name: a.toName, text: a.toText, label: a.toLabel, exact: a.exact, nth: a.toNth })
       const from = loc(a)
+      await to.scrollIntoViewIfNeeded()
       await from.scrollIntoViewIfNeeded()
       const f = await from.boundingBox(), t = await to.boundingBox()
       if (!f || !t) throw new Error('drag: source or target is not on screen')
+      const vp = page.viewportSize()
+      if (vp && (t.y + t.height / 2 > vp.height || t.y + t.height / 2 < 0)) throw new Error('drag: source and target do not fit on one screen; drag in two steps or use a larger --viewport')
       const fx = f.x + f.width / 2, fy = f.y + f.height / 2, tx = t.x + t.width / 2, ty = t.y + t.height / 2
       await page.mouse.move(fx, fy)
       await page.mouse.down()
@@ -343,12 +346,12 @@ else if (DRIVE.includes(cmd)) {
   await call(pickRun(), { cmd, args })
 } else {
   console.log(`control-omni <command>
-  launch [--viewport phone|ipad|desktop] [--now ISO] [--seed default] [--calendar] [--build] [--port N]
+  launch [--id NAME] [--viewport phone|ipad|desktop] [--now ISO] [--seed default] [--calendar] [--build] [--port N]
   doctor
   goto '#/tasks'
-  click|see|count|fill|select|longpress  --role R --name N [--exact] | --label L | --text T   [--nth i] [--within DIALOG] [--value V] [--gone]
+  click|see|count|fill|select|longpress  --role R --name N [--exact] | --label L | --text T   [--nth i] [--within NAME] [--withinRole ROLE] [--value V] [--gone] [--ms N]
   upload --label L --file path.png          (a file input; the file picker never opens)
-  drag --role R --name N --to-role R --to-name N | --to-text T [--to-nth i]
+  drag (--role R --name N | --text T | --label L) --to-role R --to-name N | --to-text T | --to-label L [--to-nth i] [--hold ms]   (prints dragged even when nothing moved: check the note)
   press Enter
   snapshot [--scope css] [--path rel]      screenshot [--path rel.png] [--full]
   note ['Omni note.md' | vault/path.md] [--path rel]   notes   writes   edit <note> --file f   reload

@@ -1,4 +1,4 @@
-# Projects and lists
+# Projects
 
 The `โปรเจกต์` page (`โปรเจกต์/ลิสต์`): every project (a tag such as `#peddose`) as a card with its progress ring, next
 task and what is late or waiting, stars and order, the tags that are not projects yet (`แท็กอื่น`), one project's own
@@ -104,6 +104,6 @@ Preconditions:
 - The web app never writes `ชื่อโปรเจกต์.md` (the Claude-side names note): `control-omni note ชื่อโปรเจกต์.md` fails with
   `no note`. A rename changes tags in the notes and the settings file only.
 - `Omni note.md` edits (tick, rename, chain) are written at once; settings changes take a moment, so read the settings note after a short wait.
-- The harness `drag` moves the pointer without holding, which is enough for the handles here (`ลากเพื่อย้าย`, `ลากเพื่อเรียง`).
+- The harness `drag` holds the press for 400 ms and then moves; that works for the handles here (`ลากเพื่อย้าย`, `ลากเพื่อเรียง`).
 - The tab views of a project are the same pages as the task views with the project filter set; only their entry is driven here.
-- Not driven: keyboard reordering with the arrow keys on a handle; `+ กิ่ง`, `+ งาน` and `ลบกิ่ง` in the mind map (see the covering spec in `web/tests/projects.spec.ts`); pinch zoom and Ctrl + wheel zoom (only the buttons are driven).
+- Not driven: keyboard reordering with the arrow keys on a handle; `+ กิ่ง`, `+ งาน` and `ลบกิ่ง` in the mind map (covered by the web app's own browser tests); pinch zoom and Ctrl + wheel zoom (only the buttons are driven).

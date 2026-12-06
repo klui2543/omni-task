@@ -85,7 +85,7 @@ Preconditions:
 ## Gotchas
 
 - The list card count mixes the list's note and tagged tasks from other notes: it was `ทำแล้ว 0 จาก 3` at the start (2 in the note plus 1 tagged).
-- The delete dialog is an alert dialog: `--within` (which looks for a plain dialog) does not find it; click `ยกเลิก` and `ลบ` by name with `--exact`.
+- The delete confirm is an alert dialog; `--within "ลบ <list>?"` finds it (as does clicking `ยกเลิก` and `ลบ` by name with `--exact`).
 - Deleting a list removes only the list's own tag from pulled tasks; the category tag it was pulled under (`#ธุรกิจ`) stays and then appears as a plain tag, `ทำ #ธุรกิจ เป็นโปรเจกต์`, under `แท็กอื่น`.
 - `เพิ่ม` here is the `+` button next to the line (accessible name `เพิ่ม`); scope it `--withinRole main`, since other sheets have a `เพิ่ม` too.
 - Enter on the line adds the item; the line is empty and the button disabled until something is typed.

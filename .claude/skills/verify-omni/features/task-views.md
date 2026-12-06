@@ -95,7 +95,7 @@ Preconditions:
 - **Timeline select.** Run `control-omni click --role button --name "ส่งรายงานความก้าวหน้า 9 ต.ค."`. `region "งานที่เลือก ส่งรายงานความก้าวหน้า"`
   reads `9 ต.ค. งานที่รอข้อนี้: เตรียมสไลด์ประชุมทีม`. `control-omni click --role button --name "เตรียมสไลด์ประชุมทีม"` reads
   `10 ต.ค. รอ: ส่งรายงานความก้าวหน้า`. Run `control-omni click --role button --name "เปิดงาน"`: dialog `แก้ไขงาน` with
-  `Omni note.md บรรทัด 9`; close it with `control-omni click --role button --name "ปิด" --exact --within "แก้ไขงาน"`. Close the
+  `Omni note.md บรรทัด 10` (the panel follows the last bar selected, `เตรียมสไลด์ประชุมทีม`); close it with `control-omni click --role button --name "ปิด" --exact --within "แก้ไขงาน"`. Close the
   panel with `control-omni click --role button --name "ปิด" --exact --withinRole main`.
 - **Calendar.** Run `control-omni click --role tab --name ปฏิทิน`. `region "ปฏิทินเดือน"` reads `ตุลาคม 2026` with day
   buttons; `region "งานของวันที่เลือก"` is headed `วันนี้, พฤหัสบดี 8 ตุลาคม` and lists the events as `link`
@@ -143,3 +143,4 @@ Preconditions:
 - Not driven: dragging a card with a finger (hold then move; the harness has a mouse only), a Timeline bar for a Google
   Calendar event opening Google Calendar (new tab not observable), the Kanban `เรียงและจัดกลุ่ม` sheet and the `กรอง` sheet
   (another group's feature files), the 7 and 3 day views' hour-grid `เวลาตอนนี้` line.
+- Not driven: the ‹ › marks on a Timeline row for a task that starts before or ends after the range shown.

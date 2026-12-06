@@ -87,11 +87,12 @@ Preconditions:
   `control-omni fill --label "ค้นหาโน้ต" --value "Bucket"`, `control-omni click --role button --name "Bucket list" $W`.
   The note gets `    - [[Bucket list]]` and the fold reads `1 โน้ต`. Unlink: `control-omni click --role button --name "เอาลิงก์ Bucket list ออก" $W`; the line goes.
 - **Image.** `control-omni click --role button --name "รูปแนบ" $W`, then `control-omni upload --label "แนบรูป" --file /tmp/c-pic.png`
-  (any small PNG). The note gets `    - ![[Omni-2026-10-08-092000.webp]]`, `control-omni notes` lists
-  `📁 Folder/หลังบ้าน/Attachments/Omni-2026-10-08-092000.webp`, and the fold shows `ดูรูป Omni-2026-10-08-092000.webp`.
-  Open it (`control-omni click --role button --name "ดูรูป" $W`): dialog `รูป Omni-...webp` shows the image; delete with
-  `control-omni click --role button --name "ลบรูป" --within "รูป Omni-2026-10-08-092000.webp"` then
-  `control-omni click --role button --name "ลบ" --exact --within "รูป Omni-2026-10-08-092000.webp"`: the line goes and the file leaves `notes`.
+  (any small PNG). The picture is named from the page clock at upload, `Omni-YYYY-MM-DD-HHMMSS.webp` (for example
+  `Omni-2026-10-08-092100.webp` a minute after a 09:20 launch), so read the name first: `control-omni notes | grep Attachments`
+  lists `📁 Folder/หลังบ้าน/Attachments/Omni-...webp`, the note gets `    - ![[<that name>]]`, and the fold shows `ดูรูป <that name>`.
+  Open it (`control-omni click --role button --name "ดูรูป" $W`): dialog `รูป <that name>` shows the image; delete with
+  `control-omni click --role button --name "ลบรูป" --within "รูป <that name>"` then
+  `control-omni click --role button --name "ลบ" --exact --within "รูป <that name>"`: the line goes and the file leaves `notes`.
 - **More details.** `control-omni click --role button --name "รายละเอียดอื่น" $W`,
   `control-omni fill --label "วันเริ่ม" --value 2026-10-08`: line gains `🛫 2026-10-08`. The rows `วันที่สร้าง`, `โปรเจกต์`, `ต้องรอ` are read only.
 - **Close.** `control-omni click --role button --name ปิด --within "แก้ไขงาน"`.
@@ -110,11 +111,13 @@ Preconditions:
 - **Delete (confirm).** `control-omni click --role button --name "ทำหน้าเว็บ"`, `control-omni click --role button --name "ลบงาน" --within "แก้ไขงาน"`,
   `control-omni click --role button --name "ลบ" --exact --withinRole alertdialog`: toast `ลบ "ทำหน้าเว็บ" แล้ว`; the line is gone.
 - **Archive from the sheet.** A task in a project shows no toast: `control-omni click --role checkbox --name "ติ๊กเสร็จ ส่งรายงาน" --exact`, expand
-  `› เสร็จวันนี้`, open `ส่งรายงาน ครบ 7 ต.ค.` (`control-omni click --role button --name "ส่งรายงาน ครบ 7 ต.ค."`), then
+  `› เสร็จวันนี้` (`control-omni click --role button --name "› เสร็จวันนี้"`), open `ส่งรายงาน ครบ 7 ต.ค.` (`control-omni click --role button --name "ส่งรายงาน ครบ 7 ต.ค."`), then
   `control-omni click --role button --name "เก็บเข้าคลัง" --within "แก้ไขงาน"`: toast `ย้าย "ส่งรายงาน" เข้าคลังแล้ว`, and the line is at the end of `Omni note Archive.md`.
 
 ## Gotchas
 
+- Once, after the parent-tick and `ไว้ก่อน` steps on the same launch, ticking `ทบทวนเคส` wrote `[x]` but showed no toast, so
+  `เก็บเข้าคลัง` was not offered; it did not happen again on fresh launches. If the toast is missing, start a fresh launch.
 - `--within "<name>"` only finds a role `dialog`. The delete confirm is an `alertdialog` and the tick toast is `status`, so use
   `--withinRole alertdialog` / `--withinRole status` (a `--within "ลบงานนี้?"` times out).
 - `ปิด`, `ยกเลิก`, `ลบ`, `เพิ่ม`, `บันทึก` repeat across dialogs; scope each one.
@@ -123,7 +126,7 @@ Preconditions:
 - The `ประเภทงาน` choices (a kind you made) live on the device, not in the vault; the tag it writes is in the note.
 - Image proof limit: `control-omni note` prints nothing for the .webp (the stand-in keeps bytes, not text), so the file is proved by its
   name `Omni-<time>.webp` in `notes`, the `![[...]]` line, and the image showing in the viewer, not by reading its bytes. A PNG 16x16 in,
-  the app saves under the name above; whether the bytes are real WebP is not proved here (see the Chromium canvas encoder in `web/src/image.ts`).
+  the app saves under the name above; whether the bytes are real WebP is not proved here; `control-omni note '<image name>'` prints the file's kind (`WebP`) and size.
   The `ขนาดรูป` choice (`ย่อ`/`เต็ม`) only appears for a picture over 2048 px or 1 MB: not driven.
 - The sheet does not turn a tapped description into a note unless over 280 characters or 6 lines (`ย้ายไปโน้ตแยก`): not driven.
 - `ลากเพื่อเรียง` (dragging subtasks to reorder) and `ต้องรอ` (⛔) rows: not driven here (see projects.md for the wait chain).

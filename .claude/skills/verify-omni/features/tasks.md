@@ -52,27 +52,35 @@ Preconditions:
   (`ครบกำหนด`, `วันนัดทำ`, `วันเริ่ม`, `ความสำคัญ`, `วันที่สร้าง`, `สถานะ`, `โปรเจกต์`, `โน้ต`, `ชื่องาน`) and `+ เรียงต่อด้วย`.
   `control-omni click --role radio --name "ความสำคัญ" --within จัดกลุ่มและเรียงลำดับ`, then
   `control-omni click --role button --name "เสร็จ" --exact --within จัดกลุ่มและเรียงลำดับ`. The page's headings become
-  `› สูงสุด 1`, `› สูง 2`, `› ปกติ 10` (before it: `› เลยกำหนด 1`, `› วันนี้ 4`).
+  `› สูงสุด 1`, `› สูง 1`, `› ปกติ 10` (before it: `› เลยกำหนด 1`, `› วันนี้ 4`). The numbers assume the **Tick** step above ran
+  (`ส่งรายงาน` ⏫ is then under done); on a fresh launch the second heading is `› สูง 2`.
 - **More filters and saved filters.** Run `control-omni click --role button --name กรอง --exact`, then
   `control-omni click --role button --name "ตัวกรองเพิ่มเติม" --within กรอง` (shows the groups `ประเภทงาน`, `วันที่`, `ความสำคัญ`,
   `สถานะ`, `Tag`, `ลิสต์` and the switch). `control-omni click --role button --name "สูง" --exact --within กรอง` and
   `control-omni click --role button --name "#peddose" --exact --within กรอง`: the sheet button reads `แสดง 1 งาน` and the row
   `ตัวกรองเพิ่มเติม` reads `ใช้อยู่ 2 อย่าง`. `control-omni click --role button --name "บันทึกตัวกรองนี้" --within กรอง`,
   `control-omni fill --label "ชื่อตัวกรอง" --value "peddose สูง"`, `control-omni click --role button --name "บันทึก" --exact --within กรอง`.
-  Close with `control-omni press Escape` and reopen with `กรอง`: `ตัวกรองที่บันทึกไว้` shows `★ peddose สูง` and `ลบตัวกรอง peddose สูง`.
-  `control-omni click --role button --name "ล้างทั้งหมด" --within กรอง` empties the filters (`แสดง 13 งาน`);
+  The `★` chip is not shown until the sheet is closed and reopened, and `control-omni press Escape` right after saving does not
+  close it (seen twice; see Gotchas). Close it with `control-omni click --role button --name แสดง --within กรอง` [not yet replayed],
+  reopen with `กรอง`: `ตัวกรองที่บันทึกไว้` shows `★ peddose สูง` and `ลบตัวกรอง peddose สูง`.
+  `control-omni click --role button --name "ล้างทั้งหมด" --within กรอง` empties the filters (`แสดง 12 งาน` after the Tick step, 13 without it);
   `control-omni click --role button --name "★ peddose สูง" --within กรอง` applies it again (`แสดง 1 งาน`).
 - **Filter chips.** After `control-omni click --role button --name แสดง --within กรอง` the toolbar reads `กรอง 2` and shows chips
   `สูง` and `#peddose`. `control-omni click --role button --name "เอา สูง ออก"` drops one (`กรอง 1`). A status filter shows as one
-  chip listing the statuses (for example `ยังไม่เริ่ม, กำลังทำ, เสร็จ` after turning on `เสร็จ`).
+  chip listing the statuses: with `ตัวกรองเพิ่มเติม` open, `control-omni click --role button --name เสร็จ --exact --within กรอง`, then `แสดง`;
+  the chip reads `เอา ยังไม่เริ่ม, กำลังทำ, เสร็จ ออก`.
 - **Quick filter.** `control-omni click --role button --name กรอง --exact`, `control-omni click --role button --name "วันนี้" --exact --within กรอง`,
   `control-omni click --role button --name แสดง --within กรอง`: `control-omni count --role checkbox --name "ติ๊กเสร็จ"` prints `4`, chip `วันนี้`.
-- **Hide done switch.** Under `ตัวกรองเพิ่มเติม`, `control-omni click --role switch --name "ซ่อนงานที่เสร็จและยกเลิก" --within กรอง` flips it (on by default).
+- **Hide done switch.** Open `ตัวกรองเพิ่มเติม` first (`control-omni click --role button --name "ตัวกรองเพิ่มเติม" --within กรอง`; the switch
+  is not there while the group is folded), then `control-omni click --role switch --name "ซ่อนงานที่เสร็จและยกเลิก" --within กรอง` flips it (on by default).
   The list does not change; the subtitle says it applies to Kanban, Matrix, Timeline and the calendar (see task-views.md).
 - **Slash.** With no sheet open, `control-omni press /` then `control-omni press x`: `textbox "ค้นหาชื่องาน"` reads `x`.
 
 ## Gotchas
 
+- Steps on one launch change each other's counts: the **Tick** step moves `ส่งรายงาน` to done, so later counts are one less.
+- Suspected product issue, not established: right after `บันทึกตัวกรองนี้` > `บันทึก`, Escape leaves the filter sheet open
+  (`count --role dialog` stayed 1 after two presses) and the new `★` chip appears only after closing and reopening the sheet.
 - `งาน` is also the name of a tag group and a project; scope the bar button with `--within เมนูหลัก --withinRole navigation`.
 - Ticking a task that has open subtasks opens the dialog `งานย่อยยังค้าง` (`ติ๊กงานย่อยด้วย`, `ติ๊กแค่งานนี้`, `ยกเลิก`)
   instead of ticking; a 🔁 task skips it.

@@ -55,7 +55,7 @@ and the observable result), and `Gotchas`. Keep code paths out; `FEATURE_MAP.md`
 
 ## Features
 
-14 files, written 2026-12-05 and completed 2026-12-06; every recipe in them was driven live on the stand-in.
+13 feature files, written 2026-12-05 and completed 2026-12-06; every recipe in them was driven live on the stand-in.
 
 - [Sign-in and sync](./sign-in-and-sync.md): signing in and out, the vault picker and folder browser, reading again after an outside edit, the undo bar, a line edited elsewhere.
 - [Focus page](./focus.md): the day plan, ticking, the calendar, every card, the ⋮ menu and its `ด่วน` rule, countdown, sleep.
@@ -80,6 +80,8 @@ These are real features with no web surface; prove them on the owner's phone or 
 - Web, but needs a microphone and a browser with speech recognition, which the headless browser lacks: `พูด` in quick add.
 - Obsidian only (needs Obsidian with Excalidraw and the plugin): the Ygdrasil drawing page and its side panel.
   `npm run preview` in `obsidian/` shows the Omni Task tab layout only.
+- Obsidian tab only: the side menu that swipes in and out inside the Omni Task tab, with `อยู่ใน Obsidian` and
+  `อัปเดตล่าสุด` (the web page has the bottom bar or sidebar instead).
 
 ## Known gaps (on the web, not driven yet)
 

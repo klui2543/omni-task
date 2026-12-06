@@ -61,8 +61,9 @@ Preconditions:
 - **Client ID page.** `control-omni click --role button --name "เปลี่ยน Client ID" --exact`: `Client ID` box and `บันทึก` disabled.
   `control-omni fill --label "Client ID" --value "abc.apps.googleusercontent.com"` enables it; `บันทึก` returns to the sign-in page.
 - **Sign in again.** `control-omni click --role button --name "เข้าสู่ระบบด้วย Google" --exact`; the app comes back on the page the owner left
-  (`ตั้งค่า`), vault already chosen.
-- **Desktop reload and page reload.** From a fresh `launch --viewport desktop`: the sidebar has `button "โหลดใหม่"` reading `ซิงก์ล่าสุด 09:20`.
+  (`ตั้งค่า`), vault already chosen: check with `control-omni snapshot | grep 'heading "ตั้งค่า"'`, since `see --text ตั้งค่า`
+  first finds the hidden sidebar button.
+- **Desktop reload and page reload.** From a fresh `launch --viewport desktop`: the sidebar has `button "โหลดใหม่"` reading `ซิงก์ล่าสุด` and the page time (`09:20` only within the first minute of a default launch).
   After `control-omni edit 'Omni note.md' --file <copy with one more task>`, `control-omni click --role button --name โหลดใหม่ --exact`
   shows the new task; after another edit, `control-omni reload` and `control-omni see --text <the task>` also shows it, still signed in.
 
@@ -74,9 +75,9 @@ Preconditions:
   that do not belong to a project or list. Use a plain task.
 - At iPad width the `ซิงก์ล่าสุด` button is not in the page (the sidebar is hidden); use `⋮ เมนู` or Settings. The folder-browser trail
   entries after the first read with a leading slash (`/ObsidianVault`).
-- not driven: `sync-expire` (24 hours, token run out, `หมดเวลาเข้าสู่ระบบ`): the harness cannot move the page's clock a day ahead or edit its storage; covered by `web/tests/session.spec.ts`.
+- not driven: `sync-expire` (24 hours, token run out, `หมดเวลาเข้าสู่ระบบ`): the harness cannot move the page's clock a day ahead or edit its storage; covered by the web app's own browser tests.
 - not driven: `sync-clash` banner `การแก้ที่ชนกัน` and `ทิ้ง`/`ใส่ท้ายโน้ต`: needs a write landing between Drive's version check and ours;
-  the harness cannot time that (covered by `web/tests/sync.spec.ts`). The stale-line alert above is the closest path it can drive.
+  the harness cannot time that (covered by the web app's own browser tests). The stale-line alert above is the closest path it can drive.
 - not driven: `sync-offline` and `ออฟไลน์ รอส่ง N โน้ต`: no command to cut the stand-in Drive's network (covered by `sync.spec.ts`).
 - not driven: sign-in errors (`เข้าสู่ระบบไม่สำเร็จ (...)`) and the quiet renewal: the stand-in Google always succeeds.
 - Sign-out reloads the page and clears the note cache; the Client ID and vault choice are kept, so signing in lands on the app.

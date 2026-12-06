@@ -4,7 +4,7 @@ The page the app opens on (`โฟกัส`). It greets the owner by the hour, 
 in parts of the day (เช้า, บ่าย, เย็น, ไม่ระบุเวลา) with calendar events between tasks, what is overdue, cards that nudge
 (a suggestion, someone waiting, investing in the future, a review round), tonight's sleep, and a countdown. Logging why a
 task is stuck and the review round are in [stuck-and-review.md](./stuck-and-review.md); `โหลดใหม่` and the other
-menu items that leave the page belong with the app shell.
+menu items that leave the page are in [sign-in-and-sync.md](./sign-in-and-sync.md).
 
 ## Sub-features
 
@@ -118,7 +118,9 @@ Preconditions:
   later, so read `note` after, and compare the whole line, not only the box.
 - `ไม่เอา` on a suggestion writes nothing and hides it on this device (still hidden after `reload`); the note keeps the line
   as it was. Drive it from a fresh launch, since `ตกลง` removes the only suggestion: `control-omni click --role button --name "ไม่เอา" --exact --withinRole main`.
-- The countdown picks, `ข้ามวันนี้`, `ลด`/`เพิ่ม`, the sleep times and `ด่วน = ...` are kept in the browser, not the vault.
+- The countdown picks, `ข้ามวันนี้`, `ลด`/`เพิ่ม`, the sleep times and `ด่วน = ...` are kept in the browser and, a few seconds
+  later, also written to `omni-settings.json` (for example `"sleep.tonight": "2026-10-08 23:00"`); `writes` keeps growing for a while,
+  so wait about 15 seconds before counting writes. None of them touches a note.
   `ลงทุนอนาคต` and `ซ่อน` differ: choosing tasks in `+ เลือกงาน` writes a `#อนาคต` tag to the note.
 - `ลงทุนอนาคต` with `เพิ่ม` at 2 shows only the chosen tasks not skipped today, so the card can still say `1`.
 - The cards depend on the clock and the seed's dates (`มีคนรอมา 12 วันแล้ว`); a different `--now` changes them.

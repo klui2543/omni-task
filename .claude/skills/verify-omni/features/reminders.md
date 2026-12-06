@@ -31,6 +31,8 @@ Preconditions:
 - For several banners at once use the seed `G-reminders` (default plus four tasks at 10:00:
   `เตือนเลื่อนหนึ่งชั่วโมง`, `เตือนเลื่อนพรุ่งนี้`, `เตือนปิดทิ้ง` as ⏰ and `เตือนตามวันเริ่ม` as 🎯 with ⏳):
   `control-omni launch --id X --now 2026-10-08T10:00:30+07:00 --seed G-reminders`.
+- Order on one `G-reminders` launch: banner, `อีก 1 ชั่วโมง`, `พรุ่งนี้`, `ปิด`, Log, Survives reload, then both `เสร็จ` steps
+  (a `เสร็จ` writes the note, so run it after the steps that expect `(no writes)`). Test banner and Switch can follow.
 - Buttons live inside a `group "เตือน <งาน>"`: scope with `--withinRole group --within "เตือน <งาน>"`.
   (Plain `--within` looks for a dialog and times out.)
 
@@ -38,7 +40,7 @@ Preconditions:
   `สไลด์ประชุม`, the three ⏰ ones and `เตือนตามวันเริ่ม` (🎯). Each has `10:00`, `เสร็จ`, `อีก 1 ชั่วโมง`, `พรุ่งนี้`,
   `ปิดการเตือน <งาน>`. `control-omni screenshot --path reminders/five.png`.
 - **เสร็จ (⏰).** Run `control-omni click --role button --name เสร็จ --exact --withinRole group --within "เตือน สไลด์ประชุม"`
-  (driven on the default seed). The banner goes; `control-omni note` has
+  The banner goes; `control-omni note` has
   `- [x] สไลด์ประชุม #remind-at-due ⏰ 10:00 ➕ 2026-10-01 📅 2026-10-08 ✅ 2026-10-08`, and `control-omni writes` shows one
   PATCH. The subtask `ซ้อม` stays `[ ]` (the parent was ticked with an open subtask).
 - **เสร็จ (🎯).** Same on `เตือนตามวันเริ่ม`: the note line becomes
@@ -53,7 +55,7 @@ Preconditions:
 - **Survives reload.** `control-omni reload` after the three actions: only `สไลด์ประชุม` and `เตือนตามวันเริ่ม` banners
   remain (the acted ones do not come back).
 - **Test banner.** Open `ตั้งค่า`, run `control-omni click --role button --name ทดสอบ --exact`. A group
-  `เตือน ทดสอบการแจ้งเตือน` shows `09:20 ทดสอบการแจ้งเตือน` with only `ปิดการเตือน ทดสอบการแจ้งเตือน`; the button turns to
+  `เตือน ทดสอบการแจ้งเตือน` shows the page time and `ทดสอบการแจ้งเตือน` (`09:20` on a default launch, `10:01` on the 10:00:30 one) with only `ปิดการเตือน ทดสอบการแจ้งเตือน`; the button turns to
   `ส่งแล้ว`. No Drive write. It survives `control-omni reload` until `ปิด`.
 - **Switch.** Run `control-omni click --role switch --name "เตือนตามเวลาในงาน"`: after about 3 seconds
   `omni-settings.json` has `"notify.task": { "bool": false }`; clicking again gives `true`. With the switch off a banner
@@ -61,8 +63,8 @@ Preconditions:
 
 ## Gotchas
 
-- Timers run but the clock does not, so a snoozed reminder never rings again here, `พรุ่งนี้` neither, and a reminder
-  whose time is in the future (the 09:20 default) never appears. "Rings again after an hour" is not driven.
+- The clock runs at normal speed from `--now`, so a reminder in the future (10:00 from the 09:20 default) would take 40
+  real minutes; launch just after its time instead. A snoozed reminder ringing again (`อีก 1 ชั่วโมง`, `พรุ่งนี้`) is not driven.
 - Reminders only fire for a task not already done and not in a blocked chain; the first look is one minute back only, so a
   `--now` more than a minute after the reminder shows nothing.
 - `อนุญาต` for the device's notification and the app badge need a real browser; not driven.
