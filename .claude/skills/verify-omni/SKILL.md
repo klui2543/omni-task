@@ -54,6 +54,8 @@ rebuilds) to drive the new code.
 ./control-omni count --role checkbox --name "ติ๊กเสร็จ"
 ./control-omni longpress --role button --name "..." [--ms 800]
 ./control-omni select --label "..." --value "..."
+./control-omni upload --label "แนบรูป" --file /path/pic.png     # sets a file input; no picker opens
+./control-omni drag --role article --name "ส่งรายงาน" --to-role region --to-name "กำลังทำ"
 ./control-omni reload
 ```
 

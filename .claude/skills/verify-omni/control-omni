@@ -214,6 +214,11 @@ async function serve() {
     async click(a) { await loc(a).click({ timeout: 10_000 }); await page.waitForTimeout(200); return 'clicked' },
     async longpress(a) { const l = loc(a); await l.hover(); await page.mouse.down(); await page.waitForTimeout(Number(a.ms ?? 800)); await page.mouse.up(); return 'long-pressed' },
     async fill(a) { await loc(a).fill(a.value ?? '', { timeout: 10_000 }); return 'filled' },
+    async upload(a) { const f = resolve(a.file); await loc(a).setInputFiles(f); await page.waitForTimeout(300); return `uploaded ${f}` },
+    async drag(a) {
+      const to = loc({ role: a.toRole, name: a.toName, text: a.toText, label: a.toLabel, exact: a.exact, nth: a.toNth })
+      await loc(a).dragTo(to, { timeout: 10_000 }); await page.waitForTimeout(300); return 'dragged'
+    },
     async select(a) { await loc(a).selectOption(a.value); return 'selected' },
     async press(a) { await page.keyboard.press(a.key); await page.waitForTimeout(200); return 'pressed' },
     async see(a) { const l = loc(a); await l.waitFor({ state: a.gone ? 'hidden' : 'visible', timeout: Number(a.timeout ?? 10_000) }); return a.gone ? 'gone' : (await l.innerText()).slice(0, 300) },
@@ -293,7 +298,7 @@ async function cleanup() {
 
 /* ---------------- dispatch ---------------- */
 
-const DRIVE = ['goto', 'click', 'longpress', 'fill', 'select', 'press', 'see', 'count', 'snapshot', 'screenshot', 'note', 'notes', 'edit', 'writes', 'reload']
+const DRIVE = ['goto', 'click', 'longpress', 'fill', 'select', 'upload', 'drag', 'press', 'see', 'count', 'snapshot', 'screenshot', 'note', 'notes', 'edit', 'writes', 'reload']
 if (cmd === 'launch') await launch()
 else if (cmd === '_serve') await serve()
 else if (cmd === 'doctor') await doctor()
@@ -303,7 +308,8 @@ else if (DRIVE.includes(cmd)) {
   if (cmd === 'goto') args.hash = pos[0] ?? flags.hash
   if (cmd === 'press') args.key = pos[0] ?? flags.key
   if (['note', 'edit'].includes(cmd) && pos[0]) args.name = pos[0]
-  if (cmd === 'edit' && args.file) args.file = resolve(args.file)
+  if (['edit', 'upload'].includes(cmd) && args.file) args.file = resolve(args.file)
+  for (const k of Object.keys(args)) { const m = /^to-(\w+)$/.exec(k); if (m) args['to' + m[1][0].toUpperCase() + m[1].slice(1)] = args[k] }
   await call(pickRun(), { cmd, args })
 } else {
   console.log(`control-omni <command>
@@ -311,6 +317,8 @@ else if (DRIVE.includes(cmd)) {
   doctor
   goto '#/tasks'
   click|see|count|fill|select|longpress  --role R --name N [--exact] | --label L | --text T   [--nth i] [--within DIALOG] [--value V] [--gone]
+  upload --label L --file path.png          (a file input; the file picker never opens)
+  drag --role R --name N --to-role R --to-name N | --to-text T [--to-nth i]
   press Enter
   snapshot [--scope css] [--path rel]      screenshot [--path rel.png] [--full]
   note ['Omni note.md' | vault/path.md] [--path rel]   notes   writes   edit <note> --file f   reload
