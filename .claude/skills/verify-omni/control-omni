@@ -165,7 +165,13 @@ async function serve() {
   walk(join(st.seed, 'vault'))
   const cal = join(st.seed, 'calendar.json')
   // Google Calendar's events; the app sees them only after the owner presses อนุญาต (or launch --calendar).
-  if (existsSync(cal)) drive.events = JSON.parse(readFileSync(cal, 'utf8')).map((e) => ({ ...e, begin: new Date(e.begin), end: new Date(e.end) }))
+  const toEvent = (e) => ({ ...e, begin: new Date(e.begin), end: new Date(e.end) })
+  // calendar.json: a list of events on the primary calendar, or { events, others: [{ id, name, selected?, events }] }.
+  if (existsSync(cal)) {
+    const c = JSON.parse(readFileSync(cal, 'utf8'))
+    drive.events = (Array.isArray(c) ? c : c.events ?? []).map(toEvent)
+    if (!Array.isArray(c)) drive.otherCalendars = (c.others ?? []).map((o) => ({ ...o, events: (o.events ?? []).map(toEvent) }))
+  }
   if (st.calendar) {
     drive.calendarGranted = true
     await context.addInitScript(() => localStorage.setItem('omni.scopes', 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.readonly'))
@@ -179,7 +185,8 @@ async function serve() {
   const consoleErrors = []
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()) })
   page.on('pageerror', (e) => consoleErrors.push(String(e)))
-  await page.clock.setFixedTime(new Date(st.now))
+  // The clock starts at --now and runs on. A frozen Date (setFixedTime) jams the app: a drag blocks clicks until Date.now() passes a moment ahead.
+  await page.clock.setSystemTime(new Date(st.now))
   await drive.install(page)
   await page.goto(st.url)
   await page.getByRole('button', { name: 'เข้าสู่ระบบด้วย Google' }).click()
@@ -189,7 +196,12 @@ async function serve() {
   const loc = (a, all = false) => {
     let l = a.role ? page.getByRole(a.role, { name: a.name, exact: !!a.exact }) : a.label ? page.getByLabel(a.label, { exact: !!a.exact }) : a.text ? page.getByText(a.text, { exact: !!a.exact }) : null
     if (!l) throw new Error('say what to touch: --role R --name N, --label L, or --text T')
-    if (a.within || a.withinRole) l = page.getByRole(a.withinRole ?? 'dialog', typeof a.within === 'string' ? { name: a.within } : {}).locator(l)
+    if (a.within || a.withinRole) {
+      const opt = typeof a.within === 'string' ? { name: a.within } : {}
+      // A named --within without a role means a sheet: a dialog or a confirm (alertdialog).
+      const box = a.withinRole ? page.getByRole(a.withinRole, opt) : page.getByRole('dialog', opt).or(page.getByRole('alertdialog', opt))
+      l = box.locator(l)
+    }
     if (all) return l
     return a.nth !== undefined ? l.nth(Number(a.nth)) : l.first()
   }
@@ -197,7 +209,12 @@ async function serve() {
   const noteText = (name) => {
     const n = drive.nodes.filter((x) => !x.folder && (x.name === name || pathOf(x) === name))
     if (!n.length) throw new Error(`no note ${name}; notes: ${drive.nodes.filter((x) => !x.folder).map(pathOf).join(', ')}`)
-    return n[0].text ?? `(binary ${n[0].mime ?? ''} ${n[0].bytes?.length ?? 0} bytes)`
+    if (n[0].bytes?.length || !n[0].text) {
+      const b = n[0].bytes ?? new Uint8Array()
+      const kind = b[0] === 0x52 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 ? 'WebP' : b[0] === 0x89 && b[1] === 0x50 ? 'PNG' : b[0] === 0xff && b[1] === 0xd8 ? 'JPEG' : 'unknown'
+      return `(binary: ${kind}, type ${n[0].mime ?? '?'}, ${b.length} bytes)`
+    }
+    return n[0].text
   }
   const pathOf = (n) => { const parts = []; let x = n; while (x && x.parent !== 'root') { parts.unshift(x.name); x = drive.nodes.find((m) => m.id === x.parent) } return parts.join('/') }
   const writes = () => drive.requests.filter((r) => /^(PATCH|POST|PUT|DELETE) /.test(r))
@@ -216,8 +233,21 @@ async function serve() {
     async fill(a) { await loc(a).fill(a.value ?? '', { timeout: 10_000 }); return 'filled' },
     async upload(a) { const f = resolve(a.file); await loc(a).setInputFiles(f); await page.waitForTimeout(300); return `uploaded ${f}` },
     async drag(a) {
+      // A held press, then small steps, as a finger or mouse does: the app waits about 250 ms before a drag starts.
       const to = loc({ role: a.toRole, name: a.toName, text: a.toText, label: a.toLabel, exact: a.exact, nth: a.toNth })
-      await loc(a).dragTo(to, { timeout: 10_000 }); await page.waitForTimeout(300); return 'dragged'
+      const from = loc(a)
+      await from.scrollIntoViewIfNeeded()
+      const f = await from.boundingBox(), t = await to.boundingBox()
+      if (!f || !t) throw new Error('drag: source or target is not on screen')
+      const fx = f.x + f.width / 2, fy = f.y + f.height / 2, tx = t.x + t.width / 2, ty = t.y + t.height / 2
+      await page.mouse.move(fx, fy)
+      await page.mouse.down()
+      await page.waitForTimeout(Number(a.hold ?? 400))
+      for (let i = 1; i <= 12; i++) { await page.mouse.move(fx + ((tx - fx) * i) / 12, fy + ((ty - fy) * i) / 12); await page.waitForTimeout(25) }
+      await page.waitForTimeout(150)
+      await page.mouse.up()
+      await page.waitForTimeout(400)
+      return 'dragged'
     },
     async select(a) { await loc(a).selectOption(a.value); return 'selected' },
     async press(a) { await page.keyboard.press(a.key); await page.waitForTimeout(200); return 'pressed' },

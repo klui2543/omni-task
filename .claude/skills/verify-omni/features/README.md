@@ -10,7 +10,7 @@ nothing reaches the owner's real vault or calendar.
 
 ## Baseline preconditions
 
-- `control-omni launch` (default: iPad size 820x1180, clock fixed at Thu 8 Oct 2026 09:20 Bangkok, seed `default`).
+- `control-omni launch` (default: iPad size 820x1180, clock starting at Thu 8 Oct 2026 09:20 Bangkok, seed `default`).
 - The seed vault is `seed/default/vault/`: `Omni note.md` (17 tasks: overdue, today, a 🔁 daily, a `#รอ/พี่เอ`, the
   `#peddose` project with a ⛔ wait chain and branches, `#อนาคต`, done ones), `Bucket list.md` (a list note),
   `โปรไฟล์.md` (the assistant interview already answered). `seed/default/calendar.json` holds 3 events that show only
@@ -55,13 +55,21 @@ and the observable result), and `Gotchas`. Keep code paths out; `FEATURE_MAP.md`
 
 ## Features
 
-- [Focus page](./focus.md): the day plan, ticking, the calendar, logging why a task is stuck, sleep.
-- [Task list](./tasks.md): every task by when it is due, search, filters, the edit sheet, subtasks and status.
-- [Task views](./task-views.md): Kanban, Matrix, Timeline and the calendar views of the task list.
-- [Quick add](./quick-add.md): the + sheet that turns a typed line into a task in `Omni note.md`.
-- [Projects and lists](./projects.md): projects with progress, one project's page, Project Ygdrasil, list notes.
-- [Assistant](./assistant.md): asking for a time for something, the answer's slots, writing it as a task.
-- [Settings](./settings.md): sleep times saved to the profile, archive, theme, font, task kinds.
+14 files, written 2026-12-05 and completed 2026-12-06; every recipe in them was driven live on the stand-in.
+
+- [Sign-in and sync](./sign-in-and-sync.md): signing in and out, the vault picker and folder browser, reading again after an outside edit, the undo bar, a line edited elsewhere.
+- [Focus page](./focus.md): the day plan, ticking, the calendar, every card, the ⋮ menu and its `ด่วน` rule, countdown, sleep.
+- [Stuck and review](./stuck-and-review.md): why a task is stuck (`ติดอะไร`), the stuck-log sheet, the review round for tasks with no deadline.
+- [Task list](./tasks.md): every task by when it is due, search, quick and saved filters, sort and group, hide done.
+- [Edit a task](./edit-task.md): the `แก้ไขงาน` sheet, every field and the token it writes, subtasks, images, linked notes, delete, the archive bar after ticking.
+- [Task views](./task-views.md): Kanban, Matrix, Timeline and the month, 7, 3 and 1 day calendars, on the task list and on a project.
+- [Quick add](./quick-add.md): the + sheet, every way of typing a date, time, priority and tag, list mode, hint chips.
+- [Projects](./projects.md): project cards, stars and order, turning a tag into a project, one project's page, rename, mind map.
+- [Project Ygdrasil](./ygdrasil.md): every project as one tree, filters, zoom, ticking, the tray of tasks with no project.
+- [Lists](./lists.md): list notes such as Bucket list: create, add, tick, categories, icon, pull tasks in, delete.
+- [Assistant](./assistant.md): the first-visit interview, asking for a time, slots, every shortcut, plans, the calendar write flow.
+- [Settings](./settings.md): every card, what each writes (profile note, `omni-settings.json`) and what survives a reload.
+- [Reminders](./reminders.md): the in-page reminder bar for ⏰ and 🎯 tasks and its buttons.
 
 ## Not driven by this harness
 
@@ -73,13 +81,14 @@ These are real features with no web surface; prove them on the owner's phone or 
 - Obsidian only (needs Obsidian with Excalidraw and the plugin): the Ygdrasil drawing page and its side panel.
   `npm run preview` in `obsidian/` shows the Omni Task tab layout only.
 
-## Known gaps (web surfaces with no recipe yet)
+## Known gaps (on the web, not driven yet)
 
-Found by the source pass of 2026-12-05. They are listed as sub-features but no step drives them; write a step before
-calling them verified.
+Each feature file lists its own under `Gotchas` ("not driven"). The larger ones, and why:
 
-- The in-page reminder banner (`web/src/ui/Reminders.tsx`) and the `การแจ้งเตือน` settings card (`set-notify`).
-- The stuck-log sheet `บันทึกงานค้าง` and the review queue (`web/src/ui/Stuck.tsx`).
-- Image attach and note linking in the edit sheet (`web/src/ui/EditPanel.tsx`).
-- Sign-in errors, the vault picker's folder browser and the conflict banner (`web/src/App.tsx`, `web/src/Home.tsx`).
-- The Ygdrasil tray `งานที่ยังไม่มีบ้าน` (`web/src/ui/projects/StrayTray.tsx`, `proj-stray`).
+- The harness cannot cut the network, move the clock a day on, or slip a write in between two of the app's own: so the
+  offline badge, the 24 hour sign-in expiry and the `การแก้ที่ชนกัน` clash banner stay with `web/tests` (sync and session specs).
+- The stand-in Google always says yes: sign-in errors and refused permissions are not seen here.
+- Dragging inside Project Ygdrasil does not take the harness's mouse drag; finger holds, pinch and Ctrl + wheel zoom
+  are not driven anywhere.
+- A reminder that comes due while the page is open, and a snoozed reminder ringing again.
+- `ถาม Claude` and event links open new browser tabs; only that they are offered is checked.

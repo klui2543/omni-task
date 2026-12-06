@@ -25,7 +25,11 @@ export VERIFY_OMNI_RUN=<run id it prints>   # required: commands never guess the
   `--build` forces it. A change in `shared/` needs `cd web && npm run core` first, launch cannot see it.
 - Ready means: the server answers, the daemon signed in through the stand-in Google, picked `ObsidianVault`, and the
   Focus page shows `สวัสดี...`. Launch prints `ready: <url> (<viewport>, clock ..., build <hash>, git <rev>)`.
-- Options: `--viewport phone|ipad|desktop` (412x915, 820x1180, 1440x900), `--now <ISO>` (the page's frozen clock),
+- Seeds: `seed/<name>/vault/` mirrors the vault from its root; `seed/<name>/calendar.json` is a list of events on the
+  primary calendar, or `{ "events": [...], "others": [{ "id", "name", "selected", "events" }] }` for more calendars.
+  Seeds today: `default`, `D-views` (two extra tasks, quick-add hints), `F-noprofile` (no profile note, so the assistant
+  interviews), `G-reminders` (tasks at 10:00 for the reminder banner).
+- Options: `--viewport phone|ipad|desktop` (412x915, 820x1180, 1440x900), `--now <ISO>` (where the page's clock starts; it then runs on),
   `--calendar` (calendar already allowed; otherwise the owner presses `อนุญาต`), `--seed <dir under seed/>`, `--port N`.
 - Each run is isolated: its own port, its own browser, its own in-memory Drive. Two runs can live side by side.
 - Chromium: `$CHROMIUM_PATH`, else `/opt/pw-browsers/chromium`, else Playwright's own.
@@ -34,7 +38,7 @@ export VERIFY_OMNI_RUN=<run id it prints>   # required: commands never guess the
 
 `./control-omni doctor` before the first drive, and again after anything surprising. It checks that the server and
 daemon this run started are alive, that the server serves the Omni web app, that `web/dist` is still the build it
-launched with, and that the page is signed in (`navigation "เมนูหลัก"` present). It prints the page URL, the frozen
+launched with, and that the page is signed in (`navigation "เมนูหลัก"` present). It prints the page URL, the page's
 clock, the number of notes and writes, and the last console errors, then `DOCTOR OK`. Exit code 1 and `DOCTOR FAIL`
 with reasons otherwise. A rebuilt `web/dist`, or web sources newer than the build being served, fail doctor on purpose: relaunch (it
 rebuilds) to drive the new code.
@@ -55,13 +59,14 @@ rebuilds) to drive the new code.
 ./control-omni longpress --role button --name "..." [--ms 800]
 ./control-omni select --label "..." --value "..."
 ./control-omni upload --label "แนบรูป" --file /path/pic.png     # sets a file input; no picker opens
-./control-omni drag --role article --name "ส่งรายงาน" --to-role region --to-name "กำลังทำ"
+./control-omni drag --text "ทบทวนเคส" --exact --to-role region --to-name "กำลังทำ"   # held press, then move
 ./control-omni reload
 ```
 
 - Handles are roles and accessible names in the owner's Thai, exactly as `snapshot` prints them. Names match as
   substrings unless `--exact`; the first match is used unless `--nth i`.
-- `--within "<name>"` scopes to a dialog of that name (`--withinRole region|navigation|main` for other containers;
+- `--within "<name>"` scopes to a dialog or confirm (alertdialog) of that name; with `--withinRole <role>` it scopes to
+  that role instead (`--withinRole region|navigation|main|group|status` for other containers;
   `--withinRole main` alone scopes to the page). `count` honors the same scoping. The bottom bar is `navigation "เมนูหลัก"`.
 - A failed touch prints `FAIL <cmd>: <reason>` and exits 1; the page stays as it was. Run `snapshot` to see why.
 - `edit '<note>' --file <path>` replaces a note's text as if Obsidian or the phone had written it (a new Drive version),
@@ -73,7 +78,7 @@ rebuilds) to drive the new code.
   touches. Paths you give are relative to it; folders are made as needed.
 - `snapshot [--scope css] --path <feature>/<step>.aria.txt` saves the accessibility tree; `screenshot --path
   <feature>/<step>.png [--full]` saves the screen; `note ['<name or vault path>'] --path <feature>/<note>.md` saves a
-  note's text as Drive holds it (default `Omni note.md`); `notes` lists every note; `writes` lists every write the app
+  note's text as Drive holds it (default `Omni note.md`); `notes` lists every note (an image prints its kind and size, e.g. `(binary: WebP, ...)`); `writes` lists every write the app
   sent to Drive.
 - Proof standards: drive the owner's real path (buttons, sheets, the bottom bar), not `goto` or `edit` when the path is
   what you are checking. Capture the action and the state after it, not only the last screen. A change the owner makes
@@ -103,8 +108,7 @@ owner checks on the iPad, the phone or Obsidian:
   makes folders when the app asks (`allowFolders`), as Drive does.
 - The app is built with a test Google client ID, and its service worker is blocked (no offline cache).
 - `--calendar` writes the calendar permission into the page's storage instead of asking Google.
-- The page's date and time are frozen at `--now`: timers still run, but anything that waits for the clock to reach a
-  time (a reminder at 10:00, the day turning over) never happens.
+- The page's clock starts at `--now` (default Thu 8 Oct 2026 09:20) instead of today, and runs at normal speed.
 
 ## Keeping it honest
 

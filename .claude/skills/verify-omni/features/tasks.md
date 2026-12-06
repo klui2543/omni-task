@@ -9,13 +9,18 @@ The `งาน` page: every open task in the vault, grouped by when it is due (�
 - `tasks-tick` the round checkbox ticks a task and writes `- [x] ... ✅ <today>` to its line only.
 - `tasks-search` `ค้นหาชื่องาน` narrows the list as the owner types.
 - `tasks-filter` `กรอง` sheet (`/` focuses search): quick filters (ฉัน, Claude, วันนี้, เลยกำหนด), more filters, saved filters; the button shows how many are on.
-- `tasks-edit` tapping a task opens `แก้ไขงาน`: status, due, scheduled, reminder, repeat, priority, kind, tag, subtasks, stuck log, notes, images, delete.
-- `tasks-sort` `เรียงและจัดกลุ่ม` changes order and grouping.
+- `tasks-edit` tapping a task opens `แก้ไขงาน` (every field is in [Edit task sheet](./edit-task.md)).
+- `tasks-sort` `เรียงและจัดกลุ่ม`: `จัดกลุ่มตาม` (วันที่, โน้ต, ความสำคัญ, Tag, สถานะ, ไม่จัดกลุ่ม) and up to three sort levels.
+- `tasks-more` `ตัวกรองเพิ่มเติม` under `กรอง`: ประเภทงาน, วันที่, ความสำคัญ, สถานะ, Tag, ลิสต์, and the `ซ่อนงานที่เสร็จและยกเลิก` switch.
+- `tasks-saved` `บันทึกตัวกรองนี้` names the filter in use; `★ <name>` applies it, `×` deletes it.
+- `tasks-chips` each active filter shows as a chip under the toolbar; `×` takes it off.
+- `tasks-slash` `/` focuses `ค้นหาชื่องาน` when no sheet is open.
 
 ## How to get to it (user POV)
 
 - Bottom bar `งาน`.
 - A task button on the Focus page or a project page opens the same `แก้ไขงาน` sheet.
+- `กรอง` and `เรียงและจัดกลุ่ม` buttons in the toolbar under the heading; `/` on the keyboard for search.
 
 ## Driving it with control-omni
 
@@ -35,12 +40,36 @@ Preconditions:
 - **Edit a task.** Run `control-omni click --role button --name "เขียน paper"`. Dialog `แก้ไขงาน` shows
   `Omni note.md บรรทัด 16`. Run `control-omni fill --role textbox --name "เพิ่มงานย่อย" --value "ร่างบทนำ"`,
   `control-omni press Enter`, `control-omni click --role radio --name "กำลังทำ"`,
-  `control-omni click --role button --name ปิด --within "แก้ไขงาน"`.
+  `control-omni click --role button --name ปิด --within "แก้ไขงาน"`. Every other field is driven in [Edit task sheet](./edit-task.md).
 - **Proof in the note.** `control-omni note --path tasks/after-edit.md` shows
   `- [/] เขียน paper 📅 2026-10-14` followed by `    - [ ] ร่างบทนำ ➕ 2026-10-08`; `control-omni writes` lists the
   writes to the note.
 - **Tick.** Run `control-omni click --role checkbox --name "ติ๊กเสร็จ ส่งรายงาน"`. The task moves under
   `heading "› เสร็จวันนี้ 1"` and the note line becomes `- [x] ส่งรายงาน #งาน ⏫ ➕ 2026-10-01 📅 2026-10-07 ✅ 2026-10-08`.
+
+- **Sort and group.** Run `control-omni click --role button --name "เรียงและจัดกลุ่ม"`. Dialog `จัดกลุ่มและเรียงลำดับ` has radios
+  `วันที่ ✓`, `โน้ต`, `ความสำคัญ`, `Tag`, `สถานะ`, `ไม่จัดกลุ่ม`, then `เรียงตาม` with `↑ น้อยไปมาก` and the sort chips
+  (`ครบกำหนด`, `วันนัดทำ`, `วันเริ่ม`, `ความสำคัญ`, `วันที่สร้าง`, `สถานะ`, `โปรเจกต์`, `โน้ต`, `ชื่องาน`) and `+ เรียงต่อด้วย`.
+  `control-omni click --role radio --name "ความสำคัญ" --within จัดกลุ่มและเรียงลำดับ`, then
+  `control-omni click --role button --name "เสร็จ" --exact --within จัดกลุ่มและเรียงลำดับ`. The page's headings become
+  `› สูงสุด 1`, `› สูง 2`, `› ปกติ 10` (before it: `› เลยกำหนด 1`, `› วันนี้ 4`).
+- **More filters and saved filters.** Run `control-omni click --role button --name กรอง --exact`, then
+  `control-omni click --role button --name "ตัวกรองเพิ่มเติม" --within กรอง` (shows the groups `ประเภทงาน`, `วันที่`, `ความสำคัญ`,
+  `สถานะ`, `Tag`, `ลิสต์` and the switch). `control-omni click --role button --name "สูง" --exact --within กรอง` and
+  `control-omni click --role button --name "#peddose" --exact --within กรอง`: the sheet button reads `แสดง 1 งาน` and the row
+  `ตัวกรองเพิ่มเติม` reads `ใช้อยู่ 2 อย่าง`. `control-omni click --role button --name "บันทึกตัวกรองนี้" --within กรอง`,
+  `control-omni fill --label "ชื่อตัวกรอง" --value "peddose สูง"`, `control-omni click --role button --name "บันทึก" --exact --within กรอง`.
+  Close with `control-omni press Escape` and reopen with `กรอง`: `ตัวกรองที่บันทึกไว้` shows `★ peddose สูง` and `ลบตัวกรอง peddose สูง`.
+  `control-omni click --role button --name "ล้างทั้งหมด" --within กรอง` empties the filters (`แสดง 13 งาน`);
+  `control-omni click --role button --name "★ peddose สูง" --within กรอง` applies it again (`แสดง 1 งาน`).
+- **Filter chips.** After `control-omni click --role button --name แสดง --within กรอง` the toolbar reads `กรอง 2` and shows chips
+  `สูง` and `#peddose`. `control-omni click --role button --name "เอา สูง ออก"` drops one (`กรอง 1`). A status filter shows as one
+  chip listing the statuses (for example `ยังไม่เริ่ม, กำลังทำ, เสร็จ` after turning on `เสร็จ`).
+- **Quick filter.** `control-omni click --role button --name กรอง --exact`, `control-omni click --role button --name "วันนี้" --exact --within กรอง`,
+  `control-omni click --role button --name แสดง --within กรอง`: `control-omni count --role checkbox --name "ติ๊กเสร็จ"` prints `4`, chip `วันนี้`.
+- **Hide done switch.** Under `ตัวกรองเพิ่มเติม`, `control-omni click --role switch --name "ซ่อนงานที่เสร็จและยกเลิก" --within กรอง` flips it (on by default).
+  The list does not change; the subtitle says it applies to Kanban, Matrix, Timeline and the calendar (see task-views.md).
+- **Slash.** With no sheet open, `control-omni press /` then `control-omni press x`: `textbox "ค้นหาชื่องาน"` reads `x`.
 
 ## Gotchas
 
@@ -53,3 +82,7 @@ Preconditions:
 - Entry points not driven here: opening the edit sheet from the Focus page or a project page (same sheet).
 - Search and filters are kept on the device between visits; clear them before another recipe counts tasks.
 - The edit sheet writes as each field changes; `ปิด` only closes it.
+- Saved filters, filters and sorts are kept on the device (not the vault). Suspected product bug (not fixed): right after
+  `บันทึกตัวกรองนี้` the `★ <name>` chip does not appear in the same sheet; it shows only when the sheet is closed and reopened.
+- `วันที่` chips in the more-filters group are `สัปดาห์นี้`, `สัปดาห์หน้า`, `อนาคต`, `ไม่มีวันที่` (`วันนี้` and `เลยกำหนด` are the quick chips).
+  The `ฉัน` and `Claude` chips and the `ประเภทงาน`, `ลิสต์`, `โน้ต` groups are not driven (the seed has no `#kluido` or `#claudedo` tags).
