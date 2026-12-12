@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+// control-omni: launches the Omni Task web app over a stand-in Google Drive (the one web/tests use) and lets an agent
+// drive it the way the owner does, one command at a time, and read back what landed in the vault notes.
+// Usage is in ../verify-omni/SKILL.md. Every instance lives under one run directory; cleanup kills only what it started.
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+
+const SKILL = dirname(fileURLToPath(import.meta.url))
+const REPO = resolve(SKILL, '..', '..', '..')
+const WEB = join(REPO, 'web')
+const RUNS = process.env.VERIFY_OMNI_RUNS ?? '/tmp/verify-omni/runs'
+const EVIDENCE = process.env.VERIFY_OMNI_EVIDENCE ?? '/tmp/verify-omni/evidence'
+const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined)
+const VIEWPORTS = { phone: { width: 412, height: 915 }, ipad: { width: 820, height: 1180 }, desktop: { width: 1440, height: 900 } }
+
+const [, , cmd = 'help', ...rest] = process.argv
+const flags = {}
+const pos = []
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i]
+  if (a.startsWith('--')) {
+    const k = a.slice(2)
+    if (i + 1 < rest.length && !rest[i + 1].startsWith('--')) flags[k] = rest[++i]
+    else flags[k] = true
+  } else pos.push(a)
+}
+
+const die = (msg, code = 1) => { console.error(msg); process.exit(code) }
+const runDir = (id) => join(RUNS, id)
+const stateOf = (id) => JSON.parse(readFileSync(join(runDir(id), 'state.json'), 'utf8'))
+const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+
+/** The run to talk to: --run, else $VERIFY_OMNI_RUN. Never guessed, since other sessions share the runs folder. */
+function pickRun() {
+  const id = flags.run ?? process.env.VERIFY_OMNI_RUN
+  if (id) { if (!existsSync(join(runDir(id), 'state.json'))) die(`no run ${id} under ${RUNS}`); return id }
+  const live = existsSync(RUNS) ? readdirSync(RUNS).filter((r) => existsSync(join(runDir(r), 'state.json'))) : []
+  die(`say which run: --run <id> or export VERIFY_OMNI_RUN=<id> (live runs: ${live.join(', ') || 'none'})`)
+}
+
+/** A hash of the built app, so doctor can tell the server is serving this checkout's build. */
+/** Newest change time of everything the build reads. */
+const sourcesTime = () => Math.max(newest(join(WEB, 'src')), newest(join(WEB, 'public')), ...['index.html', 'vite.config.ts'].map((f) => statSync(join(WEB, f)).mtimeMs))
+
+function distHash() {
+  const dist = join(WEB, 'dist', 'index.html')
+  return existsSync(dist) ? createHash('sha1').update(readFileSync(dist)).digest('hex').slice(0, 12) : null
+}
+
+/** Newest change time of the app's sources, to tell a stale build. */
+function newest(dir) {
+  let t = 0
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    t = Math.max(t, e.isDirectory() ? newest(p) : statSync(p).mtimeMs)
+  }
+  return t
+}
+
+function sh(command, args, opts = {}) {
+  return new Promise((ok, bad) => {
+    const p = spawn(command, args, { stdio: 'inherit', ...opts })
+    p.on('exit', (c) => (c === 0 ? ok() : bad(new Error(`${command} ${args.join(' ')} exited ${c}`))))
+  })
+}
+
+async function waitHttp(url, ms, pid) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (pid && !alive(pid)) return false
+    try { if ((await fetch(url)).ok) return true } catch {}
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  return false
+}
+
+async function call(id, body) {
+  const st = stateOf(id)
+  const res = await fetch(`http://127.0.0.1:${st.daemonPort}/`, { method: 'POST', body: JSON.stringify(body) }).catch((e) => die(`daemon of run ${id} does not answer (${e.message}); run doctor`))
+  const out = await res.json()
+  if (out.out !== undefined) console.log(typeof out.out === 'string' ? out.out : JSON.stringify(out.out, null, 2))
+  if (!out.ok) die(`FAIL ${body.cmd}: ${out.error}`)
+}
+
+/* ---------------- launch ---------------- */
+
+async function launch() {
+  if (!existsSync(join(WEB, 'node_modules'))) await sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: WEB })
+  if (!existsSync(join(WEB, 'src', 'kotlin'))) await sh('npm', ['run', 'core'], { cwd: WEB })
+  const dist = join(WEB, 'dist', 'index.html')
+  const stale = !existsSync(dist) || sourcesTime() > statSync(dist).mtimeMs
+  if (flags.build || stale) await sh('npm', ['run', 'build'], { cwd: WEB, env: { ...process.env, VITE_GOOGLE_CLIENT_ID: 'test.apps.googleusercontent.com' } })
+
+  const id = flags.id ?? `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(2).toString('hex')}`
+  const dir = runDir(id)
+  if (existsSync(dir)) die(`run ${id} already exists`)
+  mkdirSync(dir, { recursive: true })
+  const evidence = join(EVIDENCE, id)
+  mkdirSync(evidence, { recursive: true })
+  const port = Number(flags.port ?? 4180 + Math.floor(Math.random() * 400))
+  const daemonPort = port + 1000
+  const seed = resolve(SKILL, 'seed', flags.seed ?? 'default')
+  if (!existsSync(seed)) die(`no seed ${seed}`)
+  const state = {
+    id, port, daemonPort, evidence, seed, url: `http://localhost:${port}/`,
+    now: flags.now ?? '2026-10-08T09:20:00+07:00', viewport: flags.viewport ?? 'ipad', calendar: !!flags.calendar,
+    dist: distHash(), builtAt: statSync(dist).mtimeMs, rev: await gitRev(), pids: {},
+  }
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
+
+  const server = spawn(join(WEB, 'node_modules', '.bin', 'vite'), ['preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
+    cwd: WEB, detached: true, stdio: ['ignore', open(join(dir, 'server.log')), open(join(dir, 'server.log'))],
+  })
+  server.unref()
+  state.pids.server = server.pid
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
+  const failed = async (msg) => { await stopRun(id); die(`${msg}; logs were in ${dir} (removed), evidence folder ${evidence}`) }
+  if (!(await waitHttp(`http://127.0.0.1:${port}/`, 30_000, server.pid))) await failed(`server did not start on ${port} (port taken?)`)
+
+  const daemon = spawn(process.execPath, [fileURLToPath(import.meta.url), '_serve', '--run', id], {
+    detached: true, env: { ...process.env, TZ: 'Asia/Bangkok' }, stdio: ['ignore', open(join(dir, 'daemon.log')), open(join(dir, 'daemon.log'))],
+  })
+  daemon.unref()
+  state.pids.daemon = daemon.pid
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(state, null, 2))
+  const end = Date.now() + 60_000
+  while (Date.now() < end && !existsSync(join(dir, 'ready'))) {
+    if (!alive(daemon.pid)) { console.error(readFileSync(join(dir, 'daemon.log'), 'utf8').slice(-1500)); await failed('daemon died') }
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  if (!existsSync(join(dir, 'ready'))) { console.error(readFileSync(join(dir, 'daemon.log'), 'utf8').slice(-1500)); await failed('daemon not ready in 60 s') }
+  console.log(readFileSync(join(dir, 'ready'), 'utf8'))
+  console.log(`run=${id}\nevidence=${evidence}\nexport VERIFY_OMNI_RUN=${id}`)
+}
+
+function open(p) { return (writeFileSync(p, '', { flag: 'a' }), require('node:fs').openSync(p, 'a')) }
+const require = createRequire(import.meta.url)
+
+async function gitRev() {
+  try { return require('node:child_process').execSync('git rev-parse --short HEAD', { cwd: REPO }).toString().trim() } catch { return 'unknown' }
+}
+
+/* ---------------- the daemon: one browser, one page, one stand-in Drive ---------------- */
+
+async function serve() {
+  const id = flags.run
+  const dir = runDir(id)
+  const st = stateOf(id)
+  const { chromium } = createRequire(join(WEB, 'package.json'))('@playwright/test')
+  const { FakeDrive } = await import(join(WEB, 'tests', 'fakeGoogle.ts'))
+
+  const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox', `--verify-omni-run=${id}`], handleSIGTERM: false, handleSIGINT: false })
+  const quit = async () => { await browser.close().catch(() => {}); process.exit(0) }
+  process.on('SIGTERM', quit)
+  process.on('SIGINT', quit)
+  const context = await browser.newContext({ viewport: VIEWPORTS[st.viewport] ?? VIEWPORTS.ipad, hasTouch: st.viewport !== 'desktop', timezoneId: 'Asia/Bangkok', locale: 'th-TH', serviceWorkers: 'block' })
+  const drive = new FakeDrive()
+  const files = []
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); e.isDirectory() ? walk(p) : files.push(p) } }
+  walk(join(st.seed, 'vault'))
+  const cal = join(st.seed, 'calendar.json')
+  // Google Calendar's events; the app sees them only after the owner presses อนุญาต (or launch --calendar).
+  const toEvent = (e) => ({ ...e, begin: new Date(e.begin), end: new Date(e.end) })
+  // calendar.json: a list of events on the primary calendar, or { events, others: [{ id, name, selected?, events }] }.
+  if (existsSync(cal)) {
+    const c = JSON.parse(readFileSync(cal, 'utf8'))
+    drive.events = (Array.isArray(c) ? c : c.events ?? []).map(toEvent)
+    if (!Array.isArray(c)) drive.otherCalendars = (c.others ?? []).map((o) => ({ ...o, events: (o.events ?? []).map(toEvent) }))
+  }
+  if (st.calendar) {
+    drive.calendarGranted = true
+    await context.addInitScript(() => localStorage.setItem('omni.scopes', 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.readonly'))
+  }
+  const taskNote = files.find((f) => f.endsWith('Omni note.md'))
+  if (!taskNote) throw new Error('seed has no Omni note.md')
+  drive.vault(readFileSync(taskNote, 'utf8'))
+  for (const f of files) if (f !== taskNote) drive.note(relative(join(st.seed, 'vault'), f), readFileSync(f, 'utf8'))
+
+  const page = await context.newPage()
+  const consoleErrors = []
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()) })
+  page.on('pageerror', (e) => consoleErrors.push(String(e)))
+  // The clock starts at --now and runs on. A frozen Date (setFixedTime) jams the app: a drag blocks clicks until Date.now() passes a moment ahead.
+  await page.clock.setSystemTime(new Date(st.now))
+  await drive.install(page)
+  await page.goto(st.url)
+  await page.getByRole('button', { name: 'เข้าสู่ระบบด้วย Google' }).click()
+  await page.getByRole('button', { name: /ObsidianVault/ }).click()
+  await page.getByRole('heading', { level: 1 }).filter({ hasText: 'สวัสดี' }).waitFor({ timeout: 20_000 })
+
+  const loc = (a, all = false) => {
+    let l = a.role ? page.getByRole(a.role, { name: a.name, exact: !!a.exact }) : a.label ? page.getByLabel(a.label, { exact: !!a.exact }) : a.text ? page.getByText(a.text, { exact: !!a.exact }) : null
+    if (!l) throw new Error('say what to touch: --role R --name N, --label L, or --text T')
+    if (a.within || a.withinRole) {
+      const opt = typeof a.within === 'string' ? { name: a.within } : {}
+      // A named --within without a role means a sheet: a dialog or a confirm (alertdialog).
+      const box = a.withinRole ? page.getByRole(a.withinRole, opt) : page.getByRole('dialog', opt).or(page.getByRole('alertdialog', opt))
+      l = box.locator(l)
+    }
+    if (all) return l
+    return a.nth !== undefined ? l.nth(Number(a.nth)) : l.first()
+  }
+  const ev = (p) => { const f = resolve(st.evidence, p); mkdirSync(dirname(f), { recursive: true }); return f }
+  const noteText = (name) => {
+    const n = drive.nodes.filter((x) => !x.folder && (x.name === name || pathOf(x) === name))
+    if (!n.length) throw new Error(`no note ${name}; notes: ${drive.nodes.filter((x) => !x.folder).map(pathOf).join(', ')}`)
+    if (n[0].bytes || n[0].text === undefined) {
+      const b = n[0].bytes ?? new Uint8Array()
+      const kind = b[0] === 0x52 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 ? 'WebP' : b[0] === 0x89 && b[1] === 0x50 ? 'PNG' : b[0] === 0xff && b[1] === 0xd8 ? 'JPEG' : 'unknown'
+      return `(binary: ${kind}, type ${n[0].mime ?? '?'}, ${b.length} bytes)`
+    }
+    return n[0].text
+  }
+  const pathOf = (n) => { const parts = []; let x = n; while (x && x.parent !== 'root') { parts.unshift(x.name); x = drive.nodes.find((m) => m.id === x.parent) } return parts.join('/') }
+  const writes = () => drive.requests.filter((r) => /^(PATCH|POST|PUT|DELETE) /.test(r))
+
+  const handlers = {
+    async doctor() {
+      return {
+        run: id, url: page.url(), title: await page.title(), signedIn: await page.getByRole('navigation', { name: 'เมนูหลัก' }).count() > 0,
+        notes: drive.nodes.filter((x) => !x.folder).length, driveRequests: drive.requests.length, writes: writes().length,
+        consoleErrors: consoleErrors.slice(-5), now: await page.evaluate(() => new Date().toString()), viewport: page.viewportSize(),
+      }
+    },
+    async goto(a) { await page.evaluate((h) => { location.hash = h }, a.hash.replace(/^#/, '')); await page.waitForTimeout(300); return page.url() },
+    async click(a) { await loc(a).click({ timeout: 10_000 }); await page.waitForTimeout(200); return 'clicked' },
+    async longpress(a) { const l = loc(a); await l.hover(); await page.mouse.down(); await page.waitForTimeout(Number(a.ms ?? 800)); await page.mouse.up(); return 'long-pressed' },
+    async fill(a) { await loc(a).fill(a.value ?? '', { timeout: 10_000 }); return 'filled' },
+    async upload(a) { const f = resolve(a.file); await loc(a).setInputFiles(f); await page.waitForTimeout(300); return `uploaded ${f}` },
+    async drag(a) {
+      // A held press, then small steps, as a finger or mouse does: the app waits about 250 ms before a drag starts.
+      const to = loc({ role: a.toRole, name: a.toName, text: a.toText, label: a.toLabel, exact: a.exact, nth: a.toNth })
+      const from = loc(a)
+      await to.scrollIntoViewIfNeeded()
+      await from.scrollIntoViewIfNeeded()
+      const f = await from.boundingBox(), t = await to.boundingBox()
+      if (!f || !t) throw new Error('drag: source or target is not on screen')
+      const vp = page.viewportSize()
+      if (vp && (t.y + t.height / 2 > vp.height || t.y + t.height / 2 < 0)) throw new Error('drag: source and target do not fit on one screen; drag in two steps or use a larger --viewport')
+      const fx = f.x + f.width / 2, fy = f.y + f.height / 2, tx = t.x + t.width / 2, ty = t.y + t.height / 2
+      await page.mouse.move(fx, fy)
+      await page.mouse.down()
+      await page.waitForTimeout(Number(a.hold ?? 400))
+      for (let i = 1; i <= 12; i++) { await page.mouse.move(fx + ((tx - fx) * i) / 12, fy + ((ty - fy) * i) / 12); await page.waitForTimeout(25) }
+      await page.waitForTimeout(150)
+      await page.mouse.up()
+      await page.waitForTimeout(400)
+      return 'dragged'
+    },
+    async select(a) { await loc(a).selectOption(a.value); return 'selected' },
+    async press(a) { await page.keyboard.press(a.key); await page.waitForTimeout(200); return 'pressed' },
+    async see(a) { const l = loc(a); await l.waitFor({ state: a.gone ? 'hidden' : 'visible', timeout: Number(a.timeout ?? 10_000) }); return a.gone ? 'gone' : (await l.innerText()).slice(0, 300) },
+    async count(a) { return String(await loc(a, true).count()) },
+    async snapshot(a) { const s = await page.locator(a.scope ?? 'body').ariaSnapshot(); if (a.path) writeFileSync(ev(a.path), s); return a.path ? `${s}\n(saved ${ev(a.path)})` : s },
+    async screenshot(a) { const f = ev(a.path ?? `shot-${Date.now()}.png`); await page.screenshot({ path: f, fullPage: !!a.full }); return f },
+    async note(a) { const t = noteText(a.name ?? 'Omni note.md'); if (a.path) writeFileSync(ev(a.path), t); return t },
+    async notes() { return drive.nodes.filter((x) => !x.folder).map(pathOf).join('\n') },
+    async edit(a) { const n = drive.nodes.find((x) => !x.folder && (x.name === a.name || pathOf(x) === a.name)); if (!n) throw new Error(`no note ${a.name}`); drive.edit(n, readFileSync(a.file, 'utf8')); return `edited ${pathOf(n)} (version ${n.version})` },
+    async writes() { return writes().join('\n') || '(no writes)' },
+    async reload() { await page.reload(); await page.getByRole('navigation', { name: 'เมนูหลัก' }).waitFor({ timeout: 20_000 }); return page.url() },
+    async stop() { setTimeout(async () => { await browser.close().catch(() => {}); process.exit(0) }, 50); return 'stopping' },
+  }
+
+  const srv = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', async () => {
+      const send = (o) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)) }
+      try {
+        const { cmd: c, args = {} } = JSON.parse(body || '{}')
+        const h = handlers[c]
+        if (!h) return send({ ok: false, error: `unknown command ${c}` })
+        const out = await h(args)
+        if (c === 'doctor' && !out.signedIn) return send({ ok: false, out, error: 'page is not signed in (no เมนูหลัก navigation)' })
+        send({ ok: true, out })
+      } catch (e) { send({ ok: false, error: String(e.message ?? e).split('\n').slice(0, 6).join('\n') }) }
+    })
+  })
+  srv.listen(st.daemonPort, '127.0.0.1', () => writeFileSync(join(dir, 'ready'), `ready: ${st.url} (${st.viewport}, clock ${st.now}, build ${st.dist}, git ${st.rev})`))
+}
+
+/* ---------------- doctor and cleanup ---------------- */
+
+async function doctor() {
+  const id = pickRun()
+  const st = stateOf(id)
+  const problems = []
+  for (const [k, pid] of Object.entries(st.pids)) if (!alive(pid)) problems.push(`${k} (pid ${pid}) is not running`)
+  try { const r = await fetch(`http://127.0.0.1:${st.port}/`); if (!r.ok) problems.push(`server answered ${r.status}`); else if (!(await r.text()).includes('<div id="app"')) problems.push('server does not serve the Omni web app') } catch (e) { problems.push(`server on ${st.port} does not answer`) }
+  if (sourcesTime() > st.builtAt) problems.push('web sources changed after the build this run serves: relaunch (it rebuilds) before proving a change')
+  if (distHash() !== st.dist) problems.push(`web/dist changed since launch (${st.dist} -> ${distHash()}): relaunch to drive the new build`)
+  console.log(`run ${id}: server ${st.url} pid ${st.pids.server}, daemon port ${st.daemonPort} pid ${st.pids.daemon}, git ${st.rev}, evidence ${st.evidence}`)
+  if (problems.length) die(`DOCTOR FAIL\n- ${problems.join('\n- ')}`)
+  await call(id, { cmd: 'doctor' })
+  console.log('DOCTOR OK')
+}
+
+const cmdline = (pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ') } catch { return '' } }
+/** Process ids whose command line carries [mark]: how this run's own processes are told from anyone else's. */
+const marked = (mark) => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map(Number).filter((p) => p !== process.pid && cmdline(p).includes(mark))
+
+/** Stops what run [id] started (checked by its command line, never by name) and removes the run folder; evidence stays. */
+async function stopRun(id) {
+  const st = existsSync(join(runDir(id), 'state.json')) ? stateOf(id) : { pids: {} }
+  const ours = { server: `--port ${st.port} `, daemon: `_serve --run ${id}` }
+  for (const [k, pid] of Object.entries(st.pids)) {
+    if (!alive(pid)) continue
+    if (!(cmdline(pid) + ' ').includes(ours[k])) { console.log(`pid ${pid} is no longer this run's ${k}; left alone`); continue }
+    try { process.kill(-pid, 'SIGTERM') } catch {}
+    for (let i = 0; i < 30 && alive(pid); i++) await new Promise((r) => setTimeout(r, 100))
+    if (alive(pid)) { try { process.kill(-pid, 'SIGKILL') } catch {} }
+    await new Promise((r) => setTimeout(r, 200))
+    if (alive(pid)) die(`could not stop ${k} pid ${pid}; stop it by hand`)
+    console.log(`stopped ${k} pid ${pid}`)
+  }
+  // The browser is in its own process group; anything still carrying this run's mark is left over.
+  for (const pid of marked(`--verify-omni-run=${id}`)) { try { process.kill(pid, 'SIGKILL') } catch {} }
+  rmSync(runDir(id), { recursive: true, force: true })
+  console.log(`removed run ${id}; evidence kept at ${st.evidence ?? join(EVIDENCE, id)}`)
+}
+
+async function cleanup() {
+  const ids = flags.all ? (existsSync(RUNS) ? readdirSync(RUNS) : []) : [pickRun()]
+  for (const id of ids) await stopRun(id)
+}
+
+/* ---------------- dispatch ---------------- */
+
+const DRIVE = ['goto', 'click', 'longpress', 'fill', 'select', 'upload', 'drag', 'press', 'see', 'count', 'snapshot', 'screenshot', 'note', 'notes', 'edit', 'writes', 'reload']
+if (cmd === 'launch') await launch()
+else if (cmd === '_serve') await serve()
+else if (cmd === 'doctor') await doctor()
+else if (cmd === 'cleanup') await cleanup()
+else if (DRIVE.includes(cmd)) {
+  const args = { ...flags }
+  if (cmd === 'goto') args.hash = pos[0] ?? flags.hash
+  if (cmd === 'press') args.key = pos[0] ?? flags.key
+  if (['note', 'edit'].includes(cmd) && pos[0]) args.name = pos[0]
+  if (['edit', 'upload'].includes(cmd) && args.file) args.file = resolve(args.file)
+  for (const k of Object.keys(args)) { const m = /^to-(\w+)$/.exec(k); if (m) args['to' + m[1][0].toUpperCase() + m[1].slice(1)] = args[k] }
+  await call(pickRun(), { cmd, args })
+} else {
+  console.log(`control-omni <command>
+  launch [--id NAME] [--viewport phone|ipad|desktop] [--now ISO] [--seed default] [--calendar] [--build] [--port N]
+  doctor
+  goto '#/tasks'
+  click|see|count|fill|select|longpress  --role R --name N [--exact] | --label L | --text T   [--nth i] [--within NAME] [--withinRole ROLE] [--value V] [--gone] [--ms N]
+  upload --label L --file path.png          (a file input; the file picker never opens)
+  drag (--role R --name N | --text T | --label L) --to-role R --to-name N | --to-text T | --to-label L [--to-nth i] [--hold ms]   (prints dragged even when nothing moved: check the note)
+  press Enter
+  snapshot [--scope css] [--path rel]      screenshot [--path rel.png] [--full]
+  note ['Omni note.md' | vault/path.md] [--path rel]   notes   writes   edit <note> --file f   reload
+  cleanup [--all]
+Run selection: --run ID or VERIFY_OMNI_RUN (required; never guessed). cleanup --all stops every run under the runs folder, other sessions' too.`)
+}
