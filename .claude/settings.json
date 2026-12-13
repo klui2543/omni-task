@@ -21,10 +21,5 @@
   },
   "enabledPlugins": {
     "pstack@cursor-plugins": true
-  },
-  "permissions": {
-    "deny": [
-      "Skill(pstack:poteto-mode)"
-    ]
   }
 }
