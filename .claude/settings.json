@@ -12,19 +12,14 @@
     ]
   },
   "extraKnownMarketplaces": {
-    "cursor-plugins": {
+    "pstack-claude": {
       "source": {
         "source": "github",
-        "repo": "cursor/plugins"
+        "repo": "michael-denyer/pstack-claude"
       }
     }
   },
   "enabledPlugins": {
-    "pstack@cursor-plugins": true
-  },
-  "permissions": {
-    "deny": [
-      "Skill(pstack:poteto-mode)"
-    ]
+    "pstack@pstack-claude": true
   }
 }
