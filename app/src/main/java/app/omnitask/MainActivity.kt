@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
             ACTION_STUCK -> viewModel.requestStuck(true)
             ACTION_CALENDAR -> viewModel.requestCalendar(
                 intent.getStringExtra(EXTRA_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(),
-                reveal = true,
+                reveal = intent.getBooleanExtra(EXTRA_REVEAL, true),
             )
             ACTION_MONTH -> viewModel.requestMonth(
                 MonthRequest(
@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
         /** From the month widget: the Tasks tab's calendar at [EXTRA_DAY], that day's work listed. */
         const val ACTION_CALENDAR = "calendar"
         const val EXTRA_DAY = "app.omnitask.DAY"
+        /** With [ACTION_CALENDAR]: false opens the month view as it is, without scrolling down to the day's list. */
+        const val EXTRA_REVEAL = "app.omnitask.REVEAL"
         const val EXTRA_PICK = "app.omnitask.PICK"
     }
 

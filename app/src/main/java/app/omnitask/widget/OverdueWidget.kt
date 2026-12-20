@@ -106,7 +106,7 @@ private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
     // One day late is amber, longer is red (owner's mock); the bar, the ring and the "late" text share the colour.
     val tone = if (late.days <= 1) cp { it.amber } else cp { it.red }
     Box(GlanceModifier.fillMaxWidth().height(44.dp).padding(bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
             Box(
@@ -115,7 +115,7 @@ private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
             ) {
                 Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(tone))
             }
-            Label(late.task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp).clickable(open(context)))
+            Label(late.task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp))
             Label(
                 if (late.days == 1) tr("เมื่อวาน", "Yesterday") else tr("เลย ${late.days} วัน", "${late.days} days late"),
                 tone, 12.sp, bold = true, modifier = GlanceModifier.padding(start = 6.dp, end = 8.dp),

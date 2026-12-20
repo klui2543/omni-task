@@ -112,8 +112,9 @@ import app.omnitask.time.*
  * tomorrow listed below. The grid is drawn as one
  * picture, since a widget cannot draw a frame running across days; a tap layer over it opens the app's calendar at the
  * tapped day, where moving between days needs no round trip through the launcher. ‹ › move this widget a month at a
- * time (bottom right, or in the header when the grid leaves no room under it); the title opens the app's calendar at
- * the shown month. Frames and emoji are set from the pencil.
+ * time. They sit bottom right, under the grid, when the day list is shown; without the day list they sit in the
+ * header, as 48 dp boxes, when there is no room under the grid. The title opens the app's calendar month view at the
+ * shown month (today when it is this month) without scrolling to a day's list. Frames and emoji are set from the pencil.
  *
  * Which month shows is the widget's own state, saved with it and kept in memory by [MonthLive], and the work for
  * several months around it is loaded once into [MonthSource] (and loaded again ahead of ‹ ›, before they reach its
@@ -407,13 +408,14 @@ private fun openMonth(context: Context, day: LocalDate, pick: Boolean) = actionS
         .setData(android.net.Uri.parse("omnitask://widget/month/$day/${if (pick) 1 else 0}")),
 )
 
-/** Opens the app's calendar at [day], with that day's work listed. */
-internal fun openCalendar(context: Context, day: LocalDate) = actionStartActivity(
+/** Opens the app's calendar at [day], with that day's work listed ([reveal] false: the month view as it is, no scroll to the list). */
+internal fun openCalendar(context: Context, day: LocalDate, reveal: Boolean = true) = actionStartActivity(
     Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra(MainActivity.EXTRA_ACTION, MainActivity.ACTION_CALENDAR)
         .putExtra(MainActivity.EXTRA_DAY, day.toString())
-        .setData(android.net.Uri.parse("omnitask://widget/calendar/$day")),
+        .putExtra(MainActivity.EXTRA_REVEAL, reveal)
+        .setData(android.net.Uri.parse("omnitask://widget/calendar/$day/${if (reveal) 1 else 0}")),
 )
 
 /**
@@ -694,8 +696,9 @@ private fun Header(context: Context, data: MonthData, navInHeader: Boolean) {
         val title = GlanceModifier.defaultWeight().padding(start = 2.dp)
         Text(
             MonthGrid.title(data.month),
-            // A tap on the month's name opens the app's main calendar at that month (the one the widget shows).
-            title.clickable(openCalendar(context, data.month)),
+            // A tap on the month's name opens the app's calendar month view at that month (today when it is this month),
+            // without scrolling down to a day's list, so the month grid stays in view.
+            title.clickable(openCalendar(context, if (data.offset == 0) data.today else data.month, reveal = false)),
             style = TextStyle(color = cp { it.text }, fontSize = 17.sp, fontWeight = androidx.glance.text.FontWeight.Medium),
             maxLines = 1,
         )

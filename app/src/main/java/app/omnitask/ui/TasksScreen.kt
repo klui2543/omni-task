@@ -86,17 +86,23 @@ private enum class Sheet { FILTER, SORT }
 @Composable
 fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
     val q = state.query
-    // The view last used stays while the app is open, kept by the view model as the tab comes and goes.
+    // In the old look the view last used stays while the app is open, kept by the view model as the tab comes and goes.
     val layout = state.tasksLayout
     // A date opened from the widget or a reminder shows the calendar for now; the view kept for next time stays.
     LaunchedEffect(state.calendarDay) { if (state.calendarDay != null) vm.setTasksLayout(Mode.CALENDAR, keep = false) }
     // The new look turns the views into pages (see [TASK_PAGES]); the pager follows [layout] and the other way round.
     // Each time the tab opens it starts on the calendar, the main view (the owner's word); keep = false leaves the
     // view the old look saved. The pages wait for this one effect so they never first show the previous layout.
+    // [started] is saved with the screen: a fold, rotation or theme change recreates the activity and must not send
+    // the user back to the calendar, while leaving the tab drops the saved state so the next entry resets again.
     val pager = if (NewLook.on) rememberPagerState(initialPage = 0) { TASK_PAGES.size } else null
     var pagesReady by remember { mutableStateOf(pager == null) }
+    var started by rememberSaveable { mutableStateOf(false) }
     if (pager != null) LaunchedEffect(Unit) {
-        vm.setTasksLayout(Mode.CALENDAR, keep = false)
+        if (!started) {
+            vm.setTasksLayout(Mode.CALENDAR, keep = false)
+            started = true
+        }
         pagesReady = true
     }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
