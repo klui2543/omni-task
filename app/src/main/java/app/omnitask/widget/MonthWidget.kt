@@ -112,7 +112,8 @@ import app.omnitask.time.*
  * tomorrow listed below. The grid is drawn as one
  * picture, since a widget cannot draw a frame running across days; a tap layer over it opens the app's calendar at the
  * tapped day, where moving between days needs no round trip through the launcher. ‹ › move this widget a month at a
- * time; the title brings it back to this month. Frames and emoji are set from the pencil.
+ * time (bottom right, or in the header when the grid leaves no room under it); the title opens the app's calendar at
+ * the shown month. Frames and emoji are set from the pencil.
  *
  * Which month shows is the widget's own state, saved with it and kept in memory by [MonthLive], and the work for
  * several months around it is loaded once into [MonthSource] (and loaded again ahead of ‹ ›, before they reach its
@@ -369,7 +370,7 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
 /**
  * A tap on ‹ ›, taken by [MonthTapActivity]: the phone starts an activity at once, where a broadcast or a
  * service start to the app waited seconds whenever the phone had frozen the app (see the activity). ‹ and › move the
- * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's month page).
+ * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's calendar).
  */
 private fun tap(context: Context, widgetId: Int, delta: Int) = actionStartActivity(
     Intent(context, MonthTapActivity::class.java)
@@ -607,6 +608,13 @@ private object Pictures {
     fun get(key: Key, draw: () -> Bitmap): Bitmap = kept.getOrPut(key, draw)
 }
 
+/** The foot band of the month widget's list, kept for the ‹ › buttons (48 dp touch boxes). */
+private const val NAV_BAND = 48f
+
+/** The header row's height in dp, and when ‹ › sit in it (48 dp touch boxes). */
+private const val HEADER = 36f
+private const val HEADER_NAV = 48f
+
 /** The least room the list under the grid needs: a day's heading, one row, and the foot band that holds the "more" line. */
 private const val MIN_LIST = 58f + NAV_BAND
 
@@ -622,14 +630,17 @@ private fun MonthContent(context: Context, data: MonthData) {
     val want = if (data.style == CellStyle.BARS) 58f else 52f
     val withList = ((room - MIN_LIST) / rows).coerceAtMost(want)
     val showAgenda = withList >= 40f
-    // Without a list the ‹ › band still keeps its room under the grid.
-    val cell = if (showAgenda) withList else ((room - NAV_BAND) / rows).coerceIn(24f, 64f)
+    // Without a list the grid takes the room, but never lets cells sit under the ‹ › buttons: when less than their
+    // band is left under it they move into the header (which grows to 48 dp for them) instead.
+    val bigCell = (room / rows).coerceIn(24f, 64f)
+    val navInHeader = !showAgenda && room - rows * bigCell < NAV_BAND
+    val cell = if (showAgenda) withList else if (navInHeader) ((room - (HEADER_NAV - HEADER)) / rows).coerceIn(24f, 64f) else bigCell
     val gridHeight = TAG_INSET + rows * cell
     Box(GlanceModifier.fillMaxSize()) {
     Column(
         GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(cp { it.card }).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
     ) {
-        Header(context, data)
+        Header(context, data, navInHeader)
         Row(GlanceModifier.fillMaxWidth().height(16.dp)) {
             MonthGrid.heads.forEachIndexed { i, h ->
                 Text(
@@ -667,7 +678,7 @@ private fun MonthContent(context: Context, data: MonthData) {
     }
     // ‹ › sit at the bottom right in 48 dp touch boxes (owner picked D3, 2026-12-21). The list keeps a band at its
     // foot for them, so rows keep their full width and no time sits under them; the "more" line is in that band.
-    Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 4.dp), contentAlignment = Alignment.BottomEnd) {
+    if (!navInHeader) Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 4.dp), contentAlignment = Alignment.BottomEnd) {
         Row {
             NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
             NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
@@ -677,17 +688,21 @@ private fun MonthContent(context: Context, data: MonthData) {
 }
 
 @Composable
-private fun Header(context: Context, data: MonthData) {
+private fun Header(context: Context, data: MonthData, navInHeader: Boolean) {
     val widgetId = MonthLive.key(context, LocalGlanceId.current)
-    Row(GlanceModifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(GlanceModifier.fillMaxWidth().height((if (navInHeader) HEADER_NAV else HEADER).dp), verticalAlignment = Alignment.CenterVertically) {
         val title = GlanceModifier.defaultWeight().padding(start = 2.dp)
         Text(
             MonthGrid.title(data.month),
-            // A tap on the month's name opens that month (the one the widget shows) in the app's month page.
-            title.clickable(openMonth(context, data.month, pick = false)),
+            // A tap on the month's name opens the app's main calendar at that month (the one the widget shows).
+            title.clickable(openCalendar(context, data.month)),
             style = TextStyle(color = cp { it.text }, fontSize = 17.sp, fontWeight = androidx.glance.text.FontWeight.Medium),
             maxLines = 1,
         )
+        if (navInHeader) {
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+        }
         IconButton(R.drawable.ic_w_refresh, tr("โหลดใหม่", "Reload"), cp { it.muted }, reload(context, widgetId))
         IconButton(R.drawable.ic_w_pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), cp { it.accentText },
             // The pencil is the way into frames and emoji; a day picked on the widget comes along chosen.
@@ -985,6 +1000,3 @@ internal class MonthPainter(
 
 /** The colour the owner gave a calendar in the app (see CalendarStyles), as ARGB for the widget's drawing. */
 internal fun calendarArgb(calendarId: Long): Int? = app.omnitask.ui.CalendarStyles.color(calendarId)?.toArgb()
-
-/** The foot band of the month widget's list, kept for the ‹ › buttons (two 48 dp touch boxes). */
-private const val NAV_BAND = 48f

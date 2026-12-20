@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,10 +91,14 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
     // A date opened from the widget or a reminder shows the calendar for now; the view kept for next time stays.
     LaunchedEffect(state.calendarDay) { if (state.calendarDay != null) vm.setTasksLayout(Mode.CALENDAR, keep = false) }
     // The new look turns the views into pages (see [TASK_PAGES]); the pager follows [layout] and the other way round.
-    val pager = if (NewLook.on) {
-        val start = remember { vm.startTasksPages() }
-        rememberPagerState(initialPage = TASK_PAGES.indexOf(start).coerceAtLeast(0)) { TASK_PAGES.size }
-    } else null
+    // Each time the tab opens it starts on the calendar, the main view (the owner's word); keep = false leaves the
+    // view the old look saved. The pages wait for this one effect so they never first show the previous layout.
+    val pager = if (NewLook.on) rememberPagerState(initialPage = 0) { TASK_PAGES.size } else null
+    var pagesReady by remember { mutableStateOf(pager == null) }
+    if (pager != null) LaunchedEffect(Unit) {
+        vm.setTasksLayout(Mode.CALENDAR, keep = false)
+        pagesReady = true
+    }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var searching by remember { mutableStateOf(q.text.isNotEmpty()) }
     // Opening search puts the cursor in the field, so finding a task is one tap and then typing.
@@ -177,7 +182,7 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
                     if (showingResults) {
                         SearchResults(state, vm, q.text, onOpen, openEvent)
                     } else if (pager != null) {
-                        TaskPages(pager, state, vm, onOpen)
+                        if (pagesReady) TaskPages(pager, state, vm, onOpen)
                     } else if (mode == null) {
                         TaskList(state, vm, onOpen, null)
                     } else {
@@ -240,13 +245,21 @@ private fun PageTabs(pager: PagerState, onPick: (Mode?) -> Unit, modifier: Modif
 @Composable
 private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
     val q = state.query
+    // True while the layout is moving the pager, so those settles are not mistaken for the user's own swipe.
+    val moving = remember { booleanArrayOf(false) }
     LaunchedEffect(pager) {
-        // The view model's own value, not this frame's copy: the first frame still holds the layout from before the tab opened.
-        snapshotFlow { pager.settledPage }.collect { p -> if (TASK_PAGES[p] != vm.state.value.tasksLayout) vm.setTasksLayout(TASK_PAGES[p]) }
+        // Only a settle after the first value counts: the first one is the pager as it was when this page came back
+        // (from a search, say), and the layout was already set to something else on purpose.
+        snapshotFlow { pager.settledPage }.drop(1).collect { p ->
+            if (!moving[0] && TASK_PAGES[p] != vm.state.value.tasksLayout) vm.setTasksLayout(TASK_PAGES[p])
+        }
     }
     LaunchedEffect(state.tasksLayout) {
         val p = TASK_PAGES.indexOf(state.tasksLayout)
-        if (p >= 0 && pager.targetPage != p) pager.animateScrollToPage(p)
+        if (p >= 0 && pager.targetPage != p) {
+            moving[0] = true
+            try { pager.animateScrollToPage(p) } finally { moving[0] = false }
+        }
     }
     // Every view honours the same filters as the list. Kanban shows all statuses as its columns, so the status filter
     // only narrows the other views, and only when it differs from the default.

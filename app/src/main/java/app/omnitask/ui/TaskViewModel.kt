@@ -3768,20 +3768,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean(KEY_TIMELINE_EVENTS, on).apply()
     }
 
-    private var tasksPagesStarted = false
-
-    /**
-     * The new look's Tasks tab opens on the calendar once each time the app runs; later visits keep the page last used.
-     * Returns the layout the tab should open on (the calendar the first time, else the one kept).
-     */
-    fun startTasksPages(): Mode? {
-        val kept = _state.value.tasksLayout
-        if (tasksPagesStarted) return kept
-        tasksPagesStarted = true
-        setTasksLayout(Mode.CALENDAR, keep = false)
-        return Mode.CALENDAR
-    }
-
     fun setTasksLayout(mode: Mode?, keep: Boolean = true) {
         _state.update { it.copy(tasksLayout = mode) }
         if (keep) {

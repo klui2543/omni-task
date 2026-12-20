@@ -619,7 +619,8 @@ private fun MultiStickerEditor(context: Context, marks: MonthMarks, days: Set<Lo
         val emoji = e.trim().take(16)
         if (emoji.isEmpty()) return
         val added = marks.withStickerOnDays(days, emoji)
-        onChange(added.marks)
+        // Nothing to write when every day had it already or every day was full.
+        if (added.marks != marks) onChange(added.marks)
         recent.push(emoji)
         if (added.skipped > 0) android.widget.Toast.makeText(
             context,

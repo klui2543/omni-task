@@ -148,6 +148,8 @@ class QuickAddWidget : GlanceAppWidget() {
                     tr("เพิ่มงาน เช่น ส่งรายงาน พรุ่งนี้", "Add a task, e.g. report tomorrow"), cp { it.muted }, 14.sp,
                     modifier = GlanceModifier.defaultWeight().clickable(open(context, MainActivity.ACTION_ADD)),
                 )
+                Circle(context, R.drawable.ic_w_mic, cp { it.raised }, cp { it.text2 }, MainActivity.ACTION_VOICE)
+                Spacer(GlanceModifier.width(6.dp))
                 Circle(context, R.drawable.ic_w_spark, cp { it.accent }, cp { it.onAccent }, MainActivity.ACTION_ASSISTANT)
             }
         }
@@ -283,11 +285,15 @@ class PageAction : ActionCallback {
 
 @Composable
 private fun PageButton(text: String, label: String, go: Int) {
+    // A 48 dp touch box with a raised 34 dp disc, the same as the month widget's ‹ ›.
     Box(
-        GlanceModifier.size(48.dp).cornerRadius(24.dp)
-            .clickable(actionRunCallback<PageAction>(actionParametersOf(TodayWidget.GO to go))),
+        GlanceModifier.size(48.dp).clickable(actionRunCallback<PageAction>(actionParametersOf(TodayWidget.GO to go))),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = TextStyle(color = cp { it.text2 }, fontSize = 18.sp)) }
+    ) {
+        Box(GlanceModifier.size(34.dp).cornerRadius(17.dp).background(cp { it.raised }), contentAlignment = Alignment.Center) {
+            Text(text, style = TextStyle(color = cp { it.text2 }, fontSize = 18.sp))
+        }
+    }
 }
 
 /** "30 ต.ค. ถึง 1 พ.ย.", or one date for a page of one day. */

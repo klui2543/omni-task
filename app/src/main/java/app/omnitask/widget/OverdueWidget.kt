@@ -2,6 +2,7 @@ package app.omnitask.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -27,7 +28,10 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.unit.ColorProvider
 import app.omnitask.R
 import app.omnitask.model.DayPlan
 import app.omnitask.model.tr
@@ -35,7 +39,7 @@ import app.omnitask.model.tr
 /**
  * The overdue list on the home screen (owner picked W1, 2026-12-21): the work [DayPlan.lateTasks] returns, the same set
  * the Today widget and the Focus card count, oldest first. The circle ticks a task through [TickAction] (the Today
- * widget's way), the title opens the app, and rows are 40 dp so a thumb hits them. It never scrolls (in a launcher stack
+ * widget's way), the title opens the app, and rows are 40 dp tall (44 with their gap) so a thumb hits them. It never scrolls (in a launcher stack
  * a swipe changes the widget), so what does not fit is one line that opens the app.
  */
 class OverdueWidget : GlanceAppWidget() {
@@ -46,26 +50,37 @@ class OverdueWidget : GlanceAppWidget() {
         val late = DayPlan.lateTasks(data.plan, data.today)
         provideContent {
             val height = LocalSize.current.height.value
-            // Rows take what the card's padding and header leave; when some do not fit, the "more" line takes one more slot.
+            // Rows take what the card's padding and header leave; when some do not fit, the "more" line takes one slot.
+            // Glance keeps at most 10 children in a Column, so the rows sit in their own Column with at most
+            // MAX_ROWS of them and the "more" line, and the "more" count is what is hidden by size or by that cap.
             val room = height - PAD - HEADER
             val all = (room / ROW).toInt().coerceAtLeast(0)
-            val shown = if (late.size <= all) late.size else ((room - MORE) / ROW).toInt().coerceAtLeast(0)
+            val fit = if (late.size <= all) late.size else ((room - MORE) / ROW).toInt().coerceAtLeast(0)
+            val shown = minOf(fit, MAX_ROWS)
             Column(
                 GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(cp { it.card }).padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
             ) {
                 Row(GlanceModifier.fillMaxWidth().height(HEADER.dp).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
                     Label(tr("⚠ เลยกำหนด", "⚠ Overdue"), cp { it.red }, 15.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp))
-                    if (late.isNotEmpty()) Label("${late.size}", cp { it.muted }, 13.sp, modifier = GlanceModifier.padding(start = 8.dp))
+                    Spacer(GlanceModifier.defaultWeight())
+                    // The count is a red pill with white text (the mock the owner picked).
+                    if (late.isNotEmpty()) Box(
+                        GlanceModifier.cornerRadius(11.dp).background(cp { it.red }).padding(start = 9.dp, end = 9.dp, top = 2.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Label("${late.size}", ColorProvider(Color.White), 13.sp, bold = true) }
+                    Spacer(GlanceModifier.width(4.dp))
                 }
                 if (late.isEmpty()) {
                     Box(GlanceModifier.fillMaxSize().clickable(open(context)), contentAlignment = Alignment.Center) {
                         Label(tr("ไม่มีงานเลยกำหนด", "Nothing overdue"), cp { it.faint }, 13.sp)
                     }
                 } else {
-                    late.take(shown).forEach { OverdueRow(context, it) }
-                    if (late.size > shown) {
-                        Box(GlanceModifier.fillMaxWidth().height(MORE.dp).padding(start = 4.dp).clickable(open(context)), contentAlignment = Alignment.CenterStart) {
-                            Label(tr("อีก ${late.size - shown} งาน แตะเพื่อเปิดในแอป", "${late.size - shown} more, tap to open the app"), cp { it.accentText }, 12.sp)
+                    Column(GlanceModifier.fillMaxWidth()) {
+                        late.take(shown).forEach { OverdueRow(context, it) }
+                        if (late.size > shown) {
+                            Box(GlanceModifier.fillMaxWidth().height(MORE.dp).padding(start = 4.dp).clickable(open(context)), contentAlignment = Alignment.CenterStart) {
+                                Label(tr("อีก ${late.size - shown} งาน แตะเพื่อเปิดในแอป", "${late.size - shown} more, tap to open the app"), cp { it.accentText }, 12.sp)
+                            }
                         }
                     }
                 }
@@ -77,32 +92,35 @@ class OverdueWidget : GlanceAppWidget() {
         /** The card's padding top and bottom, in dp. */
         private const val PAD = 14f
         private const val HEADER = 36f
-        /** A task row, at least the 40 dp a finger hits easily. */
-        private const val ROW = 40f
+        /** A task row: 40 dp a finger hits easily, and 4 dp of gap under it. */
+        private const val ROW = 44f
         private const val MORE = 28f
+        /** Rows shown at most: with the "more" line that is 9 children, under Glance's 10. */
+        private const val MAX_ROWS = 8
     }
 }
 
-/** One overdue task: the ring to tick it, the title (opens the app), and how late it is on the right. */
+/** One overdue task on a raised rounded row: a 3 dp bar, the ring to tick it, the title (opens the app), how late on the right. */
 @Composable
 private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
-    // One day late is yellow, longer is red (owner's mock).
-    val soon = late.days <= 1
-    Row(GlanceModifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to late.task.raw))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp),
-                colorFilter = ColorFilter.tint(if (soon) cp { it.amber } else cp { it.red }),
+    // One day late is amber, longer is red (owner's mock); the bar, the ring and the "late" text share the colour.
+    val tone = if (late.days <= 1) cp { it.amber } else cp { it.red }
+    Box(GlanceModifier.fillMaxWidth().height(44.dp).padding(bottom = 4.dp)) {
+        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(GlanceModifier.width(6.dp))
+            Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
+            Box(
+                GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to late.task.raw))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(tone))
+            }
+            Label(late.task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp).clickable(open(context)))
+            Label(
+                if (late.days == 1) tr("เมื่อวาน", "Yesterday") else tr("เลย ${late.days} วัน", "${late.days} days late"),
+                tone, 12.sp, bold = true, modifier = GlanceModifier.padding(start = 6.dp, end = 8.dp),
             )
         }
-        Label(late.task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp).clickable(open(context)))
-        Label(
-            if (late.days == 1) tr("เมื่อวาน", "Yesterday") else tr("เลย ${late.days} วัน", "${late.days} days late"),
-            if (soon) cp { it.amber } else cp { it.red }, 12.sp, bold = true, modifier = GlanceModifier.padding(start = 6.dp, end = 4.dp),
-        )
     }
 }
 
