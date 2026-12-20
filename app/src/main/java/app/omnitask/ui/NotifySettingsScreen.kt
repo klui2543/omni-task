@@ -1,6 +1,7 @@
 package app.omnitask.ui
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,9 +28,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,13 +47,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omnitask.model.Lang
+import app.omnitask.model.PunchClock
 import app.omnitask.model.tr
 import app.omnitask.notify.AlarmReceiver
 import app.omnitask.notify.NotifySettings
+import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
@@ -94,6 +104,12 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
             },
             Perm(tr("ไม่จำกัดแบตเตอรี่", "Unrestricted battery"), ignoringBattery(context)) {
                 openSettings.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            },
+            // The punch clock reminder opens over the lock screen only with this; Android 14 asks for it on its own page.
+            Perm(tr("แสดงเต็มจอ", "Full screen"), canFullScreen(context)) {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    openSettings.launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
+                }
             },
         )
     }
@@ -182,6 +198,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 SwitchRow(tr("ทบทวนสัปดาห์", "Weekly review"), tr("ทุกวันอาทิตย์ 20:00", "Sundays at 20:00"), settings.weeklyReview) { onChange(settings.copy(weeklyReview = it)) }
             }
         }
+        item { PunchGroup(settings, onChange, remember(tick, settings) { PunchStore.readError(context) }) }
         item {
             Group(tr("ปฏิทิน", "Calendar")) {
                 SwitchRow(
@@ -225,6 +242,67 @@ private fun LeadChips(title: String, presets: List<Int>, settings: NotifySetting
     }
 }
 
+/**
+ * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in, from
+ * the chips or typed. [readError]: when the last plan could not read the calendars, so shifts may be missing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> Unit, readError: String?) {
+    Card {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SwitchRow(
+                tr("เตือนทาบบัตรเต็มจอ", "Full-screen punch clock reminder"),
+                tr("งานประจำ จ. ถึง ศ. 08:30 ถึง 16:30 และเวรจาก SiRxShift", "Day job Mon to Fri 08:30 to 16:30, and shifts from SiRxShift"),
+                settings.punchOn,
+            ) { onChange(settings.copy(punchOn = it)) }
+            if (settings.punchOn) {
+                val lead = PunchClock.minutes(settings.punchLeadMinutes, PunchClock.DEFAULT_LEAD)
+                Text(tr("เตือนเข้าก่อนเวลาเข้า", "Remind to punch in before the start"), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
+                var typed by remember { mutableStateOf(if (lead in PunchClock.LEAD_PRESETS) "" else lead.toString()) }
+                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PunchClock.LEAD_PRESETS.forEach { m ->
+                        Chip(PunchClock.leadLabel(m), m == lead, {
+                            typed = ""
+                            onChange(settings.copy(punchLeadMinutes = m))
+                        })
+                    }
+                }
+                Row(Modifier.padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("หรือพิมพ์เอง", "Or type"), color = C.text, fontSize = TS.body)
+                    BasicTextField(
+                        typed,
+                        { s ->
+                            typed = s.filter(Char::isDigit).take(3)
+                            // Only a lead from 1 to 600 minutes is kept; anything else leaves the one picked.
+                            typed.toIntOrNull()?.takeIf { it in 1..PunchClock.MAX_MINUTES }?.let { onChange(settings.copy(punchLeadMinutes = it)) }
+                        },
+                        Modifier.padding(horizontal = 10.dp).width(110.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
+                            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        textStyle = TextStyle(color = C.text, fontSize = TS.body, fontFamily = AppFont),
+                        cursorBrush = SolidColor(C.accent),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        decorationBox = { inner ->
+                            Box {
+                                if (typed.isEmpty()) Text(tr("เช่น 75", "e.g. 75"), color = C.faint, fontSize = TS.body)
+                                inner()
+                            }
+                        },
+                    )
+                    Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
+                }
+                readError?.let {
+                    Text(
+                        tr("อ่านปฏิทินไม่ได้เมื่อ $it เวรและวันหยุดอาจไม่ถูกนับ", "Could not read the calendars at $it, so shifts and holidays may be missing"),
+                        Modifier.padding(bottom = 12.dp), color = C.amber, fontSize = TS.caption,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) {
     Card {
@@ -248,6 +326,10 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 private fun hhmm(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
+
+/** Android 14 lets the owner turn off full-screen reminders per app; before that, every app may show them. */
+private fun canFullScreen(context: Context): Boolean =
+    Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
 private fun ignoringBattery(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)

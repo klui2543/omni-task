@@ -21,7 +21,7 @@
 | กรอบและ Emoji (หน้าเดือน) | เลือกวัน ใส่กรอบ ใส่ Emoji วันเดียว เลือกหลายวัน: ช่อง "Emoji ของทั้ง N วัน" แตะใส่ทุกวัน (ข้ามวันที่ครบ MAX_STICKERS แล้วบอก) ตัวที่ทุกวันมีแสดงกรอบ แตะเอาออกจากทุกวัน | `ui/MonthScreen.kt` | `model/MonthMarks.kt` (`withStickerOnDays`, `withoutStickerOnDays`, `stickersOnAll`) |
 | โปรเจกต์ | โฟลเดอร์และลิสต์ (ลิสต์เป็นโฟลเดอร์) ต้นไม้ Ygdrasil ย้ายงาน พับ ย้อน | `ui/ProjectsScreen.kt`, `ui/FolderUi.kt`, `ui/ListsUi.kt`, `ui/YgdrasilScreen.kt`, `ui/BranchTree.kt`, `ui/MindMap.kt` | `model/Projects.kt`, `Folders.kt`, `ListFolders.kt`, `ProjectNames.kt`, `GroupMove.kt` |
 | เลขา | แชตเลขาตามคู่มือใน vault สำรับการ์ดตัดสิน โหมดทบทวน เลขาถาม ข้อเสนอโปรเจกต์ | `ui/SecretaryUi.kt`, `ui/DecisionDeck.kt`, `ui/ReviewUi.kt`, `ui/SecretaryAskUi.kt`, `ui/AssistantScreen.kt` | `model/AiAssist.kt`, `AssistantMl.kt`, `Insight.kt`, `Learned.kt` (คู่มือ: `เลขา คู่มือ.md`, `Claude log.md`, `เลขาถาม.md`) |
-| เฟือง (บนหน้าวันนี้) | ตั้งค่า: บัญชี Drive ปฏิทิน การเตือน หน้าล็อก สุขภาพ | `ui/SettingsScreen.kt`, `ui/NotifySettingsScreen.kt`, `ui/CalendarConnect.kt`, `ui/AiSettings.kt`, `HealthRationaleActivity.kt` | `model/Profile.kt` |
+| เฟือง (บนหน้าวันนี้) | ตั้งค่า: บัญชี Drive ปฏิทิน การเตือน หน้าล็อก สุขภาพ หน้าการแจ้งเตือนมีรายการสิทธิ์ (รวม "แสดงเต็มจอ") กล่องงาน สรุปงาน "เตือนทาบบัตรเต็มจอ" (สวิตช์ ปิดไว้ก่อน, ชิป "เตือนเข้าก่อนเวลาเข้า" 30 นาที ถึง 2 ชม., ช่อง "หรือพิมพ์เอง ... นาที") และปฏิทิน | `ui/SettingsScreen.kt`, `ui/NotifySettingsScreen.kt`, `ui/CalendarConnect.kt`, `ui/AiSettings.kt`, `HealthRationaleActivity.kt` | `model/Profile.kt` |
 
 ## นอกแอป
 | ฟีเจอร์ | ไฟล์ | ผู้ใช้เห็นที่ไหน |
@@ -31,6 +31,7 @@
 | วิดเจ็ตเดือน แตะวัน แตะชื่อเดือนเปิดปฏิทินหลักของแอปที่เดือนนั้น ปุ่ม ‹ › มุมขวาล่าง กล่องแตะ 48dp (ถ้าตารางไม่เหลือที่ข้างล่าง ย้ายไปแถวหัว) หัวมี โหลดใหม่ ดินสอ + ไม่มีปุ่มไมค์ | `widget/MonthWidget.kt`, `MonthTapActivity.kt`, `MonthTapService.kt` | หน้าโฮม |
 | การ์ดหน้าล็อก (แผนวันนี้ 4 แถว ขยายเป็นรายการวัน ไม่มีปุ่มไมค์) | `widget/LockCard.kt`, `LockCardNotifier.kt`, layout `lock_card*` | หน้าล็อก (สวิตช์ `LockCardSetting` อยู่ในแผ่นตั้งค่าแผนวันของหน้าวันนี้) |
 | เตือนตามเวลา ⏰ 🎯 และนาฬิกาข้อมือ | `notify/Scheduler.kt`, `AlarmReceiver.kt`, `WatchAlarm.kt`, `WatchListener.kt` | การแจ้งเตือน |
+| จอเตือนทาบบัตร (เต็มจอบนหน้าล็อก สั่นจนแตะ "ลงเวลาแล้ว" หรือ "เลื่อน N นาที", ปุ่ม "เปลี่ยน" เปิดแผ่น "เลื่อนครั้งละกี่นาที", เวรทั้งวันถาม "วันนี้เลิกกี่โมง") รอบงานจากงานประจำ จ. ถึง ศ. และเวร ชิ้นที่ต่อกันนับรอบเดียว | `PunchActivity.kt`, `notify/PunchAlarm.kt`, `notify/PunchStore.kt`, `notify/Scheduler.kt` (`punchAlarms`), ตรรกะ `shared/.../model/PunchClock.kt` | แจ้งเตือนช่อง "ทาบบัตร" และจอเต็ม [ยังไม่ยืนยันบนมือถือ] |
 
 ## วิธีตรวจรับที่ Klui ทำได้
 - ติดตั้ง APK จากห้องแชต เปิดหน้าที่แก้ ทำตามรายการทดสอบที่ส่งคู่กันในแชต (ไฟล์ apk/test-list-<รุ่น>.md ในโฟลเดอร์โปรเจกต์ ไม่ได้อยู่ใน repo)

@@ -56,6 +56,10 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_DONE -> onDone(context, intent)
             ACTION_SNOOZE_HOUR -> snooze(context, intent, LocalDateTime.now().plusHours(1), 60)
             ACTION_SNOOZE_DAY -> snooze(context, intent, LocalDateTime.now().plusDays(1), 24 * 60)
+            PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
+            PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
+            // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
+            Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
         }
         // Boot, package update and every alarm all end the same way: a fresh plan.
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
@@ -103,6 +107,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     tr("ถ้าเห็นข้อความนี้ตอนปิดแอปอยู่ แปลว่าการแจ้งเตือนใช้ได้แล้ว", "If you see this while the app is closed, notifications work."),
                 ),
             )
+            AlarmKind.PUNCH -> PunchAlarm.show(context, id, text)
             AlarmKind.RESCAN -> Unit
         }
     }
@@ -205,6 +210,7 @@ class AlarmReceiver : BroadcastReceiver() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, tr("งานถึงเวลา", "Task reminders"), NotificationManager.IMPORTANCE_HIGH))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_CALENDAR, tr("นัดในปฏิทิน", "Calendar events"), NotificationManager.IMPORTANCE_HIGH))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, tr("สรุปงาน", "Summaries"), NotificationManager.IMPORTANCE_DEFAULT))
+            PunchAlarm.ensureChannel(context)
         }
 
         /** Fires a test notification a minute from now, so the user can close the app and check it arrives. */

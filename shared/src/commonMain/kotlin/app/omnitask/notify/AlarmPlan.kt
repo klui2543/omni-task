@@ -7,7 +7,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
-/** What the user turned on in the notification settings. Everything is on by default. */
+/** What the user turned on in the notification settings. Everything is on by default except the punch clock. */
 data class NotifySettings(
     val taskReminders: Boolean = true,
     val digestTimes: List<LocalTime> = listOf(LocalTime.of(6, 30)),
@@ -21,6 +21,10 @@ data class NotifySettings(
      * ล่วงหน้าหลักวันได้"). Empty: no event reminders.
      */
     val calendarLeads: List<Int> = listOf(10),
+    /** Full-screen reminders to punch in and out ([app.omnitask.model.PunchClock]); a new way, so off until the owner turns it on. */
+    val punchOn: Boolean = false,
+    /** How long before a round starts to remind to punch in, in minutes. */
+    val punchLeadMinutes: Int = 60,
 ) {
     companion object {
         val WEEKLY_DAY: DayOfWeek = DayOfWeek.SUNDAY
@@ -62,7 +66,7 @@ data class CalendarEvent(
     }
 }
 
-enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST }
+enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST, PUNCH }
 
 /**
  * One alarm to set. [id] is stable for the same thing across rescans, so re-planning replaces an alarm
