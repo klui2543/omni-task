@@ -2,9 +2,9 @@
 <resources>
     <string name="widget_quick_add">เพิ่มงานด่วน</string>
     <string name="widget_today">วันนี้ (ติ๊กได้)</string>
+    <string name="widget_overdue">เลยกำหนด</string>
     <string name="widget_next">ทำต่อเลย</string>
     <string name="widget_matrix">Eisenhower</string>
     <string name="widget_waiting">คนรอและงานอนาคต</string>
     <string name="widget_month">ปฏิทินเดือน (กรอบและ Emoji)</string>
-    <string name="lock_voice">จดด้วยเสียง</string>
 </resources>

@@ -367,9 +367,9 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * A tap on ‹ › or the title, taken by [MonthTapActivity]: the phone starts an activity at once, where a broadcast or a
+ * A tap on ‹ ›, taken by [MonthTapActivity]: the phone starts an activity at once, where a broadcast or a
  * service start to the app waited seconds whenever the phone had frozen the app (see the activity). ‹ and › move the
- * widget a month, and a delta of 0 (the title) brings it back to this month.
+ * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's month page).
  */
 private fun tap(context: Context, widgetId: Int, delta: Int) = actionStartActivity(
     Intent(context, MonthTapActivity::class.java)
@@ -607,8 +607,8 @@ private object Pictures {
     fun get(key: Key, draw: () -> Bitmap): Bitmap = kept.getOrPut(key, draw)
 }
 
-/** The least room the list under the grid needs: a day's heading, one row, and the mic's band that holds the "more" line. */
-private const val MIN_LIST = 102f
+/** The least room the list under the grid needs: a day's heading, one row, and the foot band that holds the "more" line. */
+private const val MIN_LIST = 58f + NAV_BAND
 
 @Composable
 private fun MonthContent(context: Context, data: MonthData) {
@@ -622,7 +622,8 @@ private fun MonthContent(context: Context, data: MonthData) {
     val want = if (data.style == CellStyle.BARS) 58f else 52f
     val withList = ((room - MIN_LIST) / rows).coerceAtMost(want)
     val showAgenda = withList >= 40f
-    val cell = if (showAgenda) withList else (room / rows).coerceIn(24f, 64f)
+    // Without a list the ‹ › band still keeps its room under the grid.
+    val cell = if (showAgenda) withList else ((room - NAV_BAND) / rows).coerceIn(24f, 64f)
     val gridHeight = TAG_INSET + rows * cell
     Box(GlanceModifier.fillMaxSize()) {
     Column(
@@ -664,11 +665,13 @@ private fun MonthContent(context: Context, data: MonthData) {
             Agenda(context, data, room - rows * cell - 8f)
         }
     }
-    // The mic floats at the bottom right, in the list's free corner (owner picked "ก", 2 Nov); grey and smaller, and
-    // the list keeps a band at its foot for it, as the week widget does, so rows keep their full width and no time sits
-    // under it (owner picked ก, 3 Nov; "manage space like weekly").
-    if (showAgenda) Box(GlanceModifier.fillMaxSize().padding(end = 14.dp, bottom = 10.dp), contentAlignment = Alignment.BottomEnd) {
-        Circle(context, R.drawable.ic_w_mic, cp { it.raised }, cp { it.text2 }, MainActivity.ACTION_VOICE, size = 38)
+    // ‹ › sit at the bottom right in 48 dp touch boxes (owner picked D3, 2026-12-21). The list keeps a band at its
+    // foot for them, so rows keep their full width and no time sits under them; the "more" line is in that band.
+    Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 4.dp), contentAlignment = Alignment.BottomEnd) {
+        Row {
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+        }
     }
     }
 }
@@ -680,12 +683,11 @@ private fun Header(context: Context, data: MonthData) {
         val title = GlanceModifier.defaultWeight().padding(start = 2.dp)
         Text(
             MonthGrid.title(data.month),
-            if (data.offset != 0) title.clickable(tap(context, widgetId, delta = 0)) else title.clickable(openCalendar(context, data.today)),
+            // A tap on the month's name opens that month (the one the widget shows) in the app's month page.
+            title.clickable(openMonth(context, data.month, pick = false)),
             style = TextStyle(color = cp { it.text }, fontSize = 17.sp, fontWeight = androidx.glance.text.FontWeight.Medium),
             maxLines = 1,
         )
-        IconButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), cp { it.muted }, tap(context, widgetId, delta = -1))
-        IconButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), cp { it.muted }, tap(context, widgetId, delta = 1))
         IconButton(R.drawable.ic_w_refresh, tr("โหลดใหม่", "Reload"), cp { it.muted }, reload(context, widgetId))
         IconButton(R.drawable.ic_w_pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), cp { it.accentText },
             // The pencil is the way into frames and emoji; a day picked on the widget comes along chosen.
@@ -699,6 +701,16 @@ private fun Header(context: Context, data: MonthData) {
 private fun IconButton(icon: Int, description: String, tint: ColorProvider, action: androidx.glance.action.Action) {
     Box(GlanceModifier.size(32.dp).cornerRadius(16.dp).clickable(action), contentAlignment = Alignment.Center) {
         Image(ImageProvider(icon), description, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(tint))
+    }
+}
+
+/** A ‹ or › in a 48 dp touch box with a softer 34 dp disc, so a thumb finds it without aiming. */
+@Composable
+private fun NavButton(icon: Int, description: String, action: androidx.glance.action.Action) {
+    Box(GlanceModifier.size(48.dp).clickable(action), contentAlignment = Alignment.Center) {
+        Box(GlanceModifier.size(34.dp).cornerRadius(17.dp).background(cp { it.raised }), contentAlignment = Alignment.Center) {
+            Image(ImageProvider(icon), description, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(cp { it.text2 }))
+        }
     }
 }
 
@@ -717,8 +729,8 @@ private fun Agenda(context: Context, data: MonthData, heightDp: Float) {
         items.forEach { entry -> lines += Line(30f, true) { AgendaLine(context, day, entry) } }
     }
     // Everything fits, or as much as fits above the "more" line.
-    // The foot band is the mic's: the rows stop above it, and the "more" line sits in it, left of the mic.
-    val budget = heightDp - MIC_BAND
+    // The foot band is the ‹ › buttons': the rows stop above it, and the "more" line sits in it, left of them.
+    val budget = heightDp - NAV_BAND
     var used = 0f
     var shownLines = lines.takeWhile { used += it.height; used <= budget }
     // A day's heading with nothing shown under it goes too; the "more" line covers it.
@@ -727,7 +739,7 @@ private fun Agenda(context: Context, data: MonthData, heightDp: Float) {
     LazyColumn(GlanceModifier.fillMaxSize()) {
         shownLines.forEach { line -> item { line.content() } }
         if (left > 0) item {
-            Row(GlanceModifier.fillMaxWidth().height(MIC_BAND.dp).padding(start = 4.dp, end = 48.dp).clickable(openCalendar(context, data.selected ?: data.today)), verticalAlignment = Alignment.CenterVertically) {
+            Row(GlanceModifier.fillMaxWidth().height(NAV_BAND.dp).padding(start = 4.dp, end = 100.dp).clickable(openCalendar(context, data.selected ?: data.today)), verticalAlignment = Alignment.CenterVertically) {
                 Label(tr("อีก $left รายการ, เปิดในแอป", "$left more, open the app"), cp { it.accentText }, 12.5.sp)
             }
         }
@@ -974,5 +986,5 @@ internal class MonthPainter(
 /** The colour the owner gave a calendar in the app (see CalendarStyles), as ARGB for the widget's drawing. */
 internal fun calendarArgb(calendarId: Long): Int? = app.omnitask.ui.CalendarStyles.color(calendarId)?.toArgb()
 
-/** The foot band of the month widget's list, kept for the mic (38 dp and its margin). */
-private const val MIC_BAND = 44f
+/** The foot band of the month widget's list, kept for the ‹ › buttons (two 48 dp touch boxes). */
+private const val NAV_BAND = 48f

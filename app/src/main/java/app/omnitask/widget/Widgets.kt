@@ -82,7 +82,7 @@ import app.omnitask.time.*
 object OmniWidgets {
     suspend fun refresh(context: Context) {
         CalendarWatch.armIfNeeded(context)
-        listOf(QuickAddWidget(), TodayWidget(), NextWidget(), MatrixWidget(), WaitingWidget()).forEach {
+        listOf(QuickAddWidget(), TodayWidget(), OverdueWidget(), NextWidget(), MatrixWidget(), WaitingWidget()).forEach {
             runCatching { it.updateAll(context) }
         }
         // The month widget keeps its data in its composition; a new stamp makes it load again.
@@ -148,8 +148,6 @@ class QuickAddWidget : GlanceAppWidget() {
                     tr("เพิ่มงาน เช่น ส่งรายงาน พรุ่งนี้", "Add a task, e.g. report tomorrow"), cp { it.muted }, 14.sp,
                     modifier = GlanceModifier.defaultWeight().clickable(open(context, MainActivity.ACTION_ADD)),
                 )
-                Circle(context, R.drawable.ic_w_mic, cp { it.raised }, cp { it.text2 }, MainActivity.ACTION_VOICE)
-                Spacer(GlanceModifier.width(6.dp))
                 Circle(context, R.drawable.ic_w_spark, cp { it.accent }, cp { it.onAccent }, MainActivity.ACTION_ASSISTANT)
             }
         }
@@ -235,10 +233,6 @@ class TodayWidget : GlanceAppWidget() {
                         ) { Label(tr("วันนี้", "Today"), cp { it.onAccent }, 11.5.sp) }
                         Spacer(GlanceModifier.width(4.dp))
                     }
-                    PageButton("‹", tr("ก่อนหน้า", "Previous"), (index - 1).coerceAtLeast(0))
-                    Spacer(GlanceModifier.width(2.dp))
-                    PageButton("›", tr("ถัดไป", "Next"), (index + 1).coerceAtMost(pages.lastIndex))
-                    Spacer(GlanceModifier.width(6.dp))
                     Circle(context, R.drawable.ic_w_plus, cp { it.raised }, cp { it.text2 }, MainActivity.ACTION_ADD, size = 26)
                 }
                 Spacer(GlanceModifier.height(UNDER.dp))
@@ -247,10 +241,13 @@ class TodayWidget : GlanceAppWidget() {
                     DayBlock(context, day, data.today, cap = page.cap)
                 }
             }
-            // The mic floats at the bottom right so the header keeps its room (owner picked "ค", 2 Nov), grey and
-            // smaller with its own room under the days so it covers no times (owner picked ก, 3 Nov).
-            Box(GlanceModifier.fillMaxSize().padding(end = 12.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
-                Circle(context, R.drawable.ic_w_mic, cp { it.raised }, cp { it.text2 }, MainActivity.ACTION_VOICE, size = MIC)
+            // ‹ › sit at the bottom right in 48 dp touch boxes (owner picked D3, 2026-12-21), with their own room under
+            // the last day so they cover no times. The + stays in the header.
+            Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
+                Row {
+                    PageButton("‹", tr("ก่อนหน้า", "Previous"), (index - 1).coerceAtLeast(0))
+                    PageButton("›", tr("ถัดไป", "Next"), (index + 1).coerceAtMost(pages.lastIndex))
+                }
             }
             }
         }
@@ -265,11 +262,10 @@ class TodayWidget : GlanceAppWidget() {
         private const val TOP = 14
         private const val HEADER = 40
         private const val UNDER = 12
-        /** The mic and the room kept for it under the last day. */
-        private const val MIC = 38
-        private const val MIC_ROOM = MIC + 4
-        /** Padding, header, the gap under it and the mic's room, in dp: what the days cannot use. */
-        private const val CHROME = TOP + 8 + HEADER + UNDER + MIC_ROOM
+        /** The room kept under the last day for the ‹ › buttons (48 dp touch boxes). */
+        private const val NAV_ROOM = 48
+        /** Padding, header, the gap under it and the buttons' room, in dp: what the days cannot use. */
+        private const val CHROME = TOP + 8 + HEADER + UNDER + NAV_ROOM
     }
 }
 
@@ -288,7 +284,7 @@ class PageAction : ActionCallback {
 @Composable
 private fun PageButton(text: String, label: String, go: Int) {
     Box(
-        GlanceModifier.width(28.dp).height(34.dp).cornerRadius(10.dp)
+        GlanceModifier.size(48.dp).cornerRadius(24.dp)
             .clickable(actionRunCallback<PageAction>(actionParametersOf(TodayWidget.GO to go))),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = TextStyle(color = cp { it.text2 }, fontSize = 18.sp)) }

@@ -16,8 +16,9 @@
 | ปุ่ม | หน้าจอ | ไฟล์หลัก | ตรรกะใน shared |
 |---|---|---|---|
 | วันนี้ (ชื่อ โฟกัส เมื่อปิดโหมดใหม่) | แผนวันแบบไทม์ไลน์ ช่วงนอน เหตุการณ์ปฏิทิน สัปดาห์หน้า และสำรับการ์ด (ทำต่อไป ค้าง เลขาให้ตัดสิน) | `ui/FocusScreen.kt`, `ui/DayFillUi.kt`, `ui/CalendarTimeline.kt`, `ui/CardDeck.kt`, `ui/LookAheadUi.kt`, `ui/SleepUi.kt` | `model/DayPlan.kt`, `DayFill.kt`, `Planner.kt`, `NextUp.kt`, `Focus.kt`, `LookAhead.kt` |
-| งาน | รายการงานทั้งหมด ค้นหา กรอง (รวมกรองตามโฟลเดอร์) แก้ไข จำมุมมองและตัวกรองล่าสุดไว้ในเครื่อง มุมมอง Timeline แสดงแผนของโปรเจกต์ที่กรอง (แถบสีม่วง จากบรรทัดช่วงแผนในไมล์สโตน) | `ui/TasksScreen.kt`, `ui/EditSheet.kt`, `ui/FilterBody.kt`, `ui/SearchResults.kt`, `ui/GanttView.kt` | `data/TaskLine.kt` (รูปแบบโทเค็นของบรรทัดงาน), `model/PlanSpans.kt` |
+| งาน | รายการงานทั้งหมด ค้นหา กรอง (รวมกรองตามโฟลเดอร์) แก้ไข จำมุมมองและตัวกรองล่าสุดไว้ในเครื่อง มุมมอง Timeline แสดงแผนของโปรเจกต์ที่กรอง (แถบสีม่วง จากบรรทัดช่วงแผนในไมล์สโตน) โหมดง่าย (NewLook.on): มุมมองเป็นหน้าเลื่อนข้าง ปฏิทิน (เปิดมาหน้านี้ครั้งแรกต่อการเปิดแอป) รายการ Kanban Matrix Timeline มีแถบชื่อหน้าแตะข้ามได้ ปฏิทินวัน/สัปดาห์และ Timeline ใช้การลากข้างของตัวเอง ให้ใช้แถบชื่อข้ามหน้า | `ui/TasksScreen.kt`, `ui/EditSheet.kt`, `ui/FilterBody.kt`, `ui/SearchResults.kt`, `ui/GanttView.kt` | `data/TaskLine.kt` (รูปแบบโทเค็นของบรรทัดงาน), `model/PlanSpans.kt` |
 | + (กลาง) | เพิ่มงานเร็ว ชิปโฟลเดอร์ วันที่ กดค้าง = จดด้วยเสียง | `ui/QuickAddSheet.kt`, `ui/AddDetailPage.kt`, `ui/VoiceUi.kt` | `model/QuickAdd.kt` |
+| กรอบและ Emoji (หน้าเดือน) | เลือกวัน ใส่กรอบ ใส่ Emoji วันเดียว เลือกหลายวัน: ช่อง "Emoji ของทั้ง N วัน" แตะใส่ทุกวัน (ข้ามวันที่ครบ MAX_STICKERS แล้วบอก) ตัวที่ทุกวันมีแสดงกรอบ แตะเอาออกจากทุกวัน | `ui/MonthScreen.kt` | `model/MonthMarks.kt` (`withStickerOnDays`, `withoutStickerOnDays`, `stickersOnAll`) |
 | โปรเจกต์ | โฟลเดอร์และลิสต์ (ลิสต์เป็นโฟลเดอร์) ต้นไม้ Ygdrasil ย้ายงาน พับ ย้อน | `ui/ProjectsScreen.kt`, `ui/FolderUi.kt`, `ui/ListsUi.kt`, `ui/YgdrasilScreen.kt`, `ui/BranchTree.kt`, `ui/MindMap.kt` | `model/Projects.kt`, `Folders.kt`, `ListFolders.kt`, `ProjectNames.kt`, `GroupMove.kt` |
 | เลขา | แชตเลขาตามคู่มือใน vault สำรับการ์ดตัดสิน โหมดทบทวน เลขาถาม ข้อเสนอโปรเจกต์ | `ui/SecretaryUi.kt`, `ui/DecisionDeck.kt`, `ui/ReviewUi.kt`, `ui/SecretaryAskUi.kt`, `ui/AssistantScreen.kt` | `model/AiAssist.kt`, `AssistantMl.kt`, `Insight.kt`, `Learned.kt` (คู่มือ: `เลขา คู่มือ.md`, `Claude log.md`, `เลขาถาม.md`) |
 | เฟือง (บนหน้าวันนี้) | ตั้งค่า: บัญชี Drive ปฏิทิน การเตือน หน้าล็อก สุขภาพ | `ui/SettingsScreen.kt`, `ui/NotifySettingsScreen.kt`, `ui/CalendarConnect.kt`, `ui/AiSettings.kt`, `HealthRationaleActivity.kt` | `model/Profile.kt` |
@@ -25,9 +26,10 @@
 ## นอกแอป
 | ฟีเจอร์ | ไฟล์ | ผู้ใช้เห็นที่ไหน |
 |---|---|---|
-| วิดเจ็ตวันนี้และสัปดาห์ (แบบปฏิทิน Google) | `widget/Widgets.kt`, `TodayWeek.kt`, `WidgetData.kt` | หน้าโฮม OPPO |
-| วิดเจ็ตเดือน แตะวัน | `widget/MonthWidget.kt`, `MonthTapActivity.kt`, `MonthTapService.kt` | หน้าโฮม |
-| การ์ดหน้าล็อก (แผนวันนี้ 4 แถว ขยายเป็นรายการวัน) | `widget/LockCard.kt`, `LockCardNotifier.kt`, layout `lock_card*` | หน้าล็อก (สวิตช์ `LockCardSetting` อยู่ในแผ่นตั้งค่าแผนวันของหน้าวันนี้) |
+| วิดเจ็ตวันนี้และสัปดาห์ (แบบปฏิทิน Google) ปุ่ม ‹ › อยู่มุมขวาล่าง กล่องแตะ 48dp ปุ่ม + อยู่หัว ไม่มีปุ่มไมค์ | `widget/Widgets.kt`, `TodayWeek.kt`, `WidgetData.kt` | หน้าโฮม OPPO |
+| วิดเจ็ตเลยกำหนด (รายการงานเลยกำหนด เก่าสุดก่อน เลย N วัน / เมื่อวาน วงกลมติ๊กเสร็จ แถวสูง 40dp อีก N งาน ไม่มีงานขึ้นข้อความว่าง) ใช้นิยามเดียวกับ `DayPlan.lateCount` ผ่าน `DayPlan.lateTasks` | `widget/OverdueWidget.kt`, `Widgets.kt` (`TickAction`, `OmniWidgets.refresh`), `model/DayPlan.kt`, `res/xml/widget_overdue.xml` | หน้าโฮม (รายการวิดเจ็ตชื่อ เลยกำหนด) |
+| วิดเจ็ตเดือน แตะวัน แตะชื่อเดือนเปิดเดือนนั้นในหน้าเดือนของแอป ปุ่ม ‹ › มุมขวาล่าง กล่องแตะ 48dp หัวมี โหลดใหม่ ดินสอ + ไม่มีปุ่มไมค์ | `widget/MonthWidget.kt`, `MonthTapActivity.kt`, `MonthTapService.kt` | หน้าโฮม |
+| การ์ดหน้าล็อก (แผนวันนี้ 4 แถว ขยายเป็นรายการวัน ไม่มีปุ่มไมค์) | `widget/LockCard.kt`, `LockCardNotifier.kt`, layout `lock_card*` | หน้าล็อก (สวิตช์ `LockCardSetting` อยู่ในแผ่นตั้งค่าแผนวันของหน้าวันนี้) |
 | เตือนตามเวลา ⏰ 🎯 และนาฬิกาข้อมือ | `notify/Scheduler.kt`, `AlarmReceiver.kt`, `WatchAlarm.kt`, `WatchListener.kt` | การแจ้งเตือน |
 
 ## วิธีตรวจรับที่ Klui ทำได้

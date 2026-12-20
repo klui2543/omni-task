@@ -79,6 +79,46 @@ data class MonthMarks(
         return copy(stickers = if (clean.isEmpty()) stickers - key else stickers + (key to clean))
     }
 
+    /** The result of putting one emoji on many days: the new marks, and how many days were already at [MAX_STICKERS] and so left as they were. */
+    data class Added(val marks: MonthMarks, val skipped: Int)
+
+    /**
+     * Puts [emoji] after the others on every day of [days] (the several days chosen at once). A day that has it already
+     * (with or without the variation selector) is left alone, and a day already at [MAX_STICKERS] is skipped and counted.
+     */
+    fun withStickerOnDays(days: Set<LocalDate>, emoji: String): Added {
+        val e = emoji.trim()
+        if (e.isEmpty()) return Added(this, 0)
+        var next = this
+        var skipped = 0
+        days.sorted().forEach { day ->
+            val have = next.stickersOn(day)
+            when {
+                have.any { norm(it) == norm(e) } -> Unit
+                have.size >= MAX_STICKERS -> skipped++
+                else -> next = next.withStickers(day, have + e)
+            }
+        }
+        return Added(next, skipped)
+    }
+
+    /** Takes [emoji] (with or without the variation selector) off every day of [days]; the other emoji stay in their places. */
+    fun withoutStickerOnDays(days: Set<LocalDate>, emoji: String): MonthMarks {
+        var next = this
+        days.forEach { day ->
+            val have = next.stickersOn(day)
+            val left = have.filter { norm(it) != norm(emoji) }
+            if (left.size != have.size) next = next.withStickers(day, left)
+        }
+        return next
+    }
+
+    /** The emoji every day of [days] has, in the order the earliest day keeps them; empty for no days. */
+    fun stickersOnAll(days: Set<LocalDate>): List<String> {
+        val first = days.minOrNull() ?: return emptyList()
+        return stickersOn(first).filter { e -> days.all { d -> stickersOn(d).any { norm(it) == norm(e) } } }
+    }
+
     /** The rule for [emoji], matched with or without the emoji's variation selector; null when it has none. */
     fun ruleFor(emoji: String): Pair<String, Rule>? = norm(emoji).let { e -> rules.entries.firstOrNull { norm(it.key) == e }?.toPair() }
 

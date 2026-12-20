@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +89,11 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
     val layout = state.tasksLayout
     // A date opened from the widget or a reminder shows the calendar for now; the view kept for next time stays.
     LaunchedEffect(state.calendarDay) { if (state.calendarDay != null) vm.setTasksLayout(Mode.CALENDAR, keep = false) }
+    // The new look turns the views into pages (see [TASK_PAGES]); the pager follows [layout] and the other way round.
+    val pager = if (NewLook.on) {
+        val start = remember { vm.startTasksPages() }
+        rememberPagerState(initialPage = TASK_PAGES.indexOf(start).coerceAtLeast(0)) { TASK_PAGES.size }
+    } else null
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var searching by remember { mutableStateOf(q.text.isNotEmpty()) }
     // Opening search puts the cursor in the field, so finding a task is one tap and then typing.
@@ -138,20 +148,9 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
                 val active = q.activeFilters + if (q.text.isNotBlank()) 1 else 0
                 ToolButton(if (active > 0) tr("กรอง $active", "Filter $active") else tr("กรอง", "Filter"), active > 0, Ic.filter) { sheet = Sheet.FILTER }
                 val views = listOf<Pair<Mode?, String>>(null to tr("รายการ", "List")) + Mode.entries.map { it to it.label }
+                // The new look has no view switch here: the pages and their name tabs under this row are it.
                 if (NewLook.on) {
-                    // The new look: one button for the view, the list by default; every view is still one tap away.
-                    var choosing by remember { mutableStateOf(false) }
-                    Box(Modifier.weight(1f)) {
-                        ToolButton(tr("มุมมอง: ", "View: ") + views.first { it.first == layout }.second, layout != null) { choosing = true }
-                        androidx.compose.material3.DropdownMenu(choosing, { choosing = false }, containerColor = C.raised) {
-                            views.forEach { (m, label) ->
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(label, color = if (m == layout) C.accentText else C.text, fontSize = TS.body, fontWeight = if (m == layout) FontWeight.SemiBold else FontWeight.Normal) },
-                                    onClick = { choosing = false; vm.setTasksLayout(m) },
-                                )
-                            }
-                        }
-                    }
+                    Spacer(Modifier.weight(1f))
                 } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     views.forEach { (m, label) ->
                         Chip(label, m == layout, { vm.setTasksLayout(m) })
@@ -160,12 +159,13 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
                 // Sorting and grouping apply to the list and to Kanban's columns only.
                 if (layout == null || layout == Mode.KANBAN) SquareButton(Ic.sort, tr("เรียงและจัดกลุ่ม", "Sort and group"), { sheet = Sheet.SORT })
             }
+            if (!showingResults && pager != null) PageTabs(pager, onPick = { vm.setTasksLayout(it) }, Modifier.padding(top = 10.dp))
             if (!showingResults) ActiveFilters(state, vm, Modifier.padding(top = 8.dp))
         }
     }
 
     val mode = layout
-    if (mode == null && !searching) {
+    if (mode == null && !searching && pager == null) {
         TaskList(state, vm, onOpen, header)
     } else {
         Box(Modifier.fillMaxSize()) {
@@ -176,6 +176,8 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
                 Box(Modifier.weight(1f)) {
                     if (showingResults) {
                         SearchResults(state, vm, q.text, onOpen, openEvent)
+                    } else if (pager != null) {
+                        TaskPages(pager, state, vm, onOpen)
                     } else if (mode == null) {
                         TaskList(state, vm, onOpen, null)
                     } else {
@@ -210,6 +212,50 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
         Sheet.FILTER -> FilterSheet(state, vm) { sheet = null }
         Sheet.SORT -> SortSheet(q, vm::setQuery, groupable = layout == null) { sheet = null }
         null -> Unit
+    }
+}
+
+/**
+ * The new look's Tasks tab as pages (owner picked B2, 2026-12-21): the calendar first, then the list, Kanban, Matrix and
+ * Timeline to its right. null is the list, as in [TaskViewModel.setTasksLayout].
+ */
+private val TASK_PAGES: List<Mode?> = listOf(Mode.CALENDAR, null, Mode.KANBAN, Mode.MATRIX, Mode.GANTT)
+
+private fun pageName(m: Mode?) = m?.label ?: tr("รายการ", "List")
+
+/** The page names as chips: the page shown is lit while a finger drags, and a tap goes to that page. */
+@Composable
+private fun PageTabs(pager: PagerState, onPick: (Mode?) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TASK_PAGES.forEachIndexed { i, m -> Chip(pageName(m), i == pager.targetPage, { onPick(m) }) }
+    }
+}
+
+/**
+ * The pages themselves. A swipe to a page and a tap on its tab both end in the view model's layout, so what reads it
+ * (the date from the widget, the way back to a search) still works: the layout moves the pager, the pager moves the layout.
+ * Kanban's columns scroll sideways inside a page and hand the swipe over at their edge; the day and week calendar and the
+ * timeline take every sideways drag themselves, so on those the tabs are the way across.
+ */
+@Composable
+private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
+    val q = state.query
+    LaunchedEffect(pager) {
+        // The view model's own value, not this frame's copy: the first frame still holds the layout from before the tab opened.
+        snapshotFlow { pager.settledPage }.collect { p -> if (TASK_PAGES[p] != vm.state.value.tasksLayout) vm.setTasksLayout(TASK_PAGES[p]) }
+    }
+    LaunchedEffect(state.tasksLayout) {
+        val p = TASK_PAGES.indexOf(state.tasksLayout)
+        if (p >= 0 && pager.targetPage != p) pager.animateScrollToPage(p)
+    }
+    // Every view honours the same filters as the list. Kanban shows all statuses as its columns, so the status filter
+    // only narrows the other views, and only when it differs from the default.
+    val pool = state.tasks.filter { q.copy(statuses = emptySet()).matches(it, state.today) }
+    val narrowed = (if (q.statuses == TaskQuery.DEFAULT.statuses) pool else pool.filter { it.status in q.statuses })
+        .filter { !q.hideDone || it.isOpen }
+    HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+        val m = TASK_PAGES[page]
+        if (m == null) TaskList(state, vm, onOpen, null) else ViewBody(m, state, pool, narrowed, vm, onOpen)
     }
 }
 
