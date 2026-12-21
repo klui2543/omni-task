@@ -147,6 +147,18 @@ object PunchClock {
         Kind.entries.firstNotNullOfOrNull { k -> id.removePrefix("punch-${k.name.lowercase()}-").takeIf { it != id } }
             ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
+    /**
+     * Whether alarm [kind] of round [b] counts as logged in [state]: its own id, or for a punch in, the logged punch in
+     * of a smaller round whose start lies inside [b] (a shift synced late and the round grew around it). The owner
+     * (2026-12-21, "ไม่เตือน ถือว่าเข้าแล้ว"): punch in is not asked again; punch out is asked as usual.
+     */
+    fun isLogged(b: Block, kind: Kind, state: State): Boolean {
+        if (b.id(kind) in state.done) return true
+        if (kind == Kind.OUT) return false
+        val prefix = "punch-${Kind.IN.name.lowercase()}-"
+        return state.done.any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it <= b.end } == true }
+    }
+
     /** A lead or snooze the owner set: one from 1 to [MAX_MINUTES], or [default] for anything else (0, below 0, blank). */
     fun minutes(value: Int?, default: Int): Int = value?.takeIf { it in 1..MAX_MINUTES } ?: default
 
@@ -262,7 +274,7 @@ object PunchClock {
         return rounds(settings, events, profile, facts, state, now).flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 val id = b.id(kind)
-                if (id in state.done) return@mapNotNull null
+                if (isLogged(b, kind, state)) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
                 val set = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
@@ -305,7 +317,8 @@ object PunchClock {
      * kept, [onAt] is settled, and what no plan needs is dropped by the rounds seen ([State.pruned]). Not read: the
      * rounds seen are the day job's only, so only entries over [KEEP_DAYS] old go, and the skip at [onAt] holds for this
      * plan only and is not kept, as a shift after the job keeps the job's punch out id with a later end; [onAt] stays
-     * for the first plan that reads the calendars.
+     * for the first plan that reads the calendars. Read, a round whose punch in counts as logged through a smaller
+     * round inside it ([isLogged]) gets its own punch in id logged too, so the mark lives as long as the round does.
      */
     fun planning(
         settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
@@ -313,7 +326,10 @@ object PunchClock {
     ): Planning {
         if (read) {
             val on = if (onAt != null) switchedOn(settings, events, profile, facts, state, now, onAt) else state
-            val keep = on.pruned(now, rounds(settings, events, profile, facts, on, now))
+            val seen = rounds(settings, events, profile, facts, on, now)
+            val carried = seen.filter { it.id(Kind.IN) !in on.done && isLogged(it, Kind.IN, on) }
+                .fold(on) { s, b -> s.copy(done = s.done + b.id(Kind.IN)) }
+            val keep = carried.pruned(now, seen)
             return Planning(keep, keep, settled = onAt != null)
         }
         val keep = state.pruned(now, emptyList())
@@ -364,7 +380,7 @@ object PunchClock {
             val b = r.block
             val inAt = b.start.minusMinutes(lead)
             if (inAt.date >= end) return@mapNotNull null
-            fun ahead(kind: Kind) = b.id(kind) !in state.done && (if (kind == Kind.IN) inAt else b.end) > now
+            fun ahead(kind: Kind) = !isLogged(b, kind, state) && (if (kind == Kind.IN) inAt else b.end) > now
             if (Kind.entries.none(::ahead)) return@mapNotNull null
             val out = if (b.askDay != null && b.askDay !in state.ends) null else b.end
             PreviewRow(b, inAt, out, r.pieces.map { source(it, profile, facts) })
@@ -394,7 +410,7 @@ object PunchClock {
     ): Alarm {
         plan(settings.copy(punchOn = true), events, profile, facts, state, now, snoozeMinutes).firstOrNull()?.let { return it.copy(at = now) }
         preview(settings.copy(punchOn = true), events, profile, facts, state, now).rows.firstOrNull()?.let { r ->
-            val kind = if (r.block.id(Kind.IN) !in state.done && r.inAt > now) Kind.IN else Kind.OUT
+            val kind = if (!isLogged(r.block, Kind.IN, state) && r.inAt > now) Kind.IN else Kind.OUT
             return Alarm(kind, r.block, now)
         }
         val job = facts.job ?: RealDay.Job.WEEKDAYS
