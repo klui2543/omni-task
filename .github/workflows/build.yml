@@ -16,6 +16,13 @@ jobs:
       OMNI_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Stops the build when this branch lacks the latest main, or a feature in ci/must-keep.txt is gone,
+      # so an APK built in a hurry cannot drop what another branch already merged.
+      - name: Guard (latest main in, features kept)
+        run: bash ci/guard.sh
 
       - uses: actions/setup-java@v5
         with:
