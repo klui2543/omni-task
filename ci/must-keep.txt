@@ -32,3 +32,7 @@
 วิดเจ็ตเมทริกซ์ | app/src/main/AndroidManifest.xml | android:name=".widget.MatrixWidgetReceiver"
 วิดเจ็ตรออยู่ | app/src/main/AndroidManifest.xml | android:name=".widget.WaitingWidgetReceiver"
 วิดเจ็ตเพิ่มงานเร็ว | app/src/main/AndroidManifest.xml | android:name=".widget.QuickAddWidgetReceiver"
+วิดเจ็ตหลายวัน: ‹ › เปลี่ยนหน้าผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | MonthTapService.tapAction(context, widgetId, "today/page$go")
+วิดเจ็ตหลายวันกับเลขา: วาดในแอปแบบค้างไว้ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | internal object LiveWidgets
+เตือนทาบบัตร: กล่องรายละเอียดงานบนจอเตือน | app/src/main/java/app/omnitask/PunchActivity.kt | private fun WorkBox(
+เตือนทาบบัตร: อ่านงานของรอบ | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun work(
