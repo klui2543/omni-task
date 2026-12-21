@@ -23,11 +23,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartService
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -267,12 +269,13 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * A tap on ‹ ›, taken by [MonthTapActivity]: the phone starts an activity at once, where a broadcast or a
- * service start to the app waited seconds whenever the phone had frozen the app (see the activity). ‹ and › move the
- * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's calendar).
+ * ‹ › open the app's calendar at the month before or after the one shown (owner, 2026-12-21: "1st choice", tapping
+ * opens the app there). Paging inside the widget needed the app awake, and the owner's phone (OPPO) held it frozen:
+ * the page moved seconds late or not at all, and keeping the app awake for it blacked the screen out. Opening the app
+ * is something the phone always does at once.
  */
-private fun tap(context: Context, widgetId: Int, delta: Int) =
-    MonthTapService.tapAction(context, widgetId, "month/shift$delta") { putExtra(MonthTapService.EXTRA_DELTA, delta) }
+private fun shiftMonth(context: Context, data: MonthData, delta: Int) =
+    openCalendar(context, data.month.withDayOfMonth(1).plusMonths(delta.toLong()), reveal = false)
 
 /** The refresh button: pulls Google Calendar and reads the vault and the calendar again for every widget. */
 private fun reload(context: Context, widgetId: Int) = actionStartService(
@@ -572,8 +575,8 @@ private fun MonthContent(context: Context, data: MonthData) {
     // foot for them, so rows keep their full width and no time sits under them; the "more" line is in that band.
     if (!navInHeader) Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 4.dp), contentAlignment = Alignment.BottomEnd) {
         Row {
-            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
-            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), shiftMonth(context, data, -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), shiftMonth(context, data, 1))
         }
     }
     }
@@ -593,8 +596,8 @@ private fun Header(context: Context, data: MonthData, navInHeader: Boolean) {
             maxLines = 1,
         )
         if (navInHeader) {
-            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
-            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), shiftMonth(context, data, -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), shiftMonth(context, data, 1))
         }
         IconButton(R.drawable.ic_w_refresh, tr("โหลดใหม่", "Reload"), cp { it.muted }, reload(context, widgetId))
         IconButton(R.drawable.ic_w_pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), cp { it.accentText },
@@ -687,7 +690,7 @@ private fun AgendaLine(context: Context, day: LocalDate, item: MonthData.Item) {
             }
             is MonthData.Item.Todo -> {
                 Box(
-                    GlanceModifier.size(20.dp).clickable(tickAction(context, item.task.raw)),
+                    GlanceModifier.size(20.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to item.task.raw))),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(17.dp), colorFilter = ColorFilter.tint(if (item.late > 0) cp { it.red } else cp { it.faint }))

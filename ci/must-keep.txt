@@ -34,10 +34,10 @@
 วิดเจ็ตเพิ่มงานเร็ว | app/src/main/AndroidManifest.xml | android:name=".widget.QuickAddWidgetReceiver"
 กล่องบันทึกเตือนทาบบัตรล่าสุด | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | PunchLastBox()
 
-# วิดเจ็ต: การแตะบนเครื่อง OPPO (Klui เลือก 21 ธ.ค. "ให้หน้าล่องหนรอจนวาดเสร็จ")
-วิดเจ็ต: ติ๊กงานผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | internal fun tickAction(
-วิดเจ็ต: หน้าล่องหนรอจนวาดเสร็จ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | fun nextPicture(
-วิดเจ็ตหลายวัน: ‹ › เปลี่ยนหน้าผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | MonthTapService.tapAction(context, widgetId, "today/page$go")
+วิดเจ็ตหลายวัน: ปุ่ม วันนี้ กลับหน้าแรกผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | MonthTapService.tapAction(context, widgetId, "today/page$go")
+# Klui เลือก 21 ธ.ค. "1st choice": ‹ › บนวิดเจ็ตเปิดแอปที่วันหรือเดือนถัดไป แทนเปลี่ยนหน้าในวิดเจ็ต
+วิดเจ็ตหลายวัน: ‹ › เปิดแอปที่วันถัดไป | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("›", openCalendar(
+วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนถัดไป | app/src/main/java/app/omnitask/widget/MonthWidget.kt | private fun shiftMonth(
 วิดเจ็ตหลายวันกับเลขา: วาดในแอปแบบค้างไว้ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | internal object LiveWidgets
 เตือนทาบบัตร: กล่องรายละเอียดงานบนจอเตือน | app/src/main/java/app/omnitask/PunchActivity.kt | private fun WorkBox(
 เตือนทาบบัตร: อ่านงานของรอบ | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun work(

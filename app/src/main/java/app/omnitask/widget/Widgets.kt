@@ -22,10 +22,12 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
@@ -186,33 +188,19 @@ internal val RAW = ActionParameters.Key<String>("raw")
 /** Ticks a task from the widget, repeating tasks included, then redraws the widgets and the alarms. */
 class TickAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        tickTask(context, parameters[RAW] ?: return)
-    }
-}
-
-/**
- * A tick on a widget's ring, taken by [MonthTapActivity] like ‹ ›: Glance's own callback ([TickAction]) is a broadcast,
- * which the owner's phone held while it had frozen the app (owner, 2026-12-21: "widget all not responsive").
- */
-@Composable
-internal fun tickAction(context: Context, raw: String): androidx.glance.action.Action {
-    val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
-    return MonthTapService.tapAction(context, widgetId, "tick/" + android.net.Uri.encode(raw)) { putExtra(MonthTapService.EXTRA_TICK, raw) }
-}
-
-/** Ticks the task written as [raw], repeating tasks included, then redraws the widgets and the alarms. */
-internal suspend fun tickTask(context: Context, raw: String) {
-    withContext(Dispatchers.IO) {
-        val task = Scheduler.loadVaultTasks(context).firstOrNull { it.raw == raw } ?: return@withContext
-        val repo = VaultRepository(context)
-        if (task.isOpen) BehaviorLog.record(context, Behavior.of(Behavior.DONE, task, LocalDateTime.now(), BehaviorLog.SRC))
-        runCatching {
-            if (task.recurrence != null) repo.completeRecurring(task, LocalDate.now())
-            else repo.rewriteLine(task) { TaskLine.setDone(it, true, LocalDate.now()) }
+        val raw = parameters[RAW] ?: return
+        withContext(Dispatchers.IO) {
+            val task = Scheduler.loadVaultTasks(context).firstOrNull { it.raw == raw } ?: return@withContext
+            val repo = VaultRepository(context)
+            if (task.isOpen) BehaviorLog.record(context, Behavior.of(Behavior.DONE, task, LocalDateTime.now(), BehaviorLog.SRC))
+            runCatching {
+                if (task.recurrence != null) repo.completeRecurring(task, LocalDate.now())
+                else repo.rewriteLine(task) { TaskLine.setDone(it, true, LocalDate.now()) }
+            }
+            runCatching { Scheduler.reschedule(context, Scheduler.loadVaultTasks(context)) }
         }
-        runCatching { Scheduler.reschedule(context, Scheduler.loadVaultTasks(context)) }
+        OmniWidgets.refresh(context)
     }
-    OmniWidgets.refresh(context)
 }
 
 /**
@@ -281,8 +269,10 @@ class TodayWidget : GlanceAppWidget() {
             // the last day so they cover no times. The + stays in the header.
             Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
                 Row {
-                    PageButton("‹", page(context, widgetId, (index - 1).coerceAtLeast(0)))
-                    PageButton("›", page(context, widgetId, (index + 1).coerceAtMost(pages.lastIndex)))
+                    // They open the app's calendar at the day before or after this page (owner, 2026-12-21: "1st
+                    // choice"): paging in the widget needed the app awake, which the owner's phone did not allow in time.
+                    PageButton("‹", openCalendar(context, page.days.first().date.plusDays(-1L)))
+                    PageButton("›", openCalendar(context, page.days.last().date.plusDays(1L)))
                 }
             }
             }
@@ -458,7 +448,7 @@ private fun TodoRow(context: Context, r: TodayWeek.Row.Todo, today: LocalDate) {
                 Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(cp { it.faint })) {}
             }
         } else Box(
-            GlanceModifier.size(20.dp).clickable(tickAction(context, t.raw)),
+            GlanceModifier.size(20.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to t.raw))),
             contentAlignment = Alignment.Center,
         ) {
             Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(17.dp),

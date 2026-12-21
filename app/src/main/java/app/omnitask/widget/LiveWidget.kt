@@ -61,26 +61,6 @@ internal object LiveWidgets {
     /** Completed by the first picture of each widget, for a receiver that waits for it. */
     private val firstPicture = HashMap<Int, CompletableDeferred<Unit>>()
 
-    /** Taps waiting for each widget's next picture ([nextPicture]). */
-    private val waiting = HashMap<Int, MutableList<CompletableDeferred<Unit>>>()
-
-    /**
-     * Completed by the next picture [widgetId] is given after this call: [MonthTapActivity] keeps the app in front until
-     * the tap shows, because the phone freezes the app again as soon as it is not.
-     */
-    fun nextPicture(widgetId: Int): CompletableDeferred<Unit> = CompletableDeferred<Unit>().also { wait ->
-        synchronized(running) { waiting.getOrPut(widgetId) { mutableListOf() }.add(wait) }
-    }
-
-    /** Lets go of a [nextPicture] wait that ended without a picture. */
-    fun stopWaiting(widgetId: Int, wait: CompletableDeferred<Unit>) {
-        synchronized(running) { waiting[widgetId]?.remove(wait) }
-        wait.cancel()
-    }
-
-    /** Whether the app keeps [widgetId]'s composition running, so its pictures come from here. */
-    fun kept(widgetId: Int): Boolean = synchronized(running) { running[widgetId]?.isActive == true }
-
     /** When any kept widget was last tapped, in elapsedRealtime, for the log and for [Stalls]. */
     @Volatile
     var lastTapAt = 0L
@@ -214,20 +194,18 @@ internal object LiveWidgets {
                 lastViews.remove(widgetId)
                 tapped.remove(widgetId)
                 firstPicture.remove(widgetId)?.cancel()
-                waiting.remove(widgetId)?.forEach { it.cancel() }
             }
         }
     }
 
     private fun publish(context: Context, widgetId: Int, views: RemoteViews) {
         val began = SystemClock.elapsedRealtime()
-        val (first, woken) = synchronized(running) {
+        val first = synchronized(running) {
             lastViews[widgetId] = views
-            firstPicture.remove(widgetId) to waiting.remove(widgetId)
+            firstPicture.remove(widgetId)
         }
         val result = runCatching { AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views) }
         first?.complete(Unit)
-        woken?.forEach { it.complete(Unit) }
         WidgetLog.add("drew widget=$widgetId ${WidgetLog.ms(lastTapAt)} ms after the last tap, handing over took ${WidgetLog.ms(began)} ms${result.exceptionOrNull()?.let { " failed $it" } ?: ""}")
     }
 
