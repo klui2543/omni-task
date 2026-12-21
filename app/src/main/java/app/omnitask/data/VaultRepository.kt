@@ -23,7 +23,8 @@ import app.omnitask.time.*
  */
 class VaultRepository(private val context: Context) {
 
-    private class MdFile(val uri: Uri, val path: String)
+    /** A local note; [stamp] is its time and size as the phone gives them ("time:size"), null when it gives none. */
+    private class MdFile(val uri: Uri, val path: String, val stamp: String? = null)
 
     class ConflictException : Exception()
 
@@ -68,13 +69,13 @@ class VaultRepository(private val context: Context) {
         val drive = DriveLink.isOn(context)
         // With Drive connected, the phone's own copy of the Omni folder is left alone: Drive has the live one.
         val all = listMarkdown(treeUri).let { files -> if (drive) files.filter { omniPath(it.path) == null } else files }
-        val local = all.map { Note(it.uri.toString(), it.path) { readText(it.uri) } }
+        val local = all.map { f -> Note(f.uri.toString(), f.path, f.stamp) { textOf(f) } }
         var status: DriveStatus? = null
         val remote = if (!drive) emptyList() else DriveLink.use(context) { store ->
             val listing = store.refresh(maxAgeMs)
             val lost = store.takeLost().flatMap { it.lines }
             status = DriveStatus(listing.online, (listing.problem as? DriveUnavailable)?.signIn == true, store.pendingPaths.size, lost, store.state.lastSync, store.lost)
-            listing.texts.filterKeys { it.endsWith(".md", ignoreCase = true) }.map { (path, text) -> Note(DRIVE_URI + path, "${VaultText.OMNI_DIR}/$path") { text } }
+            listing.texts.filterKeys { it.endsWith(".md", ignoreCase = true) }.map { (path, text) -> Note(DRIVE_URI + path, "${VaultText.OMNI_DIR}/$path", null) { text } }
         }
         val (conflicts, files) = (local + remote).partition { VaultText.isConflictCopy(it.path) }
         val snap = read(files, conflicts.map { it.path }, status)
@@ -82,32 +83,67 @@ class VaultRepository(private val context: Context) {
         return snap
     }
 
-    /** The tasks of the last [load] with keep, read from the app's own copy without the vault, or null when there is none. */
+    /**
+     * A local note's text, read again only when the phone says it changed (its time and size): the vault has well
+     * over a thousand notes and tasks sit in a handful, and reading every note at every return to the app took
+     * seconds on the owner's phone. A note with no task and no list keeps only "", which reads the same.
+     */
+    private fun textOf(f: MdFile): String {
+        val key = f.uri.toString()
+        if (f.stamp != null) synchronized(known) { known[key] }?.let { (stamp, text) -> if (stamp == f.stamp) return text }
+        val text = readText(f.uri)
+        if (f.stamp != null) synchronized(known) { known[key] = f.stamp to slim(key, f.path, text) }
+        return text
+    }
+
+    /** [text], or "" when it holds no task and is not a list note. */
+    private fun slim(uri: String, path: String, text: String) =
+        if (OmniList.parse(path, text) == null && VaultText.parseFile(uri, path, text).isEmpty()) "" else text
+
+    /**
+     * The tasks of the last [load] with keep, read from the app's own copy without the vault, or null when there is
+     * none. It also tells [textOf] which notes it need not read again.
+     */
     fun cached(): Snapshot? = runCatching {
-        val file = cacheFile()
-        if (!file.exists()) return null
-        val json = org.json.JSONObject(file.readText())
+        val file = android.util.AtomicFile(cacheFile())
+        if (!file.baseFile.exists()) return null
+        val json = org.json.JSONObject(String(file.readFully(), Charsets.UTF_8))
         val notes = json.getJSONArray("notes").let { a ->
-            (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Note(o.getString("uri"), o.getString("path")) { o.getString("text") } } }
+            (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Note(o.getString("uri"), o.getString("path"), o.optString("stamp").ifEmpty { null }) { o.getString("text") } } }
         }
         val paths = json.getJSONArray("paths").let { a -> (0 until a.length()).map { a.getString(it) } }
+        val empty = json.optJSONObject("empty")
+        synchronized(known) {
+            empty?.keys()?.forEach { uri -> if (uri !in known) known[uri] = empty.getString(uri) to "" }
+            notes.forEach { n -> if (n.stamp != null && n.uri !in known) known[n.uri] = n.stamp to n.text }
+        }
         read(notes, emptyList(), null).let { Snapshot(it.tasks, paths, it.lists, emptyList(), null) }
     }.onFailure { android.util.Log.w("VaultRepository", "cached tasks unreadable", it) }.getOrNull()
 
     private fun cacheFile() = java.io.File(context.filesDir, "vault-cache.json")
 
-    /** Writes the notes [snap] found tasks or a list in, with every note's path, for [cached]. */
-    private fun writeCache(files: List<Note>, snap: Snapshot) {
+    /**
+     * Writes the notes [snap] found tasks or a list in, with every note's path, for [cached]; the local notes with
+     * nothing in them go by their time and size only. One writer at a time.
+     */
+    private fun writeCache(files: List<Note>, snap: Snapshot) = synchronized(cacheLock) {
         val used = (snap.tasks.map { it.filePath } + snap.lists.map { it.path }).toSet()
         val notes = org.json.JSONArray()
-        files.filter { it.path in used }.forEach { n ->
-            notes.put(org.json.JSONObject().put("uri", n.uri).put("path", n.path).put("text", n.text))
+        val empty = org.json.JSONObject()
+        files.forEach { n ->
+            if (n.path in used) notes.put(org.json.JSONObject().put("uri", n.uri).put("path", n.path).put("stamp", n.stamp ?: "").put("text", n.text))
+            else if (n.stamp != null) empty.put(n.uri, n.stamp)
         }
-        val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths))
-        val out = cacheFile()
-        val tmp = java.io.File(out.path + ".tmp")
-        tmp.writeText(json.toString())
-        tmp.renameTo(out)
+        val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths)).put("empty", empty)
+        val file = android.util.AtomicFile(cacheFile())
+        val out = file.startWrite()
+        try {
+            out.write(json.toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(out)
+        } catch (e: Exception) {
+            file.failWrite(out)
+            throw e
+        }
     }
 
     /** The tasks and lists in [files], as [load] gives them. */
@@ -142,7 +178,7 @@ class VaultRepository(private val context: Context) {
     }
 
     /** A note to read: where it is and how to get its text. */
-    private class Note(val uri: String, val path: String, read: () -> String) {
+    private class Note(val uri: String, val path: String, val stamp: String?, read: () -> String) {
         /** Read once: [load] parses it, and the copy for [cached] writes the same text. */
         val text: String by lazy(read)
     }
@@ -580,7 +616,7 @@ class VaultRepository(private val context: Context) {
     private fun walk(treeUri: Uri, parentId: String, prefix: String, out: MutableList<MdFile>) {
         val folders = ArrayList<Pair<String, String>>()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SIZE)
         context.contentResolver.query(children, columns, null, null, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0)
@@ -590,7 +626,8 @@ class VaultRepository(private val context: Context) {
                 if (c.getString(2) == Document.MIME_TYPE_DIR) {
                     folders += id to "$prefix$name/"
                 } else if (name.endsWith(".md", ignoreCase = true)) {
-                    out += MdFile(DocumentsContract.buildDocumentUriUsingTree(treeUri, id), prefix + name)
+                    val stamp = if (c.isNull(3) || c.isNull(4) || c.getLong(3) <= 0) null else "${c.getLong(3)}:${c.getLong(4)}"
+                    out += MdFile(DocumentsContract.buildDocumentUriUsingTree(treeUri, id), prefix + name, stamp)
                 }
             }
         }
@@ -600,6 +637,12 @@ class VaultRepository(private val context: Context) {
     companion object {
         const val ATTACHMENT_DIR = VaultText.ATTACHMENT_DIR
         const val TASK_FILE = VaultText.TASK_FILE
+
+        /** Each local note's last read text by its URI, with the time and size it was read at (see textOf). */
+        private val known = HashMap<String, Pair<String, String>>()
+
+        /** One writer of the tasks copy at a time (the app reloads on every return, and a fold returns again). */
+        private val cacheLock = Any()
 
         /** The file URI of a note in the Omni folder on Drive: this prefix and its path inside the folder. */
         const val DRIVE_URI = "omni-drive:"

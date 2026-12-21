@@ -5,8 +5,8 @@ import android.os.Build
 import android.os.Bundle
 
 /**
- * Takes a tap on a widget whose composition the app keeps ([LiveWidgets]): ‹ › on the month and Today widgets, and a
- * question on the secretary widget. It finishes before it is drawn.
+ * Takes a tap on a widget whose composition the app keeps ([LiveWidgets]): now only "วันนี้" on the Today widget, which
+ * shows only on a page saved before ‹ › began to open the app (2026-12-21). It finishes before it is drawn.
  *
  * The owner's phone (OPPO, ColorOS) freezes the app a few seconds after it was last used, even with its battery use
  * unrestricted, and holds what is sent to a frozen app: broadcasts, and the start of the foreground service the taps

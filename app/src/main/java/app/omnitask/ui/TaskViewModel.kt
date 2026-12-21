@@ -848,8 +848,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         // The old look's assistant tab is not this chat: it just opens.
         if (!NewLook.on) return
         widgetAsk = label
-        // The chat may be open already (its opening effect will not run again): ask now when the tasks are in.
-        if (_state.value.tasks.isNotEmpty()) deskOpen()
+        // The chat may be open already (its opening effect will not run again): ask now when the vault has been read
+        // (not on the copy shown at the start, whose answer would not be worked out again).
+        if (_state.value.tasksRead) deskOpen()
     }
     private var deskOpenedAt = 0L
 
@@ -1709,6 +1710,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
+            val editsBefore = edits
             val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault, keep = true) } }
             // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
             val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
@@ -1721,6 +1723,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     today = LocalDate.now(),
                 )
             }
+            // A task ticked or edited (on the copy shown at the start) while the vault was being read: the read may
+            // predate it and has just put the old line back on screen, so the vault is read once more.
+            if (result.isSuccess && edits != editsBefore) launch { reload() }
             if (result.isSuccess) keepFrequent()
             result.getOrNull()?.let { snap ->
                 withContext(Dispatchers.IO) {
@@ -3057,7 +3062,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
      * walking and parsing every note in the vault (and asking the calendar, the profile and Drive again), which made
      * each edit wait seconds. The reminders and the widgets catch up a moment later, in the background.
      */
+    /** Counts the edits shown by [reloadNote], so a full load that read the vault before one can read it again. */
+    private var edits = 0
+
     private suspend fun reloadNote(task: Task) {
+        edits++
         val fresh = withContext(Dispatchers.IO) { runCatching { repo.loadNote(task) }.getOrNull() }
         if (fresh == null) {
             reload()

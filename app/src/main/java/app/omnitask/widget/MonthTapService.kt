@@ -27,8 +27,8 @@ import app.omnitask.time.now
 
 /**
  * The month widget's reload button, as a short foreground service: pulling Google Calendar and reading the vault again
- * can take seconds, and a foreground service is not frozen while it runs. Day and month taps go through
- * [MonthTapActivity] instead (see there for why); one sent here is still taken.
+ * can take seconds, and a foreground service is not frozen while it runs. ‹ › open the app instead (2026-12-21), and
+ * "วันนี้" on the Today widget goes through [MonthTapActivity]; a tap sent here is still taken.
  *
  * The service stays [LINGER_MS] after the last start, then ends. Android shows a foreground service's notification
  * once it has run for ten seconds, so a silent one shows in the shade while it runs.

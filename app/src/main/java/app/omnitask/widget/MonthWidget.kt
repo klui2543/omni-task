@@ -103,8 +103,8 @@ import app.omnitask.time.*
  * public holidays, each day's work shown as a deeper background or as short title bars ([CellStyle]), and today and
  * tomorrow listed below. The grid is drawn as one
  * picture, since a widget cannot draw a frame running across days; a tap layer over it opens the app's calendar at the
- * tapped day, where moving between days needs no round trip through the launcher. ‹ › move this widget a month at a
- * time. They sit bottom right, under the grid, when the day list is shown; without the day list they sit in the
+ * tapped day, where moving between days needs no round trip through the launcher. ‹ › open the app's calendar at the
+ * month before or after (owner, 2026-12-21; the months loaded around this one are left from when they paged here). They sit bottom right, under the grid, when the day list is shown; without the day list they sit in the
  * header, as 48 dp boxes, when there is no room under the grid. The title opens the app's calendar month view at the
  * shown month (today when it is this month) without scrolling to a day's list. Frames and emoji are set from the pencil.
  *
