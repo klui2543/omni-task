@@ -345,8 +345,11 @@ object PunchClock {
     /** What a piece of a round is, for the small line under it in the look ahead. */
     enum class SourceKind { JOB, SHIFT, NIGHT, ALL_DAY }
 
-    /** One piece of a round: the day job, or a shift from the calendar named [calendar] (null when the phone has no name for it). */
-    data class Source(val kind: SourceKind, val start: LocalDateTime, val end: LocalDateTime, val calendar: String? = null)
+    /**
+     * One piece of a round: the day job, or a shift from the calendar named [calendar] (null when the phone has no name
+     * for it), with its event's [title].
+     */
+    data class Source(val kind: SourceKind, val start: LocalDateTime, val end: LocalDateTime, val calendar: String? = null, val title: String? = null)
 
     /**
      * One round in the look ahead: punch in at [inAt] (the lead before the start, the time its alarm is set for), punch
@@ -395,8 +398,35 @@ object PunchClock {
             RealDay.isNight(e, profile, facts) -> SourceKind.NIGHT
             else -> SourceKind.SHIFT
         }
-        return Source(kind, p.start, p.end, facts.calendarNames[e.calendarId])
+        return Source(kind, p.start, p.end, facts.calendarNames[e.calendarId], e.title.trim().ifEmpty { null })
     }
+
+    /**
+     * The pieces of work [block] is made of, oldest first, for the box on the full-screen reminder (owner's mock of
+     * 2026-12-21, "And why no details of work?"): the round [blocks] builds from the same events, facts and picked
+     * [ends] that starts when [block] does. Empty when none does (the calendar changed since the alarm was set).
+     */
+    fun work(
+        block: Block, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, ends: Map<LocalDate, LocalTime> = emptyMap(),
+    ): List<Source> =
+        roundsFrom(block.start.date, maxOf(block.start.date, block.end.date), events, profile, facts, ends)
+            .firstOrNull { it.block.start == block.start }?.pieces?.map { source(it, profile, facts) }.orEmpty()
+
+    /** A line of the reminder's box, on the left: the event's name ("O11 รอบ 3 จาก เพลง"), or "งานประจำ" for the day job. */
+    fun workName(s: Source): String = when (s.kind) {
+        SourceKind.JOB -> RealDay.jobTitle
+        // A shift with no name says what kind it is, as the look ahead does.
+        SourceKind.SHIFT -> s.title ?: tr("เวร", "Shift")
+        SourceKind.NIGHT -> s.title ?: tr("เวรดึก", "Night shift")
+        SourceKind.ALL_DAY -> s.title ?: tr("เวรทั้งวัน", "All-day shift")
+    }
+
+    /** On the right: "02:30 ถึง 08:30". */
+    fun workHours(s: Source): String = "${hm(s.start)} " + tr("ถึง", "to") + " ${hm(s.end)}"
+
+    /** The small line under a shift: "เวรจาก SiRxShift"; none for the day job or a calendar the phone has no name for. */
+    fun workFrom(s: Source): String? =
+        if (s.kind == SourceKind.JOB) null else s.calendar?.let { tr("เวรจาก $it", "Shift from $it") }
 
     /**
      * The reminder "ลองเตือนตอนนี้" shows: the next one [plan] sets (the switch taken as on), or, when it sets none in

@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
             ACTION_VOICE -> viewModel.requestQuickAdd(QuickAddRequest(voice = true))
             ACTION_ASSISTANT -> {
                 viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
-                // From the secretary widget's "open in app": the same question asked in the chat.
+                // From a secretary widget button: its question asked in the chat.
                 intent.getStringExtra(EXTRA_ASK)?.let { viewModel.deskFromWidget(it) }
                 intent.removeExtra(EXTRA_ASK)
             }

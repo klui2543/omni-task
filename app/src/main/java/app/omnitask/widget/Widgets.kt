@@ -207,9 +207,10 @@ class TickAction : ActionCallback {
  * Today and the days after it, Google Calendar's schedule widget in the app's colours (owner, 2026-10-30, mock round 4):
  * a narrow date column (today in a circle), events as soft bars in their calendar's colour, tasks with a ring to tick,
  * the now line on today. It never scrolls (in a launcher stack a swipe changes the widget), so each page holds as many
- * whole days as fit its height; ‹ › page through three weeks, "วันนี้" comes back, and after ten minutes left alone it
- * opens on today again. Overdue work is one red "ค้าง N" in the header. It is drawn by a composition kept in the app,
- * and ‹ › and "วันนี้" come through [MonthTapActivity] ([LiveWidgets]).
+ * whole days as fit its height; ‹ › open the app's calendar at the day before or after the page (owner, 2026-12-21),
+ * and a page saved before that comes back to today after ten minutes left alone, or with "วันนี้" (through
+ * [MonthTapActivity]). Overdue work is one red "ค้าง N" in the header. It is drawn by a composition kept in the app
+ * ([LiveWidgets]).
  */
 class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -269,8 +270,10 @@ class TodayWidget : GlanceAppWidget() {
             // the last day so they cover no times. The + stays in the header.
             Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
                 Row {
-                    PageButton("‹", page(context, widgetId, (index - 1).coerceAtLeast(0)))
-                    PageButton("›", page(context, widgetId, (index + 1).coerceAtMost(pages.lastIndex)))
+                    // They open the app's calendar at the day before or after this page (owner, 2026-12-21: "1st
+                    // choice"): paging in the widget needed the app awake, which the owner's phone did not allow in time.
+                    PageButton("‹", openCalendar(context, page.days.first().date.plusDays(-1L)))
+                    PageButton("›", openCalendar(context, page.days.last().date.plusDays(1L)))
                 }
             }
             }
@@ -281,7 +284,7 @@ class TodayWidget : GlanceAppWidget() {
         internal val PAGE = intPreferencesKey("page")
         internal val TOUCHED = longPreferencesKey("touched")
 
-        /** Shows page [go] on the widget (a tap on ‹ ›, or "วันนี้" for 0), and remembers when, to come back to today after a while. */
+        /** Shows page [go] on the widget ("วันนี้" sends 0), and remembers when, to come back to today after a while. */
         internal suspend fun go(context: Context, id: GlanceId, go: Int) = LiveWidgets.show(context, ::TodayWidget, id) {
             it[PAGE] = go
             it[TOUCHED] = System.currentTimeMillis()

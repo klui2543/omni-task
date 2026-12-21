@@ -16,6 +16,7 @@ import app.omnitask.model.RealDay
 import app.omnitask.model.Task
 import app.omnitask.ui.CalendarStyles
 import app.omnitask.ui.realDayFacts
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import java.time.ZoneId
@@ -36,6 +37,8 @@ object Scheduler {
     const val EXTRA_TEXT = "text"
     const val EXTRA_RAW = "raw"
     const val EXTRA_FILE = "file"
+    /** When the alarm was set to come (epoch millis), for [PunchLog] to tell how late it came. */
+    const val EXTRA_AT = "at"
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -175,6 +178,7 @@ object Scheduler {
             putExtra(EXTRA_TEXT, alarm.text)
             putExtra(EXTRA_RAW, alarm.taskRaw)
             putExtra(EXTRA_FILE, alarm.fileUri)
+            putExtra(EXTRA_AT, alarm.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         }
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -266,19 +270,47 @@ object Scheduler {
     }
 
     /**
+     * The pieces of work [block] is made of, for the box on the full-screen reminder ([PunchClock.work]), read the plan's
+     * way ([readPunch]) up to the day the round ends, with the ends kept and the ones [picked] on the screen. Empty when the calendars cannot be read: the job alone would
+     * be wrong for a round with a shift. Reads the calendars: not on the main thread.
+     */
+    fun punchWork(context: Context, block: PunchClock.Block, picked: Map<LocalDate, LocalTime> = emptyMap()): List<PunchClock.Source> {
+        val now = LocalDateTime.now()
+        val ahead = maxOf(PUNCH_READ_DAYS, block.end.date.toEpochDays() - now.date.toEpochDays() + 1L)
+        val input = readPunch(context, now, ahead)
+        if (!input.read) return emptyList()
+        val work = PunchClock.work(block, input.events, input.profile, input.facts, PunchStore.state(context).ends + picked)
+        if (work.isEmpty()) Log.w(TAG, "punch clock: no round starts at ${block.start} in the calendars now")
+        return work
+    }
+
+    /**
      * "ลองเตือนตอนนี้": the next real reminder ([PunchClock.sample]) rings as a test [PunchAlarm.TEST_SECONDS] from now,
      * as an exact one-off of its own ([PunchAlarm.testId]) that no plan replaces and that writes nothing kept
      * ([PunchAlarm.isTest]). A try waiting of the other kind is cancelled, so one comes at a time. Reads the
      * calendars: not on the main thread.
      */
     fun punchTest(context: Context, settings: NotifySettings) {
+        PunchLog.add(context, "punch-test", PunchLog.Step.TRY_PRESSED)
+        try {
+            punchTestOrThrow(context, settings)
+        } catch (e: Exception) {
+            // Shown in the settings ([PunchLog]), so a try that could not be set does not look like one that never came.
+            Log.e(TAG, "punch clock: the try could not be set", e)
+            PunchLog.add(context, "punch-test", PunchLog.Step.TRY_FAILED, "${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun punchTestOrThrow(context: Context, settings: NotifySettings) {
         val now = LocalDateTime.now()
         val (profile, events, facts) = readPunch(context, now, PUNCH_READ_DAYS)
         val sample = PunchClock.sample(settings, events, profile, facts, PunchStore.state(context), now, PunchStore.snoozeMinutes(context))
         val id = PunchAlarm.testId(sample.kind)
         val am = context.getSystemService(AlarmManager::class.java)
         PunchAlarm.TEST_IDS.filter { it != id }.forEach { am.cancel(pendingIntent(context, PlannedAlarm(AlarmKind.PUNCH, now, it))) }
-        scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, now.plusSeconds(PunchAlarm.TEST_SECONDS), id, PunchClock.title(sample.kind), sample.block.encode()))
+        val at = now.plusSeconds(PunchAlarm.TEST_SECONDS)
+        scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, at, id, PunchClock.title(sample.kind), sample.block.encode()))
+        PunchLog.add(context, id, PunchLog.Step.TRY_SET, at.toString())
     }
 
     /**

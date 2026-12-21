@@ -146,7 +146,7 @@ fun AssistantScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, o
     var who by rememberSaveable { mutableStateOf(TimelineWho.ALL) }
     var staleOnly by rememberSaveable { mutableStateOf(false) }
     var selKey by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.tasks.isNotEmpty()) { vm.aiBrief() }
+    LaunchedEffect(state.tasksRead) { if (state.tasksRead) vm.aiBrief() }
     val picks = remember(state.ai.brief, state.tasks) { currentPicks(state.ai.brief, state.tasks) }
     val picked = selKey?.let { k -> state.tasks.firstOrNull { it.key == k } }
     val stuckCount = remember(state.tasks, state.today) { state.tasks.count { !it.isSubtask && (it.start ?: it.scheduled ?: it.due) != null && needsLook(it, state) } }

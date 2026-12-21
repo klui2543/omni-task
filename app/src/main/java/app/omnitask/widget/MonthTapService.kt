@@ -27,8 +27,8 @@ import app.omnitask.time.now
 
 /**
  * The month widget's reload button, as a short foreground service: pulling Google Calendar and reading the vault again
- * can take seconds, and a foreground service is not frozen while it runs. Day and month taps go through
- * [MonthTapActivity] instead (see there for why); one sent here is still taken.
+ * can take seconds, and a foreground service is not frozen while it runs. ‹ › open the app instead (2026-12-21), and
+ * "วันนี้" on the Today widget goes through [MonthTapActivity]; a tap sent here is still taken.
  *
  * The service stays [LINGER_MS] after the last start, then ends. Android shows a foreground service's notification
  * once it has run for ten seconds, so a silent one shows in the shade while it runs.
@@ -126,9 +126,9 @@ class MonthTapService : Service() {
 
     companion object {
         /**
-         * Shows a tap from [intent] on its widget: a day or ‹ › on the month widget, ‹ › or "วันนี้" on the Today widget
-         * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]). A tap's own work runs off
-         * the main thread.
+         * Shows a tap from [intent] on its widget. Only the Today widget's "วันนี้" ([EXTRA_PAGE]) still comes here:
+         * the month widget's days, ‹ › and the secretary widget now open the app, and their old routes here only serve
+         * taps saved before that. A tap's own work runs off the main thread.
          */
         internal fun tapNow(app: android.content.Context, intent: Intent) {
             val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)

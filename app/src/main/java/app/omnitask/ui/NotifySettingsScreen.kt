@@ -74,6 +74,7 @@ import app.omnitask.model.tr
 import app.omnitask.notify.AlarmReceiver
 import app.omnitask.notify.NotifySettings
 import app.omnitask.notify.PunchAlarm
+import app.omnitask.notify.PunchLog
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import kotlinx.coroutines.Dispatchers
@@ -363,6 +364,7 @@ private fun PunchGroup(settings: NotifySettings, refresh: Int, onChange: (Notify
                     Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
                     color = if (block == null) C.muted else C.amber, fontSize = TS.caption, textAlign = TextAlign.Center,
                 )
+                PunchLastBox()
                 warning?.let { w ->
                     Text(
                         when (w) {
@@ -421,6 +423,32 @@ private fun PunchPreviewList(p: PunchClock.Preview) {
             }
             Divider()
         }
+    }
+}
+
+/**
+ * What happened to the last punch reminder or try ([PunchLog.summary], owner's pick ข, 2026-12-21): its outcome, then
+ * when it was set for and came, and the phone's state that decides whether it comes up. Read again every 2 seconds while
+ * shown, so a try's steps come in as they happen. Nothing shows before the first reminder or try.
+ */
+@Composable
+private fun PunchLastBox() {
+    val context = LocalContext.current
+    var summary by remember { mutableStateOf<PunchLog.Summary?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            summary = withContext(Dispatchers.IO) { PunchLog.summary(PunchLog.entries(context)) }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    val s = summary ?: return
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (s.bad) C.amberSoft else C.limeSoft).padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        val ink = if (s.bad) C.amber else C.text
+        Text(s.title, color = ink, fontSize = TS.caption, fontWeight = FontWeight.SemiBold)
+        s.lines.forEach { Text(it, color = ink, fontSize = TS.caption) }
     }
 }
 

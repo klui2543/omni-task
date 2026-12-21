@@ -103,8 +103,8 @@ import app.omnitask.time.*
  * public holidays, each day's work shown as a deeper background or as short title bars ([CellStyle]), and today and
  * tomorrow listed below. The grid is drawn as one
  * picture, since a widget cannot draw a frame running across days; a tap layer over it opens the app's calendar at the
- * tapped day, where moving between days needs no round trip through the launcher. ‹ › move this widget a month at a
- * time. They sit bottom right, under the grid, when the day list is shown; without the day list they sit in the
+ * tapped day, where moving between days needs no round trip through the launcher. ‹ › open the app's calendar at the
+ * month before or after (owner, 2026-12-21; the months loaded around this one are left from when they paged here). They sit bottom right, under the grid, when the day list is shown; without the day list they sit in the
  * header, as 48 dp boxes, when there is no room under the grid. The title opens the app's calendar month view at the
  * shown month (today when it is this month) without scrolling to a day's list. Frames and emoji are set from the pencil.
  *
@@ -269,12 +269,13 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * A tap on ‹ ›, taken by [MonthTapActivity]: the phone starts an activity at once, where a broadcast or a
- * service start to the app waited seconds whenever the phone had frozen the app (see the activity). ‹ and › move the
- * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's calendar).
+ * ‹ › open the app's calendar at the month before or after the one shown (owner, 2026-12-21: "1st choice", tapping
+ * opens the app there). Paging inside the widget needed the app awake, and the owner's phone (OPPO) held it frozen:
+ * the page moved seconds late or not at all, and keeping the app awake for it blacked the screen out. Opening the app
+ * is something the phone always does at once.
  */
-private fun tap(context: Context, widgetId: Int, delta: Int) =
-    MonthTapService.tapAction(context, widgetId, "month/shift$delta") { putExtra(MonthTapService.EXTRA_DELTA, delta) }
+private fun shiftMonth(context: Context, data: MonthData, delta: Int) =
+    openCalendar(context, data.month.withDayOfMonth(1).plusMonths(delta.toLong()), reveal = false)
 
 /** The refresh button: pulls Google Calendar and reads the vault and the calendar again for every widget. */
 private fun reload(context: Context, widgetId: Int) = actionStartService(
@@ -574,8 +575,8 @@ private fun MonthContent(context: Context, data: MonthData) {
     // foot for them, so rows keep their full width and no time sits under them; the "more" line is in that band.
     if (!navInHeader) Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 4.dp), contentAlignment = Alignment.BottomEnd) {
         Row {
-            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
-            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), shiftMonth(context, data, -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), shiftMonth(context, data, 1))
         }
     }
     }
@@ -595,8 +596,8 @@ private fun Header(context: Context, data: MonthData, navInHeader: Boolean) {
             maxLines = 1,
         )
         if (navInHeader) {
-            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), tap(context, widgetId, delta = -1))
-            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), tap(context, widgetId, delta = 1))
+            NavButton(R.drawable.ic_w_back, tr("เดือนก่อน", "Previous month"), shiftMonth(context, data, -1))
+            NavButton(R.drawable.ic_w_next, tr("เดือนถัดไป", "Next month"), shiftMonth(context, data, 1))
         }
         IconButton(R.drawable.ic_w_refresh, tr("โหลดใหม่", "Reload"), cp { it.muted }, reload(context, widgetId))
         IconButton(R.drawable.ic_w_pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), cp { it.accentText },

@@ -87,7 +87,8 @@ import app.omnitask.time.*
 fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(state.tasks.isNotEmpty()) { if (state.tasks.isNotEmpty()) vm.deskOpen() }
+    // Once the vault has been read, not on the copy of the tasks shown at the start.
+    LaunchedEffect(state.tasksRead) { if (state.tasksRead) vm.deskOpen() }
     val turns = vm.desk
     val list = rememberLazyListState()
     // The deck of decisions follows the last turn, so a new answer shows with the deck under it.

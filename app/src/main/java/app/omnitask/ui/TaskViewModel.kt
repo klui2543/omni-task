@@ -848,8 +848,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         // The old look's assistant tab is not this chat: it just opens.
         if (!NewLook.on) return
         widgetAsk = label
-        // The chat may be open already (its opening effect will not run again): ask now when the tasks are in.
-        if (_state.value.tasks.isNotEmpty()) deskOpen()
+        // The chat may be open already (its opening effect will not run again): ask now when the vault has been read
+        // (not on the copy shown at the start, whose answer would not be worked out again).
+        if (_state.value.tasksRead) deskOpen()
     }
     private var deskOpenedAt = 0L
 
@@ -1670,10 +1671,33 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** [s] with the tasks, lists and note paths of [snap]; parked branches' tasks go aside. */
+    private fun showSnapshot(s: UiState, snap: VaultRepository.Snapshot) = s.copy(
+        tasks = snap.tasks.filter { t -> t.list == null && !Branches.isParked(t, s.branchStates) },
+        parked = snap.tasks.filter { t -> t.list == null && Branches.isParked(t, s.branchStates) },
+        listItems = snap.tasks.filter { t -> t.list != null },
+        lists = snap.lists,
+        notePaths = snap.notePaths,
+    )
+
+    /** The app's own copy of the last load has been put on screen (or tried) once in this view model. */
+    private var cacheShown = false
+
     fun reload() {
         val vault = _state.value.vault ?: return
         _state.update { it.copy(loading = true) }
         viewModelScope.launch {
+            // Opened with nothing read yet (a fresh start): the tasks of the last load show at once from the app's own
+            // copy, while the vault, the settings and the calendar are read again below (owner, 2026-12-21: "the app
+            // load data very slow"; the vault read took seconds on the owner's phone and the pages stood empty).
+            // Only once, and only on an empty screen: a second load before the first ends (the phone folded, the app
+            // came back) must not put the copy back over a task ticked meanwhile.
+            if (!_state.value.tasksRead && !cacheShown) {
+                cacheShown = true
+                withContext(Dispatchers.IO) { repo.cached() }?.let { snap ->
+                    if (!_state.value.tasksRead && edits == 0) _state.update { showSnapshot(it, snap) }
+                }
+            }
             // Settings saved from another phone (or before the app was cleared) come in first.
             val imported = withContext(Dispatchers.IO) {
                 runCatching {
@@ -1694,27 +1718,27 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
-            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault) } }
+            // A write still going (its edit already on screen) finishes first, so this read cannot predate it unseen.
+            writeLock.withLock { }
+            val editsBefore = edits
+            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault, keep = true) } }
             // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
             val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
             // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
             // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
+            // A task ticked or edited while the vault was being read: the read may predate it, so the tasks on screen
+            // (which have the edit) stay, nothing below uses the old tasks, and the vault is read once more.
+            val fresh = result.getOrNull()?.takeIf { edits == editsBefore }
             _state.update {
-                val snap = result.getOrNull()
-                it.copy(
-                    tasks = snap?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
-                    parked = snap?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
-                    listItems = snap?.tasks?.filter { t -> t.list != null } ?: it.listItems,
-                    lists = snap?.lists ?: it.lists,
-                    notePaths = snap?.notePaths ?: it.notePaths,
-                    conflicts = snap?.conflicts ?: it.conflicts,
+                val snap = fresh
+                (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
                     bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
-                    tasksRead = it.tasksRead || snap != null,
                     today = LocalDate.now(),
                 )
             }
-            if (result.isSuccess) keepFrequent()
-            result.getOrNull()?.let { snap ->
+            if (result.isSuccess && edits != editsBefore) launch { reload() }
+            if (fresh != null) keepFrequent()
+            fresh?.let { snap ->
                 withContext(Dispatchers.IO) {
                     // Every load refreshes the reminders and the widgets, so edits made anywhere reach both.
                     // Tasks in parked branches stay quiet.
@@ -1744,21 +1768,21 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val profile = withContext(Dispatchers.IO) { runCatching { Profile.parse(repo.readPath(vault, Profile.PATH) ?: repo.readPath(vault, Profile.LEGACY_PATH)) }.getOrDefault(_state.value.profile) }
             // The punch clock reminders plan in the background, where the vault is not read: they use these words.
             PunchStore.keepShiftWords(app, profile.shiftWords)
-            result.getOrNull()?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
+            fresh?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
             // Never chosen: the projects every first tag named so far are kept as the choice, so none disappears.
             if (_state.value.projectTags == null) {
-                result.getOrNull()?.tasks?.filter { it.list == null }?.let { saveProjectTags(Projects.seed(it)) }
+                fresh?.tasks?.filter { it.list == null }?.let { saveProjectTags(Projects.seed(it)) }
             } else {
                 // A task the secretary just wrote with a new project's tag: the secretary proposes it, and it becomes a
                 // project only when the owner takes it (owner, 2026-10-28, way ก); before, it was made one at once.
-                result.getOrNull()?.tasks?.let { tasks ->
+                fresh?.tasks?.let { tasks ->
                     val made = _state.value.projectTags.orEmpty()
                     val off = prefs.getStringSet(KEY_OFF_PROJECTS, null).orEmpty()
-                    val fresh = Projects.newOnes(tasks, made, off, LocalDate.now()).filterNot(Folders::isLabel)
+                    val newOnes = Projects.newOnes(tasks, made, off, LocalDate.now()).filterNot(Folders::isLabel)
                     val inUse = tasks.filter { it.list == null && it.status != Status.CANCELLED }
                         .flatMap { t -> t.tags.map { it.substringBefore('/').lowercase() } }.toSet()
                     // Kept until answered, while some task still carries the tag and it is not a project or dropped.
-                    val next = (_state.value.proposedProjects + fresh).distinctBy { it.lowercase() }.filter { n ->
+                    val next = (_state.value.proposedProjects + newOnes).distinctBy { it.lowercase() }.filter { n ->
                         n.lowercase() in inUse && made.none { it.equals(n, ignoreCase = true) } && off.none { it.equals(n, ignoreCase = true) }
                     }
                     if (next != _state.value.proposedProjects) saveProposals(next)
@@ -1790,7 +1814,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     vaultName = vaultName,
                     profile = profile,
                     timeWords = timeWords,
-                    insight = Insight.next(result.getOrNull()?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
+                    insight = Insight.next(fresh?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
                     drive = driveUi(it.drive, result.getOrNull()?.drive),
                     message = result.exceptionOrNull()?.let { e -> tr("อ่านตู้โน้ตไม่ได้: ${e.message}", "Cannot read the vault: ${e.message}") }
                         ?: result.getOrNull()?.drive?.lost?.takeIf { l -> l.isNotEmpty() }?.let { l ->
@@ -3044,12 +3068,16 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     private var settleJob: Job? = null
 
+    /** Counts the edits shown by [reloadNote], so a full load that read the vault before one can read it again. */
+    private var edits = 0
+
     /**
      * After a write to the one note [task] sits in: reads that note back and swaps its tasks into the state, instead of
      * walking and parsing every note in the vault (and asking the calendar, the profile and Drive again), which made
      * each edit wait seconds. The reminders and the widgets catch up a moment later, in the background.
      */
     private suspend fun reloadNote(task: Task) {
+        edits++
         val fresh = withContext(Dispatchers.IO) { runCatching { repo.loadNote(task) }.getOrNull() }
         if (fresh == null) {
             reload()
@@ -4792,6 +4820,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(message = text) }
             }
             done(result.isSuccess)
+            // A load that started during the write read the old lines: it is thrown away and this one follows.
+            edits++
             reload()
         }
     }
@@ -5087,6 +5117,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             filePath = task.filePath, fileUri = task.fileUri, lineIndex = task.lineIndex, notes = task.notes, parent = task.parent, list = task.list,
         )
         fun List<Task>.swap() = map { if (it.key == task.key) edited else it }
+        // From here the screen is ahead of the vault: a full load already running must not put the old line back.
+        edits++
         _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap()) }
     }
 

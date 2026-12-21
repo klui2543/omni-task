@@ -119,7 +119,12 @@ class AlarmReceiver : BroadcastReceiver() {
                     tr("ถ้าเห็นข้อความนี้ตอนปิดแอปอยู่ แปลว่าการแจ้งเตือนใช้ได้แล้ว", "If you see this while the app is closed, notifications work."),
                 ),
             )
-            AlarmKind.PUNCH -> PunchAlarm.show(context, id, text)
+            AlarmKind.PUNCH -> {
+                // The note is when it was set to come (epoch millis, empty when unknown), for the settings to show beside when it came.
+                val setFor = intent.getLongExtra(Scheduler.EXTRA_AT, 0L)
+                PunchLog.add(context, id, PunchLog.Step.FIRED, if (setFor > 0) setFor.toString() else "")
+                PunchAlarm.show(context, id, text)
+            }
             AlarmKind.RESCAN -> Unit
         }
     }
