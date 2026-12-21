@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,7 +70,9 @@ import app.omnitask.notify.Scheduler
 import app.omnitask.ui.AppFont
 import app.omnitask.ui.OmniTheme
 import app.omnitask.ui.pickSystemTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -269,26 +273,34 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
                     color = Orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Text(hhmm(now.hour, now.minute), color = Ink, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.Bold)
-            Text(PunchClock.title(kind), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(PunchClock.mainLine(kind, block, now), Modifier.padding(top = 6.dp), color = Orange, fontSize = 18.sp)
-            PunchClock.subLine(kind, block)?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp) }
-            if (askDay != null) {
-                Text(tr("วันนี้เลิกกี่โมง", "When do you finish today?"), Modifier.padding(top = 16.dp), color = Muted, fontSize = 14.sp)
-                FlowRow(
-                    Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+            // The middle, centred between the top and the buttons, scrolls when it is taller than the room left (a
+            // long box of work, a large font, landscape), so the buttons keep their size.
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // A time picked with the clock that is not one of the three shows as its own chip.
-                    (PunchClock.END_CHOICES + listOf(end).filter { it !in PunchClock.END_CHOICES }).forEach { t ->
-                        AskChip(hhmm(t.hour, t.minute), t == end) { pickEnd(askDay, t) }
+                    Text(hhmm(now.hour, now.minute), color = Ink, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.Bold)
+                    Text(PunchClock.title(kind), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(PunchClock.mainLine(kind, block, now), Modifier.padding(top = 6.dp), color = Orange, fontSize = 18.sp)
+                    WorkBox(block, askDay?.let { mapOf(it to end) }.orEmpty())
+                    PunchClock.subLine(kind, block)?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp) }
+                    if (askDay != null) {
+                        Text(tr("วันนี้เลิกกี่โมง", "When do you finish today?"), Modifier.padding(top = 16.dp), color = Muted, fontSize = 14.sp)
+                        FlowRow(
+                            Modifier.padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // A time picked with the clock that is not one of the three shows as its own chip.
+                            (PunchClock.END_CHOICES + listOf(end).filter { it !in PunchClock.END_CHOICES }).forEach { t ->
+                                AskChip(hhmm(t.hour, t.minute), t == end) { pickEnd(askDay, t) }
+                            }
+                            AskChip(tr("เลือกเวลาเอง", "Pick a time"), false) { pickSystemTime(context, end) { pickEnd(askDay, it) } }
+                        }
                     }
-                    AskChip(tr("เลือกเวลาเอง", "Pick a time"), false) { pickSystemTime(context, end) { pickEnd(askDay, it) } }
                 }
             }
-            Spacer(Modifier.weight(1f))
             Pill(tr("ลงเวลาแล้ว", "Logged"), Orange, OnOrange, Modifier.fillMaxWidth(), onDone)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(PunchClock.snoozeLabel(snoozeMinutes), Grey, Ink, Modifier.weight(1f)) { onSnooze(snoozeMinutes) }
@@ -306,6 +318,41 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
                 },
                 onCancel = { sheet = false },
             )
+        }
+    }
+}
+
+/**
+ * The pieces of work the round is made of (owner's mock of 2026-12-21): each a name on the left ("O11 รอบ 3 จาก เพลง",
+ * "งานประจำ"), its hours on the right, and under a shift the calendar it came from. Read from the calendars when the
+ * reminder shows, and again when an end is picked ([picked], the end on the screen, which a try does not keep), so an
+ * all-day shift shows the end chosen. Nothing shows
+ * while it is read or when the calendars give none; a long list scrolls inside its box.
+ */
+@Composable
+private fun WorkBox(block: PunchClock.Block, picked: Map<LocalDate, LocalTime>) {
+    val context = LocalContext.current
+    var work by remember(block) { mutableStateOf(emptyList<PunchClock.Source>()) }
+    LaunchedEffect(block, picked) {
+        work = withContext(Dispatchers.IO) {
+            // The box is extra: a failure leaves the reminder up without it.
+            runCatching { Scheduler.punchWork(context, block, picked) }
+                .onFailure { Log.w("PunchActivity", "work box for ${block.encode()} could not be read", it) }
+                .getOrDefault(emptyList())
+        }
+    }
+    if (work.isEmpty()) return
+    Column(
+        Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(max = 168.dp).clip(RoundedCornerShape(14.dp))
+            .border(1.dp, ChipBorder, RoundedCornerShape(14.dp)).verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        work.forEachIndexed { i, s ->
+            Row(Modifier.fillMaxWidth().padding(top = if (i == 0) 0.dp else 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(PunchClock.workName(s), Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(PunchClock.workHours(s), color = Ink, fontSize = 14.sp)
+            }
+            PunchClock.workFrom(s)?.let { Text(it, color = Muted, fontSize = 12.sp) }
         }
     }
 }

@@ -16,6 +16,7 @@ import app.omnitask.model.RealDay
 import app.omnitask.model.Task
 import app.omnitask.ui.CalendarStyles
 import app.omnitask.ui.realDayFacts
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import java.time.ZoneId
@@ -266,6 +267,21 @@ object Scheduler {
         val input = readPunch(context, now, PunchClock.PREVIEW_READ_DAYS)
         if (!input.read) return null
         return PunchClock.preview(settings, input.events, input.profile, input.facts, PunchStore.state(context), now)
+    }
+
+    /**
+     * The pieces of work [block] is made of, for the box on the full-screen reminder ([PunchClock.work]), read the plan's
+     * way ([readPunch]) up to the day the round ends, with the ends kept and the ones [picked] on the screen. Empty when the calendars cannot be read: the job alone would
+     * be wrong for a round with a shift. Reads the calendars: not on the main thread.
+     */
+    fun punchWork(context: Context, block: PunchClock.Block, picked: Map<LocalDate, LocalTime> = emptyMap()): List<PunchClock.Source> {
+        val now = LocalDateTime.now()
+        val ahead = maxOf(PUNCH_READ_DAYS, block.end.date.toEpochDays() - now.date.toEpochDays() + 1L)
+        val input = readPunch(context, now, ahead)
+        if (!input.read) return emptyList()
+        val work = PunchClock.work(block, input.events, input.profile, input.facts, PunchStore.state(context).ends + picked)
+        if (work.isEmpty()) Log.w(TAG, "punch clock: no round starts at ${block.start} in the calendars now")
+        return work
     }
 
     /**
