@@ -41,6 +41,8 @@ object PunchLog {
         SCREEN_OPENED,
         /** "ลองเตือนตอนนี้" pressed, before the calendars are read for the try. */
         TRY_PRESSED,
+        /** The app opened with the full screen permission or the version changed since last time: [Entry.note] says how. */
+        APP_STATE,
     }
 
     /** One step at [at] of reminder [id], with the phone's state then ([state]) and a [note]. */
@@ -66,6 +68,26 @@ object PunchLog {
             "exact=${yn(Scheduler.canScheduleExact(context))}",
         ).joinToString(";")
     }
+
+    /**
+     * At every app start (owner's pick 3, 2026-12-22, "the full screen permission goes after every update"): keeps a
+     * step when the full screen permission or the app version is not what it was at the last start, so the settings'
+     * list shows when the permission went. Android 13 and below always say yes, so only the version can show there.
+     */
+    fun appStarted(context: Context) {
+        runCatching {
+            val p = prefs(context)
+            val full = if (PunchAlarm.canFullScreen(context)) "y" else "n"
+            val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+            val before = p.getString(KEY_SEEN, null)
+            val now = "$full $version"
+            if (before == now) return
+            p.edit().putString(KEY_SEEN, now).apply()
+            add(context, "punch-app", Step.APP_STATE, "before=${before ?: "-"} now=$now")
+        }.onFailure { Log.e(TAG, "could not keep the app state", it) }
+    }
+
+    private const val KEY_SEEN = "seen"
 
     private fun yn(b: Boolean?) = when (b) { true -> "y"; false -> "n"; null -> "?" }
 
@@ -149,6 +171,10 @@ object PunchLog {
                 else -> tr("ต่ำ", "low")
             })
             add(tr("เตือนตรงเวลา: ", "Exact alarms: ") + onOff("exact"))
+            // When the full screen permission or the version last changed between two app starts ([appStarted]).
+            entries.lastOrNull { it.step == Step.APP_STATE }?.let {
+                add(tr("สิทธิ์เต็มจอหรือรุ่นเปลี่ยนล่าสุด ", "Permission or version last changed ") + "${hms(it.at).take(5)} ${it.note}")
+            }
         }
         val unlockedPosted = Step.POSTED in has && fired?.state?.contains("locked=n") == true
         return Summary(title, lines, bad = opened == null && !unlockedPosted)

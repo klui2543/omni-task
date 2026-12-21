@@ -155,6 +155,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (reporting) return
         viewModel.resumed()
+        // Keeps when the full screen permission or the version changes, to tell when an update takes the permission away.
+        app.omnitask.notify.PunchLog.appStarted(this)
         // The watch's sleep may have come into Health Connect while the app was away (read at most every 10 minutes).
         lifecycleScope.launch { app.omnitask.ui.SleepMode.refresh(this@MainActivity) }
     }

@@ -57,8 +57,12 @@ object PunchCountdown {
             return
         }
         ensureChannel(context)
+        // A card that says the full screen permission is gone opens that permission's page; any other opens the app.
+        val toPermission = Build.VERSION.SDK_INT >= 34 && PunchAlarm.tryBlock(context) == PunchAlarm.TryBlock.NO_FULL_SCREEN
         val open = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            context, 0,
+            if (toPermission) app.omnitask.ui.fullScreenSettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            else Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val id = next.id
@@ -99,7 +103,7 @@ object PunchCountdown {
     fun problem(context: Context): String? = when (PunchAlarm.tryBlock(context)) {
         null, PunchAlarm.TryBlock.NOTIFICATIONS_OFF -> null
         PunchAlarm.TryBlock.CHANNEL_LOW -> tr("⚠ เตือนจะไม่เด้ง: ช่องแจ้งเตือนทาบบัตรถูกลดระดับ แตะเพื่อแก้", "⚠ The alarm will not pop up: its channel was turned down. Tap to fix")
-        PunchAlarm.TryBlock.NO_FULL_SCREEN -> tr("⚠ เตือนจะไม่เด้งเต็มจอ: ยังไม่ได้อนุญาตจอเต็ม แตะเพื่อแก้", "⚠ No full screen: not allowed yet. Tap to fix")
+        PunchAlarm.TryBlock.NO_FULL_SCREEN -> tr("⚠ เตือนจะไม่เด้งเต็มจอ: สิทธิ์เต็มจอหาย แตะเพื่อเปิดสิทธิ์", "⚠ No full screen: not allowed yet. Tap to fix")
         PunchAlarm.TryBlock.NO_EXACT -> tr("⚠ เตือนอาจมาช้า: ยังไม่ได้อนุญาตปลุกตรงเวลา แตะเพื่อแก้", "⚠ The alarm may be late: exact alarms not allowed. Tap to fix")
     }
 
