@@ -334,6 +334,7 @@ class PunchClockTest {
         assertEquals(listOf("IN 2026-12-23T10:00", "OUT 2026-12-23T16:30"), onDay(plan(emptyList(), "2026-12-23T10:00", read), "2026-12-23"))
     }
 
+    // CONTROL: passes before and after round 4 (which changed no shared main code); it pins switchedOn's use of onAt.
     @Test
     fun aPunchOutDueAfterTheSwitchWentOnRingsWhenTheCalendarsAreReadLater() {
         // On at 10:00 Monday, the calendars first read at 17:00: the punch out at 16:30 came after the switch went on,
@@ -341,6 +342,26 @@ class PunchClockTest {
         val s = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T17:00"), onAt = t("2026-12-21T10:00"))
         assertEquals(PunchClock.State(), s, "nothing that ends after 10:00 is skipped")
         assertEquals(listOf("OUT 2026-12-21T17:00"), onDay(plan(emptyList(), "2026-12-21T17:00", s), "2026-12-21"))
+    }
+
+    @Test
+    fun aPlanThatCouldNotReadTheCalendarsSkipsForItselfOnlyAndKeepsTheSwitchOnTime() {
+        // On at 17:00 Monday. At 17:05 the calendars cannot be read, so the plan has the day job only (as the phone
+        // plans then: no holidays, no shifts): its punch out at 16:30 was due before 17:00 and is skipped for this plan.
+        val onAt = t("2026-12-21T17:00")
+        val jobOnly = RealDay.Facts(job = RealDay.Job.WEEKDAYS)
+        val failed = PunchClock.planning(on, emptyList(), profile, jobOnly, PunchClock.State(), t("2026-12-21T17:05"), onAt, read = false)
+        assertTrue(PunchClock.plan(on, emptyList(), profile, jobOnly, failed.ringBy, t("2026-12-21T17:05")).none { it.block.start.date == day("2026-12-21") })
+        // Nothing of it is kept and the switch-on time is not settled, as the real round may end later.
+        assertEquals(PunchClock.State(), failed.keep, "the skip of a plan that did not read the calendars is not kept")
+        assertFalse(failed.settled)
+        // At 17:10 the calendars are read: a shift 16:30 to 20:30 makes Monday one round to 20:30, under the job's ids.
+        val shift = listOf(timed(1, shiftCal, "O9 รอบ 2 จาก พี่มิ้น", "2026-12-21T16:30", "2026-12-21T20:30"))
+        val read = PunchClock.planning(on, shift, profile, facts, failed.keep, t("2026-12-21T17:10"), onAt, read = true)
+        assertTrue(read.settled)
+        assertEquals(setOf("punch-in-2026-12-21T08:30"), read.keep.done, "only the punch in of the round running at 17:00 is skipped")
+        assertEquals(read.keep, read.ringBy)
+        assertEquals(listOf("OUT 2026-12-21T20:30"), onDay(plan(shift, "2026-12-21T17:10", read.ringBy), "2026-12-21"))
     }
 
     /**

@@ -282,6 +282,34 @@ object PunchClock {
         .filter { if (it.kind == Kind.IN) it.block.start <= onAt else it.block.end < onAt }
         .fold(state) { s, a -> s.logged(a.id) }
 
+    /**
+     * What a plan keeps ([keep]) and rings by ([ringBy]), and whether the switch-on time is [settled] (to be cleared).
+     * [ringBy] is [keep] unless the calendars were not read.
+     */
+    class Planning(val keep: State, val ringBy: State, val settled: Boolean)
+
+    /**
+     * Decides [Planning] for a plan at [now] from the kept [state], the switch-on time [onAt] not settled yet (null when
+     * none) and whether the calendars were [read]. Read: what was due at [onAt] counts as done ([switchedOn]) and is
+     * kept, [onAt] is settled, and what no plan needs is dropped by the rounds seen ([State.pruned]). Not read: the
+     * rounds seen are the day job's only, so only entries over [KEEP_DAYS] old go, and the skip at [onAt] holds for this
+     * plan only and is not kept, as a shift after the job keeps the job's punch out id with a later end; [onAt] stays
+     * for the first plan that reads the calendars.
+     */
+    fun planning(
+        settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+        onAt: LocalDateTime?, read: Boolean,
+    ): Planning {
+        if (read) {
+            val on = if (onAt != null) switchedOn(settings, events, profile, facts, state, now, onAt) else state
+            val keep = on.pruned(now, rounds(settings, events, profile, facts, on, now))
+            return Planning(keep, keep, settled = onAt != null)
+        }
+        val keep = state.pruned(now, emptyList())
+        val ringBy = if (onAt != null) switchedOn(settings, events, profile, facts, keep, now, onAt) else keep
+        return Planning(keep, ringBy, settled = false)
+    }
+
     // What the full-screen reminder says (the owner's mock, version 5).
 
     fun title(kind: Kind): String = if (kind == Kind.IN) tr("ทาบบัตรเข้างาน", "Punch in") else tr("ทาบบัตรออก", "Punch out")

@@ -34,7 +34,9 @@ import app.omnitask.time.*
  * again a snooze length later ([PunchClock.plan]) as a new notification, so it never goes quiet for good.
  * Besides the notification's own vibration (which follows the ringer), this object vibrates as an alarm, so silent
  * mode does not quiet it; it is the only owner of that vibration ([ring], [quiet], [cancel], [quietOrphans]), the full
- * screen included. It vibrates only while the notification can be on the screen.
+ * screen included. It vibrates only while the notification can be on the screen: checked when it shows, when the
+ * app's or the channel's notifications are turned off ([AlarmReceiver]), and at every plan, one of which comes about
+ * [RECHECK_SECONDS] after each show.
  */
 object PunchAlarm {
 
@@ -106,15 +108,28 @@ object PunchAlarm {
         // notification that is added.
         nm.cancel(id.hashCode())
         nm.notify(id.hashCode(), n)
-        // No vibration nobody can stop: with the app's notifications or this channel turned off, nothing is on the screen.
-        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
-        if (nm.areNotificationsEnabled() && channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE) {
+        // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
+        // full screen, it cannot come up on the screen.
+        if (canShow(context)) {
             ring(context, id, encoded)
+            // A notification gone within [POSTING_MS] is taken for gone only at a plan; this one-off rescan is one.
+            Scheduler.scheduleOneOff(context, PlannedAlarm(AlarmKind.RESCAN, now.plusSeconds(RECHECK_SECONDS), "punch-recheck"))
         } else {
-            Log.w(TAG, "punch alarm $id: notifications or the punch channel are turned off, so it cannot show; not vibrating")
+            Log.w(TAG, "punch alarm $id: notifications or the punch channel are turned off or down, so it cannot come up; not vibrating")
             quiet(id)
         }
         PunchStore.update(context) { it.showedAt(id, now) }
+    }
+
+    /**
+     * Whether the reminder can come up on the screen: the app's notifications on and the punch channel at high importance
+     * (heads-up and full screen). Android tells nothing when this changes but the block broadcasts ([AlarmReceiver]), so
+     * every plan checks it too ([quietOrphans]).
+     */
+    fun canShow(context: Context): Boolean {
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
+        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            channel != null && channel.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
     /** "ลงเวลาแล้ว": the round's alarm is over and rings no more. */
@@ -150,6 +165,9 @@ object PunchAlarm {
     /** A notification just posted may not be listed as active yet, so one rung this recently is not taken for gone. */
     private const val POSTING_MS = 10_000L
 
+    /** When the one-off rescan after [show] comes, past [POSTING_MS], so a notification gone at once is caught. */
+    private const val RECHECK_SECONDS = 15L
+
     /**
      * Vibrates for alarm [id] as an alarm, over and over, from the app (so the heads-up and silent mode vibrate too)
      * until [cancel]. Starts it afresh each time: the screen going off stops an app's vibration, so the full screen
@@ -184,25 +202,39 @@ object PunchAlarm {
     }
 
     /**
-     * At every plan: quiets each ringing alarm that is not in [keep] (the plan's alarms; empty with the switch off),
-     * was logged, is snoozed to a later time, or whose notification is no longer up, so no vibration is left that
-     * nothing on the screen can stop.
+     * At every plan: quiets each ringing alarm that is not in [keep] (the plan's alarms; empty with the switch off; null
+     * when the plan could not see every round, so none is taken for over by it), was logged, is snoozed to a later time,
+     * or whose notification is no longer up, so no vibration is left that nothing on the screen can stop. All of them
+     * when the reminder cannot come up any more ([canShow]).
      */
     @Synchronized
-    fun quietOrphans(context: Context, keep: Set<String>) = sweep(context) { it in keep }
+    fun quietOrphans(context: Context, keep: Set<String>?) = sweep(context) { keep == null || it in keep }
+
+    /** The app's or the punch channel's notifications were turned off: nothing can show, so every alarm goes quiet at once. */
+    @Synchronized
+    fun quietAll() {
+        ringing.keys.toList().forEach { id ->
+            Log.w(TAG, "punch alarm $id: quieted, notifications were turned off")
+            quiet(id)
+        }
+    }
 
     /**
      * Another alarm than [except] still ringing, with its round, for the full screen to show next instead of closing;
-     * null when none is. Orphans are quieted first, as in [quietOrphans].
+     * null when none is. One whose round cannot be read is passed over (its notification still has its buttons).
+     * Orphans are quieted first, as in [quietOrphans].
      */
     @Synchronized
-    fun nextRinging(context: Context, except: String): Pair<String, String>? {
+    fun nextRinging(context: Context, except: String): Pair<String, PunchClock.Block>? {
         sweep(context) { true }
-        return ringing.entries.firstOrNull { it.key != except && it.value.round != null }?.let { it.key to it.value.round!! }
+        return ringing.entries.firstNotNullOfOrNull { (id, r) ->
+            if (id == except) null else PunchClock.Block.decode(r.round)?.let { id to it }
+        }
     }
 
     private fun sweep(context: Context, live: (String) -> Boolean) {
         if (ringing.isEmpty()) return
+        if (!canShow(context)) return quietAll()
         val state = PunchStore.state(context)
         val now = LocalDateTime.now()
         val up = context.getSystemService(NotificationManager::class.java).activeNotifications

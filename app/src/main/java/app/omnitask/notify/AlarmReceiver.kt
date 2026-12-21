@@ -60,11 +60,23 @@ class AlarmReceiver : BroadcastReceiver() {
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
             // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
             Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
+            // The app's or a channel's notifications turned off or on (Android 9 and up; nothing comes below). Turned
+            // off, a punch reminder cannot show, so its vibration stops at once; the plan below goes on as on any wake.
+            NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED ->
+                if (punchBlocked(context, intent)) PunchAlarm.quietAll()
         }
         // Boot, package update and every alarm all end the same way: a fresh plan.
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
+    }
+
+    /** A block broadcast that leaves the punch reminder unable to show: the app's or the punch channel's, or any once [PunchAlarm.canShow] says so. */
+    private fun punchBlocked(context: Context, intent: Intent): Boolean {
+        val blocked = intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, false)
+        val ours = intent.action == NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED ||
+            intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) == PunchAlarm.CHANNEL
+        return (blocked && ours) || !PunchAlarm.canShow(context)
     }
 
     private fun onAlarm(context: Context, intent: Intent) {

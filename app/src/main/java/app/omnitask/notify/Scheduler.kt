@@ -185,9 +185,11 @@ object Scheduler {
      * The punch clock reminders ([PunchClock]), read from the calendars here even when event reminders are off, with
      * the same facts the today page plans with ([realDayFacts]). When the calendars cannot be read, or the phone has
      * no holiday calendar, the day job still rings (holidays included, as they are unknown) and the settings say so
-     * ([PunchStore.warning]) until both are fine again. Only a plan that read the calendars skips what was due when
-     * the switch was turned on, and drops what no plan needs any more by the rounds it sees. Every plan, the switch off
-     * included, quiets a vibration left on for a reminder that is over or no longer on the screen.
+     * ([PunchStore.warning]) until both are fine again. Every plan skips what was due when the switch was turned on,
+     * but only one that read the calendars keeps that skip, clears the switch-on time and drops what no plan needs any
+     * more by the rounds it sees ([PunchClock.planning]). Every plan, the switch off included, quiets a vibration left
+     * on for a reminder that is over or no longer on the screen; one that could not read the calendars does not take a
+     * reminder missing from its plan for over.
      */
     private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings): List<PlannedAlarm> {
         if (!settings.punchOn) {
@@ -229,20 +231,12 @@ object Scheduler {
             }
         }
         val onAt = PunchStore.switchedOnAt(context)
-        if (read && onAt != null) {
-            // Switched on since the last plan that read the calendars: what was due at that moment counts as done.
-            PunchStore.update(context) { PunchClock.switchedOn(settings, events, profile, facts, it, now, onAt) }
-            PunchStore.clearSwitchedOn(context)
-        }
-        // Without the calendars the rounds seen are the day job's only, so only entries over KEEP_DAYS old go then.
-        PunchStore.update(context) { s -> s.pruned(now, if (read) PunchClock.rounds(settings, events, profile, facts, s, now) else emptyList()) }
-        val kept = PunchStore.state(context)
-        // Switched on and the calendars not read since: the day job's plan skips what was due then as well, for this
-        // plan only. Nothing is kept and the switch-on time stays, so the first plan that reads the calendars decides
-        // by the real rounds (a shift after the job keeps the job's punch out id with a later end).
-        val state = if (!read && onAt != null) PunchClock.switchedOn(settings, events, profile, facts, kept, now, onAt) else kept
-        val alarms = PunchClock.plan(settings, events, profile, facts, state, now, PunchStore.snoozeMinutes(context))
-        PunchAlarm.quietOrphans(context, alarms.map { it.id }.toSet())
+        lateinit var planning: PunchClock.Planning
+        PunchStore.update(context) { s -> PunchClock.planning(settings, events, profile, facts, s, now, onAt, read).also { planning = it }.keep }
+        if (planning.settled) PunchStore.clearSwitchedOn(context)
+        val alarms = PunchClock.plan(settings, events, profile, facts, planning.ringBy, now, PunchStore.snoozeMinutes(context))
+        // Without the calendars the plan has the day job only, so a shift reminder ringing is not taken for over.
+        PunchAlarm.quietOrphans(context, if (read) alarms.map { it.id }.toSet() else null)
         return alarms.map { a -> PlannedAlarm(AlarmKind.PUNCH, a.at, a.id, PunchClock.title(a.kind), a.block.encode()) }
     }
 

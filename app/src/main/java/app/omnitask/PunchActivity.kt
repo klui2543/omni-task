@@ -99,7 +99,9 @@ class PunchActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val bars = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        if (!read(intent)) {
+        // Recreated (fold, dark mode, process restored) from an intent whose reminder was logged meanwhile: another
+        // still ringing shows instead, as in [close].
+        if (!read(intent) && !showNext(intent?.getStringExtra(Scheduler.EXTRA_ID).orEmpty())) {
             finish()
             return
         }
@@ -115,10 +117,13 @@ class PunchActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         // Another reminder while this one is up (the punch out of a short round), or this one ringing again: show
-        // the newer one and vibrate afresh.
-        if (read(intent)) vibrate()
+        // the newer one and vibrate afresh. The activity's intent always names the reminder shown, so a recreation
+        // shows that one; an intent that cannot be shown leaves both as they are.
+        if (read(intent)) {
+            setIntent(intent)
+            vibrate()
+        }
     }
 
     override fun onStart() {
@@ -176,15 +181,23 @@ class PunchActivity : ComponentActivity() {
         val id = shown?.first
         if (id != null) {
             PunchAlarm.quiet(id)
-            val next = PunchAlarm.nextRinging(this, id)
-            val block = next?.let { PunchClock.Block.decode(it.second) }
-            if (next != null && block != null) {
-                shown = next.first to block
+            if (showNext(id)) {
                 vibrate()
                 return
             }
         }
         finishAndRemoveTask()
+    }
+
+    /**
+     * Shows another reminder than [except] still ringing ([PunchAlarm.nextRinging]), with the activity's intent set to
+     * it, so a recreation (fold, dark mode, process restored) shows it again rather than the one that is over.
+     */
+    private fun showNext(except: String): Boolean {
+        val (id, block) = PunchAlarm.nextRinging(this, except) ?: return false
+        shown = id to block
+        setIntent(PunchActivity.intent(this, id, block.encode()))
+        return true
     }
 
     companion object {
