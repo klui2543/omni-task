@@ -120,9 +120,9 @@ class AlarmReceiver : BroadcastReceiver() {
                 ),
             )
             AlarmKind.PUNCH -> {
+                // The note is when it was set to come (epoch millis, empty when unknown), for the settings to show beside when it came.
                 val setFor = intent.getLongExtra(Scheduler.EXTRA_AT, 0L)
-                val late = if (setFor > 0) "${(System.currentTimeMillis() - setFor) / 1000}s late" else "set time unknown"
-                PunchLog.add(context, id, PunchLog.Step.FIRED, late)
+                PunchLog.add(context, id, PunchLog.Step.FIRED, if (setFor > 0) setFor.toString() else "")
                 PunchAlarm.show(context, id, text)
             }
             AlarmKind.RESCAN -> Unit
