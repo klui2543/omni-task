@@ -287,6 +287,48 @@ object PunchClock {
     }
 
     /**
+     * The card in the notification shade (owner's pick ก, 2026-12-21): the next punch not logged, with the time to count
+     * down to ([target]: the round's start for a punch in, its end for a punch out) and when its alarm rings ([ringAt]:
+     * the snooze if there is one, else the lead before the start, or the end). One whose round is over ([plan]'s
+     * stale rule) is left out, and so is a punch out whose end is still to be asked on the punch-in screen (no time to
+     * count to). The earliest target first, so a round whose punch in is not logged shows that, then its punch out.
+     * Null when the switch is off or nothing is ahead.
+     */
+    data class Next(val kind: Kind, val block: Block, val target: LocalDateTime, val ringAt: LocalDateTime) {
+        val id: String get() = block.id(kind)
+    }
+
+    fun next(
+        settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+    ): Next? {
+        if (!settings.punchOn) return null
+        val lead = lead(settings).toLong()
+        return rounds(settings, events, profile, facts, state, now).flatMap { b ->
+            Kind.entries.mapNotNull { kind ->
+                if (isLogged(b, kind, state)) return@mapNotNull null
+                if (kind == Kind.OUT && b.askDay != null && b.askDay !in state.ends) return@mapNotNull null
+                val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
+                if (now >= stale) return@mapNotNull null
+                val target = if (kind == Kind.IN) b.start else b.end
+                val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
+                Next(kind, b, target, ringAt)
+            }
+        }.minByOrNull { it.target }
+    }
+
+    /** The card's title: "ทาบบัตรเข้างาน 08:00" or "ทาบบัตรออก 16:30". */
+    fun nextTitle(n: Next): String = title(n.kind) + " " + hm(n.target)
+
+    /** The card's second line when the alarm is set: "เตือนตั้งแล้ว ดัง 07:50 (ล่วงหน้า 10 นาที)", the lead only for a punch in. */
+    fun nextArmed(n: Next, now: LocalDateTime): String {
+        val at = hm(n.ringAt)
+        if (n.ringAt <= now) return tr("✓ เตือนดังแล้ว รอลงเวลา", "✓ Alarm has rung, waiting for the punch")
+        val ahead = ChronoUnit.MINUTES.between(n.ringAt, n.target)
+        return if (n.kind == Kind.IN && ahead > 0) tr("✓ เตือนตั้งแล้ว ดัง $at (ล่วงหน้า $ahead นาที)", "✓ Alarm set for $at ($ahead min ahead)")
+        else tr("✓ เตือนตั้งแล้ว ดัง $at", "✓ Alarm set for $at")
+    }
+
+    /**
      * The rounds [plan] looks at, at [now]: from yesterday, for a round still running or a punch out still due, and far
      * enough ahead for the lead. [State.pruned] keeps what these need.
      */

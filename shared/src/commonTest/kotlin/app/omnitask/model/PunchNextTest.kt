@@ -1,0 +1,71 @@
+package app.omnitask.model
+
+import app.omnitask.notify.NotifySettings
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.datetime.LocalDateTime
+
+/** The notification card's next punch ([PunchClock.next]): December 2026, the 21st a Monday, the day job 08:30 to 16:30, lead 60. */
+class PunchNextTest {
+    private val on = NotifySettings(punchOn = true)
+    private val facts = RealDay.Facts(job = RealDay.Job.WEEKDAYS)
+    private val profile = Profile(exists = true)
+
+    @BeforeTest
+    fun thai() {
+        Lang.english = false
+    }
+
+    private fun t(s: String) = LocalDateTime.parse(s)
+    private fun next(now: String, state: PunchClock.State = PunchClock.State(), settings: NotifySettings = on) =
+        PunchClock.next(settings, emptyList(), profile, facts, state, t(now))
+
+    @Test
+    fun beforeWorkTheCardCountsDownToPunchIn() {
+        val n = next("2026-12-21T06:00")!!
+        assertEquals(PunchClock.Kind.IN, n.kind)
+        assertEquals(t("2026-12-21T08:30"), n.target)
+        assertEquals(t("2026-12-21T07:30"), n.ringAt)
+        assertEquals("ทาบบัตรเข้างาน 08:30", PunchClock.nextTitle(n))
+        assertEquals("✓ เตือนตั้งแล้ว ดัง 07:30 (ล่วงหน้า 60 นาที)", PunchClock.nextArmed(n, t("2026-12-21T06:00")))
+    }
+
+    @Test
+    fun punchedInEarlyMovesTheCardToPunchOut() {
+        val inId = next("2026-12-21T06:00")!!.id
+        val n = next("2026-12-21T06:05", PunchClock.State().logged(inId))!!
+        assertEquals(PunchClock.Kind.OUT, n.kind)
+        assertEquals(t("2026-12-21T16:30"), n.target)
+        assertEquals("✓ เตือนตั้งแล้ว ดัง 16:30", PunchClock.nextArmed(n, t("2026-12-21T06:05")))
+    }
+
+    @Test
+    fun notPunchedInAfterTheStartStaysOnPunchIn() {
+        val n = next("2026-12-21T09:00")!!
+        assertEquals(PunchClock.Kind.IN, n.kind)
+        assertEquals("✓ เตือนดังแล้ว รอลงเวลา", PunchClock.nextArmed(n, t("2026-12-21T09:00")))
+    }
+
+    @Test
+    fun aSnoozeIsTheRingTime() {
+        val id = next("2026-12-21T07:40")!!.id
+        val n = next("2026-12-21T07:40", PunchClock.State().snooze(id, t("2026-12-21T07:50")))!!
+        assertEquals(t("2026-12-21T07:50"), n.ringAt)
+    }
+
+    @Test
+    fun switchOffOrAllLoggedHasNoCard() {
+        assertNull(next("2026-12-21T06:00", settings = NotifySettings(punchOn = false)))
+        // The weekend has no round: the card waits for Monday.
+        assertEquals(t("2026-12-28T08:30"), next("2026-12-26T06:00")!!.target)
+    }
+
+    @Test
+    fun aNextDayCardAfterTheDayIsDone() {
+        val s = PunchClock.State().logged("punch-in-2026-12-21T08:30").logged("punch-out-2026-12-21T08:30")
+        val n = next("2026-12-21T17:00", s)!!
+        assertEquals(t("2026-12-22T08:30"), n.target)
+    }
+}

@@ -49,3 +49,8 @@
 วิดเจ็ตหลายวันกับเลขา: วาดในแอปแบบค้างไว้ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | internal object LiveWidgets
 เตือนทาบบัตร: กล่องรายละเอียดงานบนจอเตือน | app/src/main/java/app/omnitask/PunchActivity.kt | private fun WorkBox(
 เตือนทาบบัตร: อ่านงานของรอบ | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun work(
+# Klui เลือก 21 ธ.ค. "ก. การ์ดเดียว ขึ้นตลอด": การ์ดนับถอยหลังทาบบัตรในแถบแจ้งเตือน มีปุ่มทาบแล้ว
+เตือนทาบบัตร: การ์ดนับถอยหลังในแถบแจ้งเตือน | app/src/main/java/app/omnitask/notify/PunchCountdown.kt | object PunchCountdown
+เตือนทาบบัตร: การ์ดนับถอยหลังมีปุ่มทาบแล้ว | app/src/main/java/app/omnitask/notify/PunchCountdown.kt | tr("ทาบแล้ว"
+เตือนทาบบัตร: ทุกแผนเตือนอัปเดตการ์ดนับถอยหลัง | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchCountdown.update(
+เตือนทาบบัตร: หาทาบบัตรถัดไปของการ์ด | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun next(
