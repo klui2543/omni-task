@@ -185,28 +185,38 @@ object Scheduler {
      * The punch clock reminders ([PunchClock]), read from the calendars here even when event reminders are off, with
      * the same facts the today page plans with ([realDayFacts]). When the calendars cannot be read, or the phone has
      * no holiday calendar, the day job still rings (holidays included, as they are unknown) and the settings say so
-     * ([PunchStore.warning]) until both are fine again.
+     * ([PunchStore.warning]) until both are fine again. Only a plan that read the calendars skips what was due when
+     * the switch was turned on, and drops what no plan needs any more by the rounds it sees.
      */
     private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings): List<PlannedAlarm> {
         if (!settings.punchOn) return emptyList()
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
         var events = emptyList<CalendarEvent>()
         var facts = RealDay.Facts(job = RealDay.Job.WEEKDAYS)
+        var read = false
         if (!CalendarReader.hasPermission(context)) {
             Log.w(TAG, "punch clock: no calendar permission, planning the day job only")
             PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
         } else {
             try {
-                val from = now.date.minusDays(3)
+                // Far enough back for a round of many days to keep its first start ([PunchClock.blocks]).
+                val from = now.date.minusDays(PunchClock.READ_BACK_DAYS)
                 val to = now.date.plusDays(4)
                 val calendars = CalendarReader.calendars(context)
-                CalendarStyles.load(context)
-                facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
-                // Shift calendars are read even when switched off in Omni's calendar list: a shift must still ring.
-                val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
-                else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars)
-                events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay()) + shifts)
-                PunchStore.setWarning(context, if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
+                if (calendars.isEmpty()) {
+                    // The list itself could not be read (CalendarReader gives an empty list then): shifts are unknown.
+                    Log.w(TAG, "punch clock: the calendar list came back empty, planning the day job only")
+                    PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
+                } else {
+                    CalendarStyles.load(context)
+                    facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
+                    // Shift calendars are read even when switched off in Omni's calendar list: a shift must still ring.
+                    val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
+                    else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars)
+                    events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay()) + shifts)
+                    PunchStore.setWarning(context, if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
+                    read = true
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "punch clock: could not read the calendars, planning the day job only", e)
                 PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
@@ -214,11 +224,15 @@ object Scheduler {
                 facts = RealDay.Facts(job = RealDay.Job.WEEKDAYS)
             }
         }
-        // Just switched on: punches already due are counted as done, so only the ones ahead ring.
-        if (PunchStore.skipPastPending(context)) {
-            PunchStore.update(context) { PunchClock.switchedOn(settings, events, profile, facts, it, now) }
-            PunchStore.clearSkipPast(context)
+        if (read) {
+            // Switched on since the last plan that read the calendars: what was due at that moment counts as done.
+            PunchStore.switchedOnAt(context)?.let { onAt ->
+                PunchStore.update(context) { PunchClock.switchedOn(settings, events, profile, facts, it, now, onAt) }
+                PunchStore.clearSwitchedOn(context)
+            }
         }
+        // Without the calendars the rounds seen are the day job's only, so only entries over KEEP_DAYS old go then.
+        PunchStore.update(context) { s -> s.pruned(now, if (read) PunchClock.rounds(settings, events, profile, facts, s, now) else emptyList()) }
         return PunchClock.plan(settings, events, profile, facts, PunchStore.state(context), now, PunchStore.snoozeMinutes(context)).map { a ->
             PlannedAlarm(AlarmKind.PUNCH, a.at, a.id, PunchClock.title(a.kind), a.block.encode())
         }

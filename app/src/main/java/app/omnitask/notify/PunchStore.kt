@@ -2,6 +2,7 @@ package app.omnitask.notify
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import app.omnitask.model.PunchClock
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.time.*
@@ -15,10 +16,11 @@ import app.omnitask.time.*
  */
 object PunchStore {
 
+    private const val TAG = "PunchStore"
     private const val PREFS = "omni-punch"
     private const val KEY_ON = "on"
     private const val KEY_LEAD = "leadMinutes"
-    private const val KEY_SKIP_PAST = "skipPast"
+    private const val KEY_SWITCHED_ON = "switchedOnAt"
     private const val KEY_STATE = "state"
     private const val KEY_SNOOZE = "snoozeMinutes"
     private const val KEY_SHIFT_WORDS = "shiftWords"
@@ -40,8 +42,9 @@ object PunchStore {
     fun leadMinutes(context: Context): Int = prefs(context).getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD)
 
     /**
-     * Keeps the switch and the lead. Turning the switch on marks the next plan to count punches already due as done
-     * ([PunchClock.switchedOn]), so a round already running does not ring at once.
+     * Keeps the switch and the lead. Turning the switch on keeps when it was turned on, for the first plan that reads
+     * the calendars to count as done only the punch in of a round that had already started then and a punch out whose
+     * time had already passed ([PunchClock.switchedOn]); every other punch rings, one whose lead has passed included.
      */
     @Synchronized
     fun saveSwitch(context: Context, on: Boolean, leadMinutes: Int) {
@@ -50,25 +53,37 @@ object PunchStore {
         val edit = p.edit()
         if (p.getBoolean(KEY_ON, false) != on) edit.putBoolean(KEY_ON, on)
         if (p.getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD) != leadMinutes) edit.putInt(KEY_LEAD, leadMinutes)
-        if (turnedOn) edit.putBoolean(KEY_SKIP_PAST, true)
-        if (!on) edit.remove(KEY_SKIP_PAST)
+        if (turnedOn) edit.putString(KEY_SWITCHED_ON, LocalDateTime.now().toString())
+        if (!on) edit.remove(KEY_SWITCHED_ON)
         edit.commit()
     }
 
-    /** Whether the switch was just turned on and the plan has not yet skipped the punches already due. */
-    fun skipPastPending(context: Context): Boolean = prefs(context).getBoolean(KEY_SKIP_PAST, false)
+    /**
+     * When the switch was turned on, while no plan has read the calendars since (a plan that could not read them
+     * keeps it for the next one); null otherwise.
+     */
+    fun switchedOnAt(context: Context): LocalDateTime? {
+        val kept = prefs(context).getString(KEY_SWITCHED_ON, null) ?: return null
+        return runCatching { LocalDateTime.parse(kept) }
+            .onFailure {
+                Log.w(TAG, "punch switch-on time '$kept' cannot be read; nothing is skipped", it)
+                clearSwitchedOn(context)
+            }
+            .getOrNull()
+    }
 
-    fun clearSkipPast(context: Context) {
-        prefs(context).edit().remove(KEY_SKIP_PAST).commit()
+    fun clearSwitchedOn(context: Context) {
+        prefs(context).edit().remove(KEY_SWITCHED_ON).commit()
     }
 
     fun state(context: Context): PunchClock.State = PunchClock.State.parse(prefs(context).getString(KEY_STATE, null))
 
-    /** Changes the kept state, dropping rounds over [PunchClock.KEEP_DAYS] old so it stays small. */
+    /** Changes the kept state. What no plan needs any more is dropped by the plan ([PunchClock.State.pruned]). */
     @Synchronized
     fun update(context: Context, change: (PunchClock.State) -> PunchClock.State) {
-        val next = change(state(context)).pruned(LocalDateTime.now())
-        prefs(context).edit().putString(KEY_STATE, next.render()).commit()
+        val kept = state(context)
+        val next = change(kept)
+        if (next != kept) prefs(context).edit().putString(KEY_STATE, next.render()).commit()
     }
 
     /** After a reboot no reminder is on the screen any more: ones not logged ring again at the next plan. */

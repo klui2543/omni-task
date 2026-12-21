@@ -323,10 +323,6 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                     )
                     Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
                 }
-                // A number out of range is not kept: say the range while it is in the field.
-                if (typed.isNotEmpty() && typed.toIntOrNull()?.let { it in 1..PunchClock.MAX_MINUTES } != true) {
-                    Text(tr("1 ถึง ${PunchClock.MAX_MINUTES} นาที", "1 to ${PunchClock.MAX_MINUTES} min"), Modifier.padding(bottom = 8.dp), color = C.amber, fontSize = TS.caption)
-                }
                 warning?.let { w ->
                     Text(
                         when (w) {

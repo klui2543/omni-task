@@ -35,8 +35,18 @@ object PunchClock {
     const val HORIZON_HOURS = 48L
     /** A punch out nobody tapped still rings (after a reboot, say) for this long after the round ended. */
     const val LATE_OUT_HOURS = 12L
-    /** What is kept on the phone is dropped once its round started this many days ago. */
-    const val KEEP_DAYS = 3L
+    /**
+     * A round running into the planned days is looked for this many days back at most: a chain of shifts and day jobs
+     * longer than this starts (and takes its ids from) the cut.
+     */
+    const val MAX_BACK_DAYS = 7L
+    /** The calendars are read this many days before today, enough for the plan's yesterday and [MAX_BACK_DAYS] before it. */
+    const val READ_BACK_DAYS = MAX_BACK_DAYS + 2
+    /**
+     * What is kept for a round the plan no longer sees (a calendar that could not be read, a round moved) is dropped
+     * once the round started this many days ago, past any round a plan can still reach ([READ_BACK_DAYS]).
+     */
+    const val KEEP_DAYS = READ_BACK_DAYS + 1
 
     enum class Kind { IN, OUT }
 
@@ -86,11 +96,22 @@ object PunchClock {
         fun snooze(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until))
         fun endOn(day: LocalDate, time: LocalTime) = copy(ends = ends + (day to time))
 
-        /** Without the entries of rounds that started more than [KEEP_DAYS] ago, so the store stays small. */
-        fun pruned(now: LocalDateTime): State {
+        /**
+         * Without what no plan needs any more, so the store stays small. An entry of a round in [rounds] (the rounds the
+         * plan sees now, [PunchClock.rounds]) is kept until the round is stale (its end plus [LATE_OUT_HOURS]), however
+         * long ago it started; an entry of any other round once it started [KEEP_DAYS] ago. The end picked for a day is
+         * kept while a round in [rounds] covers that day, or for [KEEP_DAYS].
+         */
+        fun pruned(now: LocalDateTime, rounds: List<Block>): State {
             val cut = now.minusDays(KEEP_DAYS)
-            fun keep(id: String) = startOf(id)?.let { it >= cut } ?: false
-            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys { it >= cut.date })
+            val byStart = rounds.associateBy { it.start }
+            fun keep(id: String): Boolean {
+                val start = startOf(id) ?: return false
+                val round = byStart[start] ?: return start >= cut
+                return now < round.end.plusHours(LATE_OUT_HOURS)
+            }
+            fun keepEnd(d: LocalDate) = d >= cut.date || rounds.any { d >= it.start.date && d <= it.end.date }
+            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys(::keepEnd))
         }
 
         /** One entry a line: "done ID", "shown ID TIME", "snooze ID TIME", "end DAY HH:MM". */
@@ -136,9 +157,10 @@ object PunchClock {
     /**
      * The rounds that have any part from [from] to [to] (both days included). Events of calendars labelled as someone
      * else's are left out. [ends]: the end the owner picked for the all-day shift of each day.
-     * The pieces are built from a day before the earliest shift that reaches into the range, so a round that began
-     * before [from] (the job, a night shift, the job again) keeps its first start, and its ids, whatever day it is
-     * planned on.
+     * The pieces are built from a day before the earliest shift that reaches into the range, and further back a day
+     * at a time while the first round still starts on the first day built (up to [MAX_BACK_DAYS] before [from]), so a
+     * round that began before [from] (the job, a night shift, all-day shifts, the job again) keeps its first start, and
+     * its ids, whatever day it is planned on.
      */
     fun blocks(
         from: LocalDate, to: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts,
@@ -151,28 +173,40 @@ object PunchClock {
         fun lastDay(e: CalendarEvent) = maxOf(e.begin.date, e.end.minusNanos(1).date)
         fun reaches(e: CalendarEvent, lo: LocalDateTime, hi: LocalDateTime) =
             if (e.allDay) lastDay(e) >= lo.date && e.begin.date < hi.date else e.end > e.begin && e.end > lo && e.begin < hi
+        fun inRange(b: Block) = b.end > rangeStart && b.start < rangeEnd
+        fun build(first: LocalDate): List<Block> {
+            val lo = first.atStartOfDay()
+            val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= to }.toList()
+            val pieces = ArrayList<Piece>()
+            facts.job?.let { job ->
+                days.filter { RealDay.jobOn(it, events, facts) }.forEach { d -> pieces += Piece(d.atTime(job.from), d.atTime(job.to), false, null) }
+            }
+            shifts.filter { reaches(it, lo, rangeEnd) }.forEach { e ->
+                if (!e.allDay) {
+                    pieces += Piece(e.begin, e.end, true, null)
+                    return@forEach
+                }
+                days.filter { it >= e.begin.date && it <= lastDay(e) }.forEach { d ->
+                    val start = d.atTime(ALL_DAY_START)
+                    var end = d.atTime(ends[d] ?: DEFAULT_END)
+                    // An end at or before the start is the night after (00:30).
+                    if (end <= start) end = end.plusDays(1)
+                    pieces += Piece(start, end, true, d)
+                }
+            }
+            return merge(pieces)
+        }
         val earliest = shifts.filter { reaches(it, rangeStart, rangeEnd) }.minOfOrNull { it.begin.date }
-        val first = minOf(from, earliest ?: from).minusDays(1)
-        val lo = first.atStartOfDay()
-        val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= to }.toList()
-        val pieces = ArrayList<Piece>()
-        facts.job?.let { job ->
-            days.filter { RealDay.jobOn(it, events, facts) }.forEach { d -> pieces += Piece(d.atTime(job.from), d.atTime(job.to), false, null) }
+        val floor = from.minusDays(MAX_BACK_DAYS)
+        var first = minOf(from, earliest ?: from).minusDays(1)
+        while (true) {
+            val merged = build(first)
+            // Only the first round can run on from a day before the ones built; once it starts after the first day,
+            // nothing earlier joins it.
+            val head = merged.firstOrNull(::inRange)
+            if (head == null || head.start.date > first || first <= floor) return merged.filter(::inRange)
+            first = first.minusDays(1)
         }
-        shifts.filter { reaches(it, lo, rangeEnd) }.forEach { e ->
-            if (!e.allDay) {
-                pieces += Piece(e.begin, e.end, true, null)
-                return@forEach
-            }
-            days.filter { it >= e.begin.date && it <= lastDay(e) }.forEach { d ->
-                val start = d.atTime(ALL_DAY_START)
-                var end = d.atTime(ends[d] ?: DEFAULT_END)
-                // An end at or before the start is the night after (00:30).
-                if (end <= start) end = end.plusDays(1)
-                pieces += Piece(start, end, true, d)
-            }
-        }
-        return merge(pieces).filter { it.end > rangeStart && it.start < rangeEnd }
     }
 
     /** Pieces that touch or overlap (no gap) are one round. */
@@ -214,9 +248,7 @@ object PunchClock {
         val lead = lead(settings).toLong()
         val again = minutes(snoozeMinutes, DEFAULT_SNOOZE).toLong()
         val horizon = now.plusHours(HORIZON_HOURS)
-        // From yesterday, for a round still running or a punch out still due; far enough ahead for the lead.
-        val blocks = blocks(now.date.minusDays(1), horizon.plusMinutes(lead).date, events, profile, facts, state.ends)
-        return blocks.flatMap { b ->
+        return rounds(settings, events, profile, facts, state, now).flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 val id = b.id(kind)
                 if (id in state.done) return@mapNotNull null
@@ -232,12 +264,23 @@ object PunchClock {
     }
 
     /**
-     * The switch was just turned on at [now]: punches already due (a round running, a punch out past) are counted as
-     * done, so only the ones still ahead ring. [settings] has the switch on.
+     * The rounds [plan] looks at, at [now]: from yesterday, for a round still running or a punch out still due, and far
+     * enough ahead for the lead. [State.pruned] keeps what these need.
+     */
+    fun rounds(settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime): List<Block> =
+        blocks(now.date.minusDays(1), now.plusHours(HORIZON_HOURS).plusMinutes(lead(settings).toLong()).date, events, profile, facts, state.ends)
+
+    /**
+     * The switch was turned on at [onAt] and the calendars are read at [now]: the punch in of a round that had already
+     * started, and a punch out whose time had already passed, are counted as done. Everything else rings, a punch in
+     * whose lead has passed but whose round has not started included. [settings] has the switch on.
      */
     fun switchedOn(
         settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
-    ): State = plan(settings, events, profile, facts, state, now).filter { it.at <= now }.fold(state) { s, a -> s.logged(a.id) }
+        onAt: LocalDateTime = now,
+    ): State = plan(settings, events, profile, facts, state, now)
+        .filter { if (it.kind == Kind.IN) it.block.start <= onAt else it.block.end < onAt }
+        .fold(state) { s, a -> s.logged(a.id) }
 
     // What the full-screen reminder says (the owner's mock, version 5).
 

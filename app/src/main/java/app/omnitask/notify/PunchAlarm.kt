@@ -8,8 +8,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -25,7 +30,9 @@ import app.omnitask.time.*
  * The punch clock reminder (owner's mock, look ก): a notification that opens [PunchActivity] full screen, on the lock
  * screen too, and vibrates over and over with no sound until "ลงเวลาแล้ว" or "เลื่อน N นาที" is tapped, on the screen
  * or on the notification when it comes as a heads-up. Swiping it away counts as a snooze, and one left untapped rings
- * again a snooze length later ([PunchClock.plan]), so it never goes quiet for good.
+ * again a snooze length later ([PunchClock.plan]) as a new notification, so it never goes quiet for good.
+ * Besides the notification's own vibration (which follows the ringer), this object vibrates as an alarm, so silent
+ * mode does not quiet it; it is the only owner of that vibration ([ring], [cancel]), the full screen included.
  */
 object PunchAlarm {
 
@@ -35,7 +42,7 @@ object PunchAlarm {
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
     const val EXTRA_MINUTES = "minutes"
 
-    /** The buzz, over and over: the notification's and the full screen's own ([PunchActivity]). */
+    /** The buzz, over and over: the notification's and the alarm vibration's ([ring]). */
     val VIBRATION = longArrayOf(0, 800, 400, 800, 400)
 
     fun ensureChannel(context: Context) {
@@ -94,7 +101,12 @@ object PunchAlarm {
         val n = b.build()
         // Vibrates again and again until the notification is cancelled.
         n.flags = n.flags or Notification.FLAG_INSISTENT
-        NotificationManagerCompat.from(context).notify(id.hashCode(), n)
+        val nm = NotificationManagerCompat.from(context)
+        // A ring again is a new notification, not an update of the one up: Android opens the full screen only for a
+        // notification that is added.
+        nm.cancel(id.hashCode())
+        nm.notify(id.hashCode(), n)
+        ring(context, id)
         PunchStore.update(context) { it.showedAt(id, now) }
     }
 
@@ -114,11 +126,59 @@ object PunchAlarm {
     /** Ids whose reminder was just logged or snoozed, so a [PunchActivity] showing one of them closes too. */
     val closed = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    /** Takes the notification down, which stops its vibration, and closes the full screen showing it. */
+    /** Takes the notification down, which stops its vibration, stops the alarm vibration for it, and closes the full screen showing it. */
     fun cancel(context: Context, id: String) {
         NotificationManagerCompat.from(context).cancel(id.hashCode())
+        quiet(id)
         closed.tryEmit(id)
     }
+
+    /** The alarms whose vibration is on, and the vibrator doing it; only [ring] and [quiet] change them. */
+    private val ringing = HashSet<String>()
+    private var vibrator: Vibrator? = null
+
+    /**
+     * Vibrates for alarm [id] as an alarm, over and over, from the app (so the heads-up and silent mode vibrate too)
+     * until [cancel]. Starts it afresh each time: the screen going off stops an app's vibration, so the full screen
+     * calls this again when it comes back ([PunchActivity]).
+     */
+    @Synchronized
+    fun ring(context: Context, id: String) {
+        ringing += id
+        vibrator?.cancel()
+        vibrator = null
+        val v = systemVibrator(context.applicationContext)
+        if (v == null || !v.hasVibrator()) {
+            Log.w(TAG, "punch alarm $id: this phone has no vibrator to use")
+            return
+        }
+        val effect = VibrationEffect.createWaveform(VIBRATION, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            vibrateAsAlarm(v, effect)
+        }
+        vibrator = v
+    }
+
+    /** Alarm [id] was logged or snoozed: the vibration stops once no other alarm is ringing. */
+    @Synchronized
+    private fun quiet(id: String) {
+        ringing -= id
+        if (ringing.isNotEmpty()) return
+        vibrator?.cancel()
+        vibrator = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrateAsAlarm(v: Vibrator, effect: VibrationEffect) {
+        v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun systemVibrator(context: Context): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        else context.getSystemService(Vibrator::class.java)
 
     /** Tells [AlarmReceiver] to log or snooze alarm [id]; [minutes] 0 means the snooze picked last. */
     fun intent(context: Context, action: String, id: String, minutes: Int = 0): Intent =

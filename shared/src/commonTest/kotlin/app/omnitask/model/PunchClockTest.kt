@@ -230,9 +230,9 @@ class PunchClockTest {
             .snooze("punch-out-2026-12-26T08:30", t("2026-12-27T00:40"))
             .endOn(day("2026-12-26"), LocalTime.of(0, 30))
         assertEquals(s, PunchClock.State.parse(s.render()))
-        // Rounds over three days old are dropped; newer ones stay.
-        val old = s.logged("punch-in-2026-12-20T08:30").endOn(day("2026-12-20"), LocalTime.of(20, 30))
-        assertEquals(s, old.pruned(t("2026-12-27T09:00")))
+        // Rounds the plan no longer sees are dropped once they started KEEP_DAYS (10) ago; newer ones stay.
+        val old = s.logged("punch-in-2026-12-15T08:30").endOn(day("2026-12-15"), LocalTime.of(20, 30))
+        assertEquals(s, old.pruned(t("2026-12-27T09:00"), emptyList()))
     }
 
     @Test
@@ -323,5 +323,59 @@ class PunchClockTest {
         assertEquals(listOf("IN 2026-12-22T07:30", "OUT 2026-12-22T16:30"), onDay(after, "2026-12-22"))
         // Before anything is due, nothing is skipped.
         assertEquals(PunchClock.State(), PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T06:00")))
+        // On at 08:00: the lead (07:30) has passed but the round starts at 08:30, so its punch in is not skipped and rings now.
+        val lead = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T08:00"))
+        assertEquals(PunchClock.State(), lead)
+        assertEquals(listOf("IN 2026-12-21T08:00", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T08:00", lead), "2026-12-21"))
+        // On at 06:00 Monday, the calendars first read at 10:00 Wednesday: only what was due at 06:00 Monday is skipped,
+        // so Wednesday's punch in still rings.
+        val read = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-23T10:00"), onAt = t("2026-12-21T06:00"))
+        assertEquals(PunchClock.State(), read)
+        assertEquals(listOf("IN 2026-12-23T10:00", "OUT 2026-12-23T16:30"), onDay(plan(emptyList(), "2026-12-23T10:00", read), "2026-12-23"))
+    }
+
+    /**
+     * Four days in one round: the job Friday 18 Dec, a shift Friday 16:30 to Saturday 08:30, all-day shifts Saturday
+     * and Sunday each with 08:30 picked as its end (the next morning), and the job Monday: Friday 08:30 to Monday 16:30.
+     */
+    private val chain = listOf(
+        timed(1, shiftCal, "O10 รอบ 2 ต่อดึก", "2026-12-18T16:30", "2026-12-19T08:30"),
+        allDay(2, shiftCal, "เวรห้องยา", "2026-12-19"),
+        allDay(3, shiftCal, "เวรห้องยา", "2026-12-20"),
+    )
+    private val chainEnds = PunchClock.State().endOn(day("2026-12-19"), LocalTime.of(8, 30)).endOn(day("2026-12-20"), LocalTime.of(8, 30))
+
+    @Test
+    fun aRoundOfManyDaysKeepsItsIdsWhenPlannedTheNextDay() {
+        val mon = plan(chain, "2026-12-21T16:30", chainEnds).single { it.kind == PunchClock.Kind.OUT && it.block.end == t("2026-12-21T16:30") }
+        assertEquals(t("2026-12-18T08:30"), mon.block.start, "the round starts with Friday's job")
+        val tue = plan(chain, "2026-12-22T00:10", chainEnds).single { it.kind == PunchClock.Kind.OUT && it.block.end == t("2026-12-21T16:30") }
+        assertEquals("punch-out-2026-12-18T08:30", mon.id)
+        assertEquals(mon.id, tue.id, "same id on Monday and on Tuesday")
+    }
+
+    @Test
+    fun aRoundOfManyDaysKeepsWhatWasShownAndLogged() {
+        // Friday's punch in was logged; Monday 16:30:05 the punch out rings, three plans in a row with a show and a prune between.
+        var s = chainEnds.logged("punch-in-2026-12-18T08:30")
+        val now = t("2026-12-21T16:30:05")
+        repeat(3) { i ->
+            val alarms = PunchClock.plan(on, chain, profile, facts, s, now)
+            assertTrue(alarms.none { it.id == "punch-in-2026-12-18T08:30" }, "the punch in logged Friday does not ring (plan ${i + 1})")
+            val out = alarms.single { it.id == "punch-out-2026-12-18T08:30" }
+            if (i == 0) assertEquals(now, out.at, "never shown: it rings at once")
+            else assertEquals(now.plusMinutes(10), out.at, "shown at 16:30:05: not again before 16:40:05 (plan ${i + 1})")
+            assertEquals(if (i == 0) listOf(out.id) else emptyList(), alarms.filter { it.at <= now }.map { it.id }, "what rings at now (plan ${i + 1})")
+            if (out.at <= now) s = s.showedAt(out.id, now)
+            s = s.pruned(now, PunchClock.rounds(on, chain, profile, facts, s, now))
+        }
+        // Monday 09:00, with the round running: the punch in logged Friday is kept through a prune and does not ring.
+        val nine = t("2026-12-21T09:00")
+        val logged = chainEnds.logged("punch-in-2026-12-18T08:30").let { it.pruned(nine, PunchClock.rounds(on, chain, profile, facts, it, nine)) }
+        assertTrue("punch-in-2026-12-18T08:30" in logged.done, "the punch in logged Friday is kept through a prune on Monday")
+        assertTrue(PunchClock.plan(on, chain, profile, facts, logged, nine).none { it.kind == PunchClock.Kind.IN && it.block.start == t("2026-12-18T08:30") })
+        // Once the round is stale (its end plus 12 hours), its entries go.
+        val late = t("2026-12-22T04:30")
+        assertEquals(emptySet(), s.pruned(late, PunchClock.rounds(on, chain, profile, facts, s, late)).done)
     }
 }

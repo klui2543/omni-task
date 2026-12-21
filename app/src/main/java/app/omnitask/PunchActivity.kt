@@ -3,13 +3,8 @@ package app.omnitask
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationAttributes
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -80,14 +75,13 @@ import app.omnitask.time.*
 /**
  * The punch clock reminder full screen (owner's mock version 5, look ก), over the lock screen too: the clock, punch in
  * or out, when the round starts or that it is over, "ลงเวลาแล้ว", and "เลื่อน N นาที" with "เปลี่ยน" beside it for the
- * snooze length. A round with an all-day shift asks its end on the punch-in screen. The screen vibrates on its own as
- * an alarm (so silent mode does not quiet it) until a button is tapped or it closes; the notification behind it keeps
- * vibrating too until one of the buttons is tapped, here or on the notification, which closes this screen as well.
+ * snooze length. A round with an all-day shift asks its end on the punch-in screen. It vibrates as an alarm (so silent
+ * mode does not quiet it) through [PunchAlarm.ring], started again whenever the screen comes back, until one of the
+ * buttons is tapped, here or on the notification, which closes this screen as well. Back does not close it.
  */
 class PunchActivity : ComponentActivity() {
 
     private var shown by mutableStateOf<Pair<String, PunchClock.Block>?>(null)
-    private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,7 +101,6 @@ class PunchActivity : ComponentActivity() {
             finish()
             return
         }
-        startVibrating()
         setContent {
             // Logged or snoozed from the notification: this screen goes too.
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
@@ -120,8 +113,15 @@ class PunchActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Another reminder while this one is up (the punch out of a short round): show the newer one.
-        if (read(intent)) startVibrating()
+        // Another reminder while this one is up (the punch out of a short round), or this one ringing again: show
+        // the newer one and vibrate afresh.
+        if (read(intent)) vibrate()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The screen came back after the power button (which stops an app's vibration): vibrate again.
+        vibrate()
     }
 
     override fun onResume() {
@@ -131,9 +131,12 @@ class PunchActivity : ComponentActivity() {
         if (id in PunchStore.state(this).done) close()
     }
 
-    override fun onDestroy() {
-        stopVibrating()
-        super.onDestroy()
+    /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile. */
+    private fun vibrate() {
+        val id = shown?.first ?: return
+        val state = PunchStore.state(this)
+        val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
+        if (id in state.done || snoozedAhead) close() else PunchAlarm.ring(this, id)
     }
 
     private fun read(intent: Intent?): Boolean {
@@ -150,58 +153,21 @@ class PunchActivity : ComponentActivity() {
     }
 
     private fun done(id: String) {
-        // Both vibrations stop here at once (this screen's and the notification's); the receiver keeps it and plans again.
-        stopVibrating()
+        // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
         finishAndRemoveTask()
     }
 
     private fun snooze(id: String, minutes: Int) {
-        stopVibrating()
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
         finishAndRemoveTask()
     }
 
+    /** Logged or snoozed elsewhere (the notification): the vibration was stopped there. */
     private fun close() {
-        stopVibrating()
         finishAndRemoveTask()
-    }
-
-    /**
-     * The screen's own buzz, over and over, as an alarm: the notification's vibration follows the ringer, so in
-     * silent mode only this one is felt. Stopped by a button, by the notification's buttons, or when the screen closes.
-     */
-    private fun startVibrating() {
-        if (vibrator != null) return
-        val v = systemVibrator()
-        if (v == null || !v.hasVibrator()) {
-            Log.w(TAG, "punch screen: this phone has no vibrator to use")
-            return
-        }
-        val effect = VibrationEffect.createWaveform(PunchAlarm.VIBRATION, 0)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
-        } else {
-            vibrateAsAlarm(v, effect)
-        }
-        vibrator = v
-    }
-
-    @Suppress("DEPRECATION")
-    private fun vibrateAsAlarm(v: Vibrator, effect: VibrationEffect) {
-        v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-    }
-
-    @Suppress("DEPRECATION")
-    private fun systemVibrator(): Vibrator? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(VibratorManager::class.java)?.defaultVibrator
-        else getSystemService(Vibrator::class.java)
-
-    private fun stopVibrating() {
-        vibrator?.cancel()
-        vibrator = null
     }
 
     companion object {
@@ -240,8 +206,8 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
     }
     var snoozeMinutes by remember { mutableIntStateOf(PunchStore.snoozeMinutes(context)) }
     var sheet by remember { mutableStateOf(false) }
-    // Back with the sheet open closes only the sheet.
-    BackHandler(enabled = sheet) { sheet = false }
+    // Back never closes the reminder (only "ลงเวลาแล้ว" or "เลื่อน N นาที" end it); with the sheet open it closes the sheet.
+    BackHandler(enabled = true) { if (sheet) sheet = false }
     val askDay: LocalDate? = block.askDay.takeIf { kind == PunchClock.Kind.IN }
     var end by remember(id) { mutableStateOf(askDay?.let { PunchStore.state(context).ends[it] } ?: PunchClock.DEFAULT_END) }
     fun pickEnd(day: LocalDate, t: LocalTime) {
