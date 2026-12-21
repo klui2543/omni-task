@@ -114,4 +114,16 @@ class PunchLogTest {
         val s = PunchLog.summary(listOf(e(8, 15, 0, "punch-test-in", Step.TRY_SET, "2026-12-21T08:15")))!!
         assertEquals("เวลาตั้ง 08:15:00 ถึงจริง ยังไม่ถึง", s.lines[0])
     }
+
+    @Test
+    fun anAppStartThatLostThePermissionIsTold() {
+        val s = PunchLog.summary(listOf(
+            e(8, 15, 0, "punch-test-in", Step.TRY_SET, "2026-12-21T08:15:10"),
+            e(8, 15, 12, "punch-test-in", Step.FIRED),
+            e(9, 0, 0, "punch-app", Step.APP_STATE, "before=y 0.2.579 now=n 0.2.581"),
+        ))!!
+        assertTrue(s.lines.last(), s.lines.last().endsWith("09:00 before=y 0.2.579 now=n 0.2.581"))
+        // The app step is not a step of the reminder: the story's title and outcome stay the reminder's.
+        assertTrue(s.title, s.title.endsWith("ปลุกมาแล้ว แต่ไม่ได้เด้ง"))
+    }
 }

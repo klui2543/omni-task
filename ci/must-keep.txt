@@ -54,3 +54,7 @@
 เตือนทาบบัตร: การ์ดนับถอยหลังมีปุ่มทาบแล้ว | app/src/main/java/app/omnitask/notify/PunchCountdown.kt | tr("ทาบแล้ว"
 เตือนทาบบัตร: ทุกแผนเตือนอัปเดตการ์ดนับถอยหลัง | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchCountdown.update(
 เตือนทาบบัตร: หาทาบบัตรถัดไปของการ์ด | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun next(
+# Klui เลือก 22 ธ.ค. "3rd choice" และ "ก": สิทธิ์เต็มจอหายหลังอัปเดต ขึ้นแถบแดงในแอปและการ์ดแตะไปหน้าสิทธิ์ และจดสถานะลงกล่องบันทึก
+เตือนทาบบัตร: แถบแดงในแอปเมื่อสิทธิ์เต็มจอหาย | app/src/main/java/app/omnitask/ui/PunchPermStrip.kt | fun PunchPermStrip(
+เตือนทาบบัตร: แถบแดงอยู่ในหน้าแอป | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | PunchPermStrip()
+เตือนทาบบัตร: จดสถานะสิทธิ์เต็มจอทุกครั้งที่เปิดแอป | app/src/main/java/app/omnitask/MainActivity.kt | PunchLog.appStarted(
