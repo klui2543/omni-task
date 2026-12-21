@@ -50,3 +50,8 @@
 # Klui เลือก 21 ธ.ค. "ข1": หน้ารายการงานใส่นัดปฏิทินปนกับงานของแต่ละวัน ไล่ถึงสัปดาห์หน้าและหลังจากนั้น (พับไว้)
 หน้ารายการ: นัดปนกับงานตามวัน | app/src/main/java/app/omnitask/ui/TasksScreen.kt | AgendaGroups.of(
 หน้ารายการ: กลุ่มวันนี้ พรุ่งนี้ สัปดาห์หน้า หลังจากนั้น | shared/src/commonMain/kotlin/app/omnitask/model/AgendaGroups.kt | LATER()
+# Klui เลือก 21 ธ.ค. "ก. การ์ดเดียว ขึ้นตลอด": การ์ดนับถอยหลังทาบบัตรในแถบแจ้งเตือน มีปุ่มทาบแล้ว
+เตือนทาบบัตร: การ์ดนับถอยหลังในแถบแจ้งเตือน | app/src/main/java/app/omnitask/notify/PunchCountdown.kt | object PunchCountdown
+เตือนทาบบัตร: การ์ดนับถอยหลังมีปุ่มทาบแล้ว | app/src/main/java/app/omnitask/notify/PunchCountdown.kt | tr("ทาบแล้ว"
+เตือนทาบบัตร: ทุกแผนเตือนอัปเดตการ์ดนับถอยหลัง | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchCountdown.update(
+เตือนทาบบัตร: หาทาบบัตรถัดไปของการ์ด | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun next(
