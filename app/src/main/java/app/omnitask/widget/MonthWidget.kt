@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
-import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -19,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.LocalGlanceId
-import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -34,7 +32,6 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartService
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.runComposition
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
@@ -95,12 +92,7 @@ import app.omnitask.notify.CalendarEvent
 import app.omnitask.notify.Scheduler
 import app.omnitask.ui.Palette
 import app.omnitask.ui.Palettes
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -119,7 +111,7 @@ import app.omnitask.time.*
  * Which month shows is the widget's own state, saved with it and kept in memory by [MonthLive], and the work for
  * several months around it is loaded once into [MonthSource] (and loaded again ahead of ‹ ›, before they reach its
  * edge): a tap recomposes from what is already in memory. A tap does not go through Glance's own session for the
- * widget (see [MonthLive] for why). A new [STAMP] (see
+ * widget (see [LiveWidgets] for why). A new [STAMP] (see
  * [OmniWidgets.refresh]) tells the composition to load again after the vault or the calendar changed.
  */
 class MonthWidget : GlanceAppWidget() {
@@ -127,9 +119,9 @@ class MonthWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val widgetId = MonthLive.key(context, id)
+        val widgetId = LiveWidgets.key(context, id)
         WidgetLog.attach(context)
-        WidgetLog.add("provideGlance widget=$widgetId ${AppRestriction.describe(context)} sizes=${MonthLive.sizes(context, widgetId)}")
+        WidgetLog.add("provideGlance widget=$widgetId ${AppRestriction.describe(context)} sizes=${LiveWidgets.sizes(context, widgetId)}")
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val first = MonthSource.load(
             context, (MonthLive.navs[widgetId] ?: nav(prefs)).fresh(System.currentTimeMillis()).offset, maxOf(prefs[STAMP] ?: 0L, MonthLive.stamp.value),
@@ -180,13 +172,13 @@ class MonthWidget : GlanceAppWidget() {
          */
         internal suspend fun act(context: Context, id: GlanceId, change: (MonthNav, Long) -> MonthNav) {
             val now = System.currentTimeMillis()
-            val widgetId = MonthLive.key(context, id)
+            val widgetId = LiveWidgets.key(context, id)
             val current = MonthLive.navs[widgetId] ?: nav(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
             val next = change(current.fresh(now), now)
             MonthLive.show(context, id, next)
             // The broadcast is done; saving and the alarm need not hold the next tap up.
             val app = context.applicationContext
-            MonthLive.scope.launch {
+            LiveWidgets.scope.launch {
                 runCatching { updateAppWidgetState(app, id) { p -> save(p, next) } }.onFailure { WidgetLog.add("save failed $it") }
                 MonthLive.armHome(app)
             }
@@ -201,7 +193,7 @@ class MonthWidget : GlanceAppWidget() {
             GlanceAppWidgetManager(context).getGlanceIds(MonthWidget::class.java).forEach { id ->
                 runCatching {
                     updateAppWidgetState(context, id) { it[STAMP] = stamp }
-                    if (!MonthLive.poke(context, id)) MonthWidget().update(context, id)
+                    if (!LiveWidgets.poke(context, id)) MonthWidget().update(context, id)
                 }
             }
             WidgetLog.add("refresh stamp=$stamp")
@@ -210,18 +202,8 @@ class MonthWidget : GlanceAppWidget() {
 }
 
 /**
- * The month widget's composition kept running inside the app while the widget is in use, so a tap redraws only what
- * changed and quick taps fold into one redraw.
- *
- * Going through Glance's own session was slow on the owner's phone: [GlanceAppWidget.update] waits for that session,
- * which Glance runs through WorkManager and ends a few seconds after the last event, and starting it again took about
- * five seconds with every later tap waiting behind it. Drawing the whole widget afresh for each tap took about half a
- * second, and the taps queued up behind each other. Here the composition runs in the app's own process (Glance's
- * [runComposition]), the tapped place is snapshot state it reads ([navs]), and each new picture goes straight to
- * [AppWidgetManager]. Each tap is also sent to the session as an event, which keeps it alive while the widget is in
- * use and has it draw at its quick rate; left alone it ends, and while the widget was tapped in the last [KEEP_MS] it
- * is started again in the background, so the next tap finds it ready. The launcher's own requests (an update, a new
- * size) are answered from here too, so only one composition draws this widget.
+ * Where each month widget is, kept in memory so a tap redraws from it at once (the composition [LiveWidgets] keeps
+ * reads [navs] as snapshot state, and quick taps fold into one redraw), and the alarm that brings it back to today.
  */
 internal object MonthLive {
     /** Where each widget is, by app widget id; set by a tap, read while composing. */
@@ -230,68 +212,19 @@ internal object MonthLive {
     /** The data stamp [MonthWidget.refresh] set last, for compositions that started before it. */
     val stamp = mutableStateOf(0L)
 
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    private const val KEEP_MS = 90_000L
-    private val running = HashMap<Int, Job>()
-    /** The picture each widget was given last, to give again when the launcher asks. */
-    private val lastViews = HashMap<Int, RemoteViews>()
-
-    @Volatile
-    private var lastTap = 0L
-
-    /** When the widget was last tapped, in elapsedRealtime, for the log and for [Stalls]. */
-    @Volatile
-    var lastTapAt = 0L
-        private set
-
     @Volatile
     private var homeArmedAt = 0L
-
-    /** How many sizes the launcher asks this widget for: Glance composes and sends the whole widget once for each. */
-    fun sizes(context: Context, widgetId: Int): Int = runCatching {
-        if (android.os.Build.VERSION.SDK_INT < 31) return@runCatching 1
-        @Suppress("DEPRECATION")
-        AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
-            .getParcelableArrayList<android.util.SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)?.size ?: 1
-    }.getOrDefault(-1)
-
-    fun key(context: Context, id: GlanceId): Int = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(-1)
 
     fun set(widgetId: Int, nav: MonthNav) {
         Snapshot.withMutableSnapshot { navs[widgetId] = nav }
     }
 
     /** Shows [nav] on the widget: the kept composition redraws with it, or one is started for it. */
-    fun show(context: Context, id: GlanceId, nav: MonthNav) {
-        val widgetId = key(context, id)
-        lastTapAt = SystemClock.elapsedRealtime()
-        lastTap = System.currentTimeMillis()
+    suspend fun show(context: Context, id: GlanceId, nav: MonthNav) {
+        val widgetId = LiveWidgets.key(context, id)
         set(widgetId, nav)
-        val app = context.applicationContext
-        val session = GlanceSessions.session(widgetId)
-        WidgetLog.add("tap widget=$widgetId day=${nav.picked} offset=${nav.offset} session=${session != null}")
-        Stalls.watch(app)
-        val job = keep(app, id, widgetId, null) { views -> publish(app, widgetId, views) }
-        if (session != null) scope.launch { runCatching { GlanceSessions.updateGlance(session) }.onFailure { WidgetLog.add("event failed $it") } }
-        else WidgetLog.add("no session, job active=${job.isActive}")
-    }
-
-    /** Tells a kept composition that its data changed; false when this widget has none. */
-    fun poke(context: Context, id: GlanceId): Boolean {
-        val session = GlanceSessions.session(key(context, id)) ?: return false
-        scope.launch { runCatching { GlanceSessions.updateGlance(session) } }
-        return true
-    }
-
-    /** Gives the launcher the last picture again and has the composition draw afresh; false when there is none yet. */
-    fun again(context: Context, widgetId: Int, options: Bundle?): Boolean {
-        val views = synchronized(running) { lastViews[widgetId] } ?: return false
-        WidgetLog.add("launcher asked widget=$widgetId options=${options != null}")
-        runCatching { AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views) }
-        val session = GlanceSessions.session(widgetId) ?: return false
-        scope.launch { runCatching { if (options != null) GlanceSessions.updateAppWidgetOptions(session, options) else GlanceSessions.updateGlance(session) } }
-        return true
+        WidgetLog.add("month widget=$widgetId day=${nav.picked} offset=${nav.offset}")
+        LiveWidgets.show(context, ::MonthWidget, id)
     }
 
     /** Sets the alarm that brings the widget back to today, at most once a while: it only needs to come after the taps. */
@@ -305,45 +238,6 @@ internal object MonthLive {
                 PlannedAlarm(AlarmKind.RESCAN, LocalDateTime.now().plusSeconds(MonthNav.IDLE_MS / 1000 + 5), "month-widget-home"),
             )
         }.onFailure { WidgetLog.add("alarm failed $it") }
-    }
-
-    private fun publish(context: Context, widgetId: Int, views: RemoteViews) {
-        val began = SystemClock.elapsedRealtime()
-        synchronized(running) { lastViews[widgetId] = views }
-        val result = runCatching { AppWidgetManager.getInstance(context).updateAppWidget(widgetId, views) }
-        WidgetLog.add("drew widget=$widgetId ${WidgetLog.ms(lastTapAt)} ms after the last tap, handing over took ${WidgetLog.ms(began)} ms${result.exceptionOrNull()?.let { " failed $it" } ?: ""}")
-    }
-
-    /**
-     * Keeps [id]'s composition running and hands each new picture to [publish]; [options] stands in for the launcher's
-     * (the emulator test has no launcher). Falls back to Glance's own update when the composition cannot run here.
-     */
-    @OptIn(ExperimentalGlanceApi::class)
-    fun keep(context: Context, id: GlanceId, widgetId: Int, options: Bundle?, publish: (RemoteViews) -> Unit): Job = synchronized(running) {
-        running[widgetId]?.takeIf { it.isActive } ?: scope.launch {
-            try {
-                do {
-                    val began = SystemClock.elapsedRealtime()
-                    WidgetLog.add("composition starts widget=$widgetId sizes=${sizes(context, widgetId)}")
-                    val state = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-                    val sizes = options ?: AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
-                    var drawn = 0
-                    MonthWidget().runComposition(context, id, options = sizes, state = state).conflate().collect { publish(it); drawn++ }
-                    WidgetLog.add("composition ended widget=$widgetId after ${WidgetLog.ms(began)} ms, $drawn pictures")
-                    // Nothing drawn here: Glance's own update takes over. One that ends at once would only spin.
-                    if (drawn == 0) {
-                        MonthWidget().update(context, id)
-                        break
-                    }
-                    if (WidgetLog.ms(began) < 1_000) break
-                } while (System.currentTimeMillis() - lastTap < KEEP_MS)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                WidgetLog.add("composition failed widget=$widgetId $e")
-                runCatching { MonthWidget().update(context, id) }
-            }
-        }.also { running[widgetId] = it }
     }
 }
 
@@ -359,12 +253,18 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
     // The launcher asks for the widget again (its own schedule, or the stack it is in turned to it): a kept composition
     // answers at once, and only a widget without one goes through Glance's own session.
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val left = appWidgetIds.filter { !MonthLive.again(context, it, null) }
+        val left = appWidgetIds.filter { !LiveWidgets.again(context, it, null) }
         if (left.isNotEmpty()) super.onUpdate(context, appWidgetManager, left.toIntArray())
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        if (!MonthLive.again(context, appWidgetId, newOptions)) super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        if (!LiveWidgets.again(context, appWidgetId, newOptions)) super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        LiveWidgets.forget(appWidgetIds)
+        appWidgetIds.forEach { MonthLive.navs.remove(it) }
+        super.onDeleted(context, appWidgetIds)
     }
 }
 
@@ -373,20 +273,8 @@ class MonthWidgetReceiver : GlanceAppWidgetReceiver() {
  * service start to the app waited seconds whenever the phone had frozen the app (see the activity). ‹ and › move the
  * widget a month, and a delta of 0 brings it back to this month (no button sends it now: the title opens the app's calendar).
  */
-private fun tap(context: Context, widgetId: Int, delta: Int) = actionStartActivity(
-    Intent(context, MonthTapActivity::class.java)
-        // A task of its own, so the app's task is not brought up, and no animation for an activity never seen. A new
-        // task every time: otherwise a second tap on the same button, while the first one's activity is still starting
-        // (as when the phone has just woken the app), only brings that task up and is lost.
-        .addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or
-                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
-        )
-        .putExtra(MonthTapService.EXTRA_WIDGET, widgetId)
-        .putExtra(MonthTapService.EXTRA_DELTA, delta)
-        // A distinct address per button keeps each one's PendingIntent its own.
-        .setData(android.net.Uri.parse("omnitask://widget/month/$widgetId/tap/shift$delta")),
-)
+private fun tap(context: Context, widgetId: Int, delta: Int) =
+    MonthTapService.tapAction(context, widgetId, "month/shift$delta") { putExtra(MonthTapService.EXTRA_DELTA, delta) }
 
 /** The refresh button: pulls Google Calendar and reads the vault and the calendar again for every widget. */
 private fun reload(context: Context, widgetId: Int) = actionStartService(
@@ -624,7 +512,7 @@ private const val MIN_CELL_WITH_LIST = 30f
 
 @Composable
 private fun MonthContent(context: Context, data: MonthData) {
-    val widgetId = MonthLive.key(context, LocalGlanceId.current)
+    val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
     val size = LocalSize.current
     val rows = MonthGrid.weeks(data.month)
     val gridWidth = size.width.value - 24f
@@ -695,7 +583,7 @@ private fun MonthContent(context: Context, data: MonthData) {
 
 @Composable
 private fun Header(context: Context, data: MonthData, navInHeader: Boolean) {
-    val widgetId = MonthLive.key(context, LocalGlanceId.current)
+    val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
     Row(GlanceModifier.fillMaxWidth().height((if (navInHeader) HEADER_NAV else HEADER).dp), verticalAlignment = Alignment.CenterVertically) {
         val title = GlanceModifier.defaultWeight().padding(start = 2.dp)
         Text(
