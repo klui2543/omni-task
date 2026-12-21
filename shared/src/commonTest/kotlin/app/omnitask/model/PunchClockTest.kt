@@ -365,6 +365,60 @@ class PunchClockTest {
     }
 
     /**
+     * The owner's Monday 21 Dec 2026: the night shift 02:30 to 08:30 reached the phone only around 12:32, after the
+     * day job round 08:30 to 16:30 had its punch in counted. With the shift the round is 02:30 to 16:30 under new ids.
+     */
+    private val lateNight = listOf(timed(1, shiftCal, "O11 รอบ 3 จาก เพลง", "2026-12-21T02:30", "2026-12-21T08:30"))
+
+    /** The plan at [now] after the shift synced, from the kept [state]: what it keeps and the alarms of Monday's round. */
+    private fun afterSync(state: PunchClock.State, now: String): Pair<PunchClock.State, List<String>> {
+        val p = PunchClock.planning(on, lateNight, profile, facts, state, t(now), null, read = true)
+        return p.keep to onDay(plan(lateNight, now, p.ringBy), "2026-12-21")
+    }
+
+    @Test
+    fun aShiftThatSyncsLateDoesNotRingPunchInOnceTheSwitchSkippedIt() {
+        // On at 08:40 Monday, the calendars read at 08:41 without the shift: the job round has started, so its punch in is skipped.
+        val first = PunchClock.planning(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T08:41"), t("2026-12-21T08:40"), read = true)
+        assertEquals(setOf("punch-in-2026-12-21T08:30"), first.keep.done)
+        // 12:32: the shift synced; the punch in of 08:30 lies inside the round 02:30 to 16:30, so it counts as in (owner: "ไม่เตือน ถือว่าเข้าแล้ว").
+        val (kept, alarms) = afterSync(first.keep, "2026-12-21T12:32")
+        assertEquals(listOf("OUT 2026-12-21T16:30"), alarms, "no punch in mid-shift, the punch out still rings")
+        assertTrue("punch-in-2026-12-21T02:30" in kept.done, "the mark is carried onto the round's own punch in")
+        // The next plans keep it: 12:40, and 16:30 when the punch out rings.
+        val (again, later) = afterSync(kept, "2026-12-21T12:40")
+        assertEquals(listOf("OUT 2026-12-21T16:30"), later)
+        assertEquals(listOf("OUT 2026-12-21T16:30"), afterSync(again, "2026-12-21T16:30").second)
+        // CONTROL: passes before the fix too (both times are past at 16:31); kept to show the row goes once both are logged.
+        val out = again.logged("punch-out-2026-12-21T02:30")
+        assertTrue(PunchClock.preview(on, lateNight, profile, facts, out, t("2026-12-21T16:31")).rows.none { it.block.start.date == day("2026-12-21") })
+    }
+
+    @Test
+    fun aShiftThatSyncsLateDoesNotRingPunchInOnceItWasLoggedByHand() {
+        // 07:30 Monday the job's punch in rang and the owner tapped "ลงเวลาแล้ว"; the night shift synced at 12:32.
+        val logged = PunchClock.State().logged("punch-in-2026-12-21T08:30")
+        val (kept, alarms) = afterSync(logged, "2026-12-21T12:32")
+        assertEquals(listOf("OUT 2026-12-21T16:30"), alarms)
+        assertTrue("punch-in-2026-12-21T02:30" in kept.done)
+        // Without the carry the plan alone (the settings' "ลองเตือนตอนนี้" and look ahead read the kept state) agrees.
+        assertEquals(listOf("OUT 2026-12-21T16:30"), onDay(plan(lateNight, "2026-12-21T12:32", logged), "2026-12-21"))
+    }
+
+    // CONTROL: passes before and after the fix of 21 Dec (late synced shift): a round that grows with nothing logged still rings.
+    @Test
+    fun aRoundThatGrowsEarlierWithNothingLoggedStillRingsItsPunchIn() {
+        assertEquals(listOf("IN 2026-12-21T07:30", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T06:00"), "2026-12-21"))
+        // The shift synced at 06:30: the round is 02:30 to 16:30 and its punch in is late, so it rings now.
+        val (kept, alarms) = afterSync(PunchClock.State(), "2026-12-21T06:30")
+        assertEquals(listOf("IN 2026-12-21T06:30", "OUT 2026-12-21T16:30"), alarms)
+        assertEquals(emptySet(), kept.done)
+        // A punch in logged for another round (Friday's) does not count for Monday's.
+        val friday = PunchClock.State().logged("punch-in-2026-12-18T08:30")
+        assertEquals(listOf("IN 2026-12-21T06:30", "OUT 2026-12-21T16:30"), afterSync(friday, "2026-12-21T06:30").second)
+    }
+
+    /**
      * Four days in one round: the job Friday 18 Dec, a shift Friday 16:30 to Saturday 08:30, all-day shifts Saturday
      * and Sunday each with 08:30 picked as its end (the next morning), and the job Monday: Friday 08:30 to Monday 16:30.
      */
