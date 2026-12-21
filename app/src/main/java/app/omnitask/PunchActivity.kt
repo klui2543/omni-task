@@ -79,7 +79,8 @@ import app.omnitask.time.*
  * snooze length. A round with an all-day shift asks its end on the punch-in screen. It vibrates as an alarm (so silent
  * mode does not quiet it) through [PunchAlarm.ring], started again whenever the screen comes back, until one of the
  * buttons is tapped, here or on the notification, which closes this screen as well, or shows another reminder that
- * is still ringing (two due at the same minute). Back does not close it.
+ * is still ringing (two due at the same minute). Back does not close it. A try from the settings ([PunchAlarm.isTest])
+ * is this screen marked "ลองเตือน", whose buttons close it and keep nothing.
  */
 class PunchActivity : ComponentActivity() {
 
@@ -136,7 +137,7 @@ class PunchActivity : ComponentActivity() {
         super.onResume()
         // Logged on the notification while this screen was not in front.
         val id = shown?.first ?: return
-        if (id in PunchStore.state(this).done) close()
+        if (PunchAlarm.isLogged(PunchStore.state(this), id, shown?.second?.encode())) close()
     }
 
     /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile or it cannot come up. */
@@ -145,7 +146,7 @@ class PunchActivity : ComponentActivity() {
         val state = PunchStore.state(this)
         val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
         when {
-            id in state.done || snoozedAhead -> close()
+            PunchAlarm.isLogged(state, id, shown?.second?.encode()) || snoozedAhead -> close()
             // Notifications or the punch channel turned off or down: no alarm vibration, as in [PunchAlarm.show].
             PunchAlarm.canShow(this) -> PunchAlarm.ring(this, id, shown?.second?.encode())
         }
@@ -159,21 +160,22 @@ class PunchActivity : ComponentActivity() {
             Log.w(TAG, "punch screen for $id came without its round")
             return false
         }
-        if (id in PunchStore.state(this).done) return false
+        if (PunchAlarm.isLogged(PunchStore.state(this), id, block.encode())) return false
         shown = id to block
         return true
     }
 
     private fun done(id: String) {
         // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.
+        // A try ([PunchAlarm.isTest]) only closes: nothing is kept and no real reminder changes.
         PunchAlarm.cancel(this, id)
-        sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
+        if (!PunchAlarm.isTest(id)) sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
         close()
     }
 
     private fun snooze(id: String, minutes: Int) {
         PunchAlarm.cancel(this, id)
-        sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
+        if (!PunchAlarm.isTest(id)) sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
         close()
     }
 
@@ -231,6 +233,8 @@ private val FieldBg = Color(0xFF11151F)
 private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit, onSnooze: (Int) -> Unit) {
     val context = LocalContext.current
     val kind = PunchAlarm.kindOf(id)
+    // "ลองเตือนตอนนี้" from the settings: the same screen, marked, and nothing it does is kept.
+    val test = PunchAlarm.isTest(id)
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -247,11 +251,19 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
     fun pickEnd(day: LocalDate, t: LocalTime) {
         end = t
         // Kept at once; the punch out follows it at the next plan, which a tap on either button starts.
-        PunchStore.update(context) { it.endOn(day, t) }
+        if (!test) PunchStore.update(context) { it.endOn(day, t) }
     }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B1A10), Color(0xFF120C08))))) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (test) {
+                Text(
+                    tr("ลองเตือน", "Test"),
+                    Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50)).border(1.dp, Orange, RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    color = Orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                )
+            }
             Spacer(Modifier.weight(1f))
             Text(hhmm(now.hour, now.minute), color = Ink, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.Bold)
             Text(PunchClock.title(kind), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -284,7 +296,7 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
                 snoozeMinutes,
                 onUse = { m ->
                     snoozeMinutes = m
-                    PunchStore.setSnoozeMinutes(context, m)
+                    if (!test) PunchStore.setSnoozeMinutes(context, m)
                     sheet = false
                 },
                 onCancel = { sheet = false },

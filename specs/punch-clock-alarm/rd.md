@@ -11,6 +11,7 @@
 6. "Wait untill the touch and vibrate too, and postpone should ask everyone time how long"
 7. "I should be able to input before time by myself, and the button ask how long postpone should be aside of postpone button instead and postpone time to should show at the button"
 8. "Ok wait for the other run in another thread, to not miss the features" (โอเคข้อที่ Claude ตีความ: งานต่อกันนับรอบเดียว และปุ่มเลื่อนจำเวลาล่าสุด)
+9. การ์ด "เวรที่ซิงก์เข้ามาช้า ให้แอปเตือนเข้างานไหม" กด "ไม่เตือน ถือว่าเข้าแล้ว" (21 ธ.ค. หลังเตือนเข้างานเด้ง 12:32 กลางเวร และ "It just sync and choices confused") ผล: เตือนออกตามปกติ ไม่มีเพดาน 2 ชั่วโมง
 
 ## ทำอะไร
 - รอบงานของวัน: งานประจำ จ. ถึง ศ. 08:30 ถึง 16:30 (`RealDay.Job.WEEKDAYS`, ข้ามด้วย `RealDay.jobOn`: วันหยุดราชการจากปฏิทินวันหยุดในเครื่อง และวันลาหรือไปต่างจังหวัด) บวกทุกเวรจากปฏิทินเวร (`RealDay.isShift`, ปฏิทินที่ชื่อมี shift เช่น SiRxShift หรือคำเวรใน profile) เวรเตือนแม้ตกวันหยุด ปฏิทินที่ติดป้ายว่าของคนอื่นไม่นับ

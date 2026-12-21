@@ -59,11 +59,38 @@ object PunchAlarm {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun kindOf(id: String): PunchClock.Kind = if (id.startsWith("punch-in-")) PunchClock.Kind.IN else PunchClock.Kind.OUT
+    fun kindOf(id: String): PunchClock.Kind = if (id.startsWith("punch-in-") || id == testId(PunchClock.Kind.IN)) PunchClock.Kind.IN else PunchClock.Kind.OUT
+
+    /**
+     * "ลองเตือนตอนนี้" in the settings ([Scheduler.punchTest]): a reminder of the next real round rings this many
+     * seconds later, full screen and vibrating as a real one does, under an id of its own ([testId]) and the
+     * notification tag [TEST_TAG]. Its buttons close it and write nothing kept ([PunchStore] stays as it is), and no
+     * plan takes it for over: only its buttons, its notification going, or notifications turned off quiet it.
+     */
+    const val TEST_SECONDS = 10L
+    const val TEST_TAG = "punch-test"
+    fun testId(kind: PunchClock.Kind): String = "punch-test-${kind.name.lowercase()}"
+    val TEST_IDS: List<String> = PunchClock.Kind.entries.map(::testId)
+    fun isTest(id: String): Boolean = id in TEST_IDS
+
+    /** The notification tag of alarm [id]: [TEST_TAG] for a try, none for a real one. */
+    private fun tag(id: String): String? = if (isTest(id)) TEST_TAG else null
+
+    /**
+     * Whether alarm [id] of round text [round] counts as logged: [PunchClock.isLogged] when the round reads (a round that
+     * grew when a shift synced late is logged by an earlier punch in too), else only its own id in [PunchClock.State.done].
+     * A try ([isTest]) is never in the kept state, so only its own id counts.
+     */
+    fun isLogged(state: PunchClock.State, id: String, round: String?): Boolean {
+        if (isTest(id)) return id in state.done
+        val block = PunchClock.Block.decode(round) ?: return id in state.done
+        return PunchClock.isLogged(block, kindOf(id), state)
+    }
 
     /** Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile. */
     fun show(context: Context, id: String, encoded: String?) {
-        if (id in PunchStore.state(context).done) return quiet(id)
+        val test = isTest(id)
+        if (!test && isLogged(PunchStore.state(context), id, encoded)) return quiet(id)
         val block = PunchClock.Block.decode(encoded)
         if (block == null) Log.w(TAG, "punch alarm $id came without its round; showing the title only")
         val now = LocalDateTime.now()
@@ -74,7 +101,7 @@ object PunchAlarm {
             // again a snooze length later instead of waking the phone over and over.
             Log.w(TAG, "punch alarm $id not shown: notifications are not allowed")
             quiet(id)
-            PunchStore.update(context) { it.showedAt(id, now) }
+            if (!test) PunchStore.update(context) { it.showedAt(id, now) }
             return
         }
         val kind = kindOf(id)
@@ -100,14 +127,15 @@ object PunchAlarm {
             .setDeleteIntent(snooze)
             .addAction(0, tr("ลงเวลาแล้ว", "Logged"), logged)
             .addAction(0, PunchClock.snoozeLabel(PunchStore.snoozeMinutes(context)), snooze)
+        if (test) b.setSubText(tr("ลองเตือน", "Test"))
         val n = b.build()
         // Vibrates again and again until the notification is cancelled.
         n.flags = n.flags or Notification.FLAG_INSISTENT
         val nm = NotificationManagerCompat.from(context)
         // A ring again is a new notification, not an update of the one up: Android opens the full screen only for a
         // notification that is added.
-        nm.cancel(id.hashCode())
-        nm.notify(id.hashCode(), n)
+        nm.cancel(tag(id), id.hashCode())
+        nm.notify(tag(id), id.hashCode(), n)
         // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
         // full screen, it cannot come up on the screen.
         if (canShow(context)) {
@@ -118,7 +146,7 @@ object PunchAlarm {
             Log.w(TAG, "punch alarm $id: notifications or the punch channel are turned off or down, so it cannot come up; not vibrating")
             quiet(id)
         }
-        PunchStore.update(context) { it.showedAt(id, now) }
+        if (!test) PunchStore.update(context) { it.showedAt(id, now) }
     }
 
     /**
@@ -126,22 +154,40 @@ object PunchAlarm {
      * (heads-up and full screen). Android tells nothing when this changes but the block broadcasts ([AlarmReceiver]), so
      * every plan checks it too ([quietOrphans]).
      */
-    fun canShow(context: Context): Boolean {
+    fun canShow(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled() && channelHigh(context)
+
+    private fun channelHigh(context: Context): Boolean {
         val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
-        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
-            channel != null && channel.importance >= NotificationManager.IMPORTANCE_HIGH
+        return channel != null && channel.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
-    /** "ลงเวลาแล้ว": the round's alarm is over and rings no more. */
+    /** Android 14 lets the owner turn off full-screen reminders per app; before that, every app may show them. */
+    fun canFullScreen(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    /** Why a try ([TEST_SECONDS]) would not come up full screen and vibrating, the first that holds; null when nothing stops it. */
+    enum class TryBlock { NOTIFICATIONS_OFF, CHANNEL_LOW, NO_FULL_SCREEN, NO_EXACT }
+
+    fun tryBlock(context: Context): TryBlock? = when {
+        !NotificationManagerCompat.from(context).areNotificationsEnabled() -> TryBlock.NOTIFICATIONS_OFF
+        !canShow(context) -> TryBlock.CHANNEL_LOW
+        !canFullScreen(context) -> TryBlock.NO_FULL_SCREEN
+        !Scheduler.canScheduleExact(context) -> TryBlock.NO_EXACT
+        else -> null
+    }
+
+    /** "ลงเวลาแล้ว": the round's alarm is over and rings no more. A try only closes. */
     fun done(context: Context, id: String) {
-        PunchStore.update(context) { it.logged(id) }
+        if (!isTest(id)) PunchStore.update(context) { it.logged(id) }
         cancel(context, id)
     }
 
-    /** "เลื่อน N นาที": quiet now, rings again in [minutes]. */
+    /** "เลื่อน N นาที": quiet now, rings again in [minutes]. A try only closes. */
     fun snooze(context: Context, id: String, minutes: Int) {
-        val m = PunchClock.minutes(minutes, PunchStore.snoozeMinutes(context))
-        PunchStore.update(context) { it.snooze(id, LocalDateTime.now().plusMinutes(m.toLong())) }
+        if (!isTest(id)) {
+            val m = PunchClock.minutes(minutes, PunchStore.snoozeMinutes(context))
+            PunchStore.update(context) { it.snooze(id, LocalDateTime.now().plusMinutes(m.toLong())) }
+        }
         cancel(context, id)
     }
 
@@ -150,7 +196,7 @@ object PunchAlarm {
 
     /** Takes the notification down, which stops its vibration, stops the alarm vibration for it, and closes the full screen showing it. */
     fun cancel(context: Context, id: String) {
-        NotificationManagerCompat.from(context).cancel(id.hashCode())
+        NotificationManagerCompat.from(context).cancel(tag(id), id.hashCode())
         quiet(id)
         closed.tryEmit(id)
     }
@@ -204,8 +250,8 @@ object PunchAlarm {
     /**
      * At every plan: quiets each ringing alarm that is not in [keep] (the plan's alarms; empty with the switch off; null
      * when the plan could not see every round, so none is taken for over by it), was logged, is snoozed to a later time,
-     * or whose notification is no longer up, so no vibration is left that nothing on the screen can stop. All of them
-     * when the reminder cannot come up any more ([canShow]).
+     * or whose notification is no longer up, so no vibration is left that nothing on the screen can stop. A try
+     * ([isTest]) only once its notification is gone. All of them when the reminder cannot come up any more ([canShow]).
      */
     @Synchronized
     fun quietOrphans(context: Context, keep: Set<String>?) = sweep(context) { keep == null || it in keep }
@@ -238,11 +284,14 @@ object PunchAlarm {
         val state = PunchStore.state(context)
         val now = LocalDateTime.now()
         val up = context.getSystemService(NotificationManager::class.java).activeNotifications
-            .filter { it.tag == null && it.notification.channelId == CHANNEL }.map { it.id }.toSet()
+            .filter { it.notification.channelId == CHANNEL }.map { it.tag to it.id }.toSet()
         val posting = SystemClock.elapsedRealtime() - POSTING_MS
         ringing.filter { (id, r) ->
+            val gone = (tag(id) to id.hashCode()) !in up && r.since < posting
+            // A try is in no plan and in no kept state: only its notification going ends it here.
+            if (isTest(id)) return@filter gone
             val snoozedAhead = state.snoozed[id]?.let { it > now } == true
-            !live(id) || id in state.done || snoozedAhead || (id.hashCode() !in up && r.since < posting)
+            !live(id) || isLogged(state, id, r.round) || snoozedAhead || gone
         }.keys.forEach { id ->
             Log.w(TAG, "punch alarm $id: quieted, it is over or its notification is gone")
             quiet(id)
