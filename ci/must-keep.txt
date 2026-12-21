@@ -37,12 +37,12 @@
 วิดเจ็ตหลายวัน: ปุ่ม วันนี้ กลับหน้าแรกผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | MonthTapService.tapAction(context, widgetId, "today/page$go")
 # Klui เลือก 21 ธ.ค. "1st choice": ‹ › บนวิดเจ็ตเปิดแอปที่วันหรือเดือนถัดไป แทนเปลี่ยนหน้าในวิดเจ็ต
 วิดเจ็ตหลายวัน: ‹ › เปิดแอปที่วันถัดไป | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("›", openCalendar(
-วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนถัดไป | app/src/main/java/app/omnitask/widget/MonthWidget.kt | shiftMonth(context, data, 1)
+วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนถัดไป | app/src/main/java/app/omnitask/widget/MonthWidget.kt | openCalendar(context, data.month.withDayOfMonth(1).plusMonths(
 วิดเจ็ตหลายวัน: ‹ เปิดแอปที่วันก่อน | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("‹", openCalendar(
 วิดเจ็ต: ติ๊กงานบนวิดเจ็ต | app/src/main/java/app/omnitask/widget/Widgets.kt | class TickAction : ActionCallback
 # Klui 21 ธ.ค. "the app load data very slow": เปิดแอปแล้วงานขึ้นทันทีจากสำเนาในเครื่อง และอ่านเฉพาะโน้ตที่เปลี่ยน
-แอปเร็ว: สำเนางานในเครื่อง | app/src/main/java/app/omnitask/data/VaultRepository.kt | fun cached(): Snapshot?
-แอปเร็ว: อ่านเฉพาะโน้ตที่เปลี่ยน | app/src/main/java/app/omnitask/data/VaultRepository.kt | private fun textOf(f: MdFile)
+แอปเร็ว: สำเนางานในเครื่อง | app/src/main/java/app/omnitask/ui/TaskViewModel.kt | repo.cached()
+แอปเร็ว: อ่านเฉพาะโน้ตที่เปลี่ยน | app/src/main/java/app/omnitask/data/VaultRepository.kt | { textOf(f) }
 วิดเจ็ตหลายวันกับเลขา: วาดในแอปแบบค้างไว้ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | internal object LiveWidgets
 เตือนทาบบัตร: กล่องรายละเอียดงานบนจอเตือน | app/src/main/java/app/omnitask/PunchActivity.kt | private fun WorkBox(
 เตือนทาบบัตร: อ่านงานของรอบ | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun work(

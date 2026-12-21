@@ -126,9 +126,9 @@ class MonthTapService : Service() {
 
     companion object {
         /**
-         * Shows a tap from [intent] on its widget: a day or ‹ › on the month widget, ‹ › or "วันนี้" on the Today widget
-         * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]). A tap's own work runs off
-         * the main thread.
+         * Shows a tap from [intent] on its widget: a day on the month widget, or "วันนี้" on the Today widget
+         * ([EXTRA_PAGE]). ‹ › and the secretary widget now open the app; their old routes here only serve taps saved
+         * before that. A tap's own work runs off the main thread.
          */
         internal fun tapNow(app: android.content.Context, intent: Intent) {
             val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)

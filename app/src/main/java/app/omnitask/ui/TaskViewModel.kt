@@ -1680,6 +1680,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         notePaths = snap.notePaths,
     )
 
+    /** The app's own copy of the last load has been put on screen (or tried) once in this view model. */
+    private var cacheShown = false
+
     fun reload() {
         val vault = _state.value.vault ?: return
         _state.update { it.copy(loading = true) }
@@ -1687,8 +1690,13 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // Opened with nothing read yet (a fresh start): the tasks of the last load show at once from the app's own
             // copy, while the vault, the settings and the calendar are read again below (owner, 2026-12-21: "the app
             // load data very slow"; the vault read took seconds on the owner's phone and the pages stood empty).
-            if (!_state.value.tasksRead) {
-                withContext(Dispatchers.IO) { repo.cached() }?.let { snap -> if (!_state.value.tasksRead) _state.update { showSnapshot(it, snap) } }
+            // Only once, and only on an empty screen: a second load before the first ends (the phone folded, the app
+            // came back) must not put the copy back over a task ticked meanwhile.
+            if (!_state.value.tasksRead && !cacheShown) {
+                cacheShown = true
+                withContext(Dispatchers.IO) { repo.cached() }?.let { snap ->
+                    if (!_state.value.tasksRead && edits == 0) _state.update { showSnapshot(it, snap) }
+                }
             }
             // Settings saved from another phone (or before the app was cleared) come in first.
             val imported = withContext(Dispatchers.IO) {
@@ -1717,14 +1725,14 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
             // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
             _state.update {
-                val snap = result.getOrNull()
+                // A task ticked or edited while the vault was being read: the read may predate it, so the tasks on
+                // screen (which have the edit) stay until the vault is read once more below.
+                val snap = result.getOrNull()?.takeIf { edits == editsBefore }
                 (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
                     bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
                     today = LocalDate.now(),
                 )
             }
-            // A task ticked or edited (on the copy shown at the start) while the vault was being read: the read may
-            // predate it and has just put the old line back on screen, so the vault is read once more.
             if (result.isSuccess && edits != editsBefore) launch { reload() }
             if (result.isSuccess) keepFrequent()
             result.getOrNull()?.let { snap ->
@@ -3057,14 +3065,14 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     private var settleJob: Job? = null
 
+    /** Counts the edits shown by [reloadNote], so a full load that read the vault before one can read it again. */
+    private var edits = 0
+
     /**
      * After a write to the one note [task] sits in: reads that note back and swaps its tasks into the state, instead of
      * walking and parsing every note in the vault (and asking the calendar, the profile and Drive again), which made
      * each edit wait seconds. The reminders and the widgets catch up a moment later, in the background.
      */
-    /** Counts the edits shown by [reloadNote], so a full load that read the vault before one can read it again. */
-    private var edits = 0
-
     private suspend fun reloadNote(task: Task) {
         edits++
         val fresh = withContext(Dispatchers.IO) { runCatching { repo.loadNote(task) }.getOrNull() }

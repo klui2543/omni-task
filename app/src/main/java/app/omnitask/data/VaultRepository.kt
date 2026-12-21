@@ -91,7 +91,8 @@ class VaultRepository(private val context: Context) {
     private fun textOf(f: MdFile): String {
         val key = f.uri.toString()
         if (f.stamp != null) synchronized(known) { known[key] }?.let { (stamp, text) -> if (stamp == f.stamp) return text }
-        val text = readText(f.uri)
+        // A note the phone would not open reads as "" this time only: it is not kept, so the next load tries again.
+        val text = context.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return ""
         if (f.stamp != null) synchronized(known) { known[key] = f.stamp to slim(key, f.path, text) }
         return text
     }
@@ -106,8 +107,10 @@ class VaultRepository(private val context: Context) {
      */
     fun cached(): Snapshot? = runCatching {
         val file = android.util.AtomicFile(cacheFile())
-        if (!file.baseFile.exists()) return null
-        val json = org.json.JSONObject(String(file.readFully(), Charsets.UTF_8))
+        // The copy's first version (before AtomicFile) could leave this behind.
+        java.io.File(context.filesDir, "vault-cache.json.tmp").delete()
+        val bytes = synchronized(cacheLock) { if (file.baseFile.exists()) file.readFully() else null } ?: return null
+        val json = org.json.JSONObject(String(bytes, Charsets.UTF_8))
         val notes = json.getJSONArray("notes").let { a ->
             (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Note(o.getString("uri"), o.getString("path"), o.optString("stamp").ifEmpty { null }) { o.getString("text") } } }
         }
@@ -132,7 +135,8 @@ class VaultRepository(private val context: Context) {
         val empty = org.json.JSONObject()
         files.forEach { n ->
             if (n.path in used) notes.put(org.json.JSONObject().put("uri", n.uri).put("path", n.path).put("stamp", n.stamp ?: "").put("text", n.text))
-            else if (n.stamp != null) empty.put(n.uri, n.stamp)
+            // Only a note actually read at this time and size (not skipped, not unopenable) goes down as empty.
+            else if (n.stamp != null && synchronized(known) { known[n.uri] } == n.stamp to "") empty.put(n.uri, n.stamp)
         }
         val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths)).put("empty", empty)
         val file = android.util.AtomicFile(cacheFile())
