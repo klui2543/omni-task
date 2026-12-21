@@ -519,7 +519,8 @@ fun FocusScreen(
             val week = Week.ahead(state.tasks.filter { it.isOpen && it.list == null && it.key !in pinned }, today)
             // The same calendars as today's timeline (the chooser at the foot of the page decides them).
             val weekEvents = WeekEvents.byDay(state.events, today.plusDays(1), Week.sunday(today).plusDays(7))
-            item(key = "ahead") {
+            // Its own key: on Mondays the "ahead" card above is in the same list, and two items with one key crash the page.
+            item(key = "week") {
                 WeekCard(countdowns, week, today, onOpen, look, weekEvents, now, { calendarsFrom = it; calendarsOpen = true }) { pickingCountdown = true }
             }
         }
