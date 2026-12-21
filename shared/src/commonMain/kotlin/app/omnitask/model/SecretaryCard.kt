@@ -21,7 +21,8 @@ object SecretaryCard {
      * for it on the widget: "It lacks this week prompt"), added last when the guide hides it.
      */
     fun bubbles(guide: SecretaryGuide.Guide): List<SecretaryGuide.Bubble> {
-        val shown = guide.shown.distinctBy { it.label }
+        // "ต่อ" pages the chat's last list: nothing to page on the widget.
+        val shown = guide.shown.distinctBy { it.label }.filter { it.action != SecretaryGuide.Action.App(SecretaryGuide.Builtin.MORE) }
         val week = SecretaryGuide.Action.App(SecretaryGuide.Builtin.WEEK)
         return if (shown.any { it.action == week }) shown
         else shown + (guide.bubbles.firstOrNull { it.action == week }?.copy(on = true) ?: SecretaryGuide.Bubble(tr("สัปดาห์นี้", "This week"), week))
@@ -34,7 +35,7 @@ object SecretaryCard {
         is SecretaryGuide.Action.App -> when (a.builtin) {
             SecretaryGuide.Builtin.TODAY -> day(SecretaryDesk.today(ctx), ctx, ctx.today)
             SecretaryGuide.Builtin.TOMORROW -> day(SecretaryDesk.tomorrow(ctx), ctx, ctx.today.plusDays(1))
-            SecretaryGuide.Builtin.WEEK -> lines(bubble.label, SecretaryDesk.week(ctx).lines)
+            SecretaryGuide.Builtin.WEEK -> week(bubble.label, ctx)
             SecretaryGuide.Builtin.MONTH -> SecretaryDesk.month(ctx).lines.let { Answer(it.first(), it.drop(1).map(Row::Line)) }
             SecretaryGuide.Builtin.NEXT, SecretaryGuide.Builtin.LIGHT -> next(bubble.label, SecretaryDesk.next(ctx, light = a.builtin == SecretaryGuide.Builtin.LIGHT))
             SecretaryGuide.Builtin.LATE -> SecretaryDesk.late(ctx).let { r ->
@@ -53,6 +54,21 @@ object SecretaryCard {
         val work = SecretaryDesk.dated(ctx, d)
         val titles = work.map { tr("งาน: ", "Task: ") + it.title }.toSet()
         return Answer(r.lines.first(), r.lines.drop(1).filter { it !in titles }.map(Row::Line) + work.map { Row.Work(it, "") })
+    }
+
+    /**
+     * The next seven days as in the mock: each day's events on one line, then its work as rows to tick with the day
+     * beside them; days with nothing are left out.
+     */
+    private fun week(title: String, ctx: SecretaryDesk.Ctx): Answer {
+        val rows = (0..6).flatMap { i ->
+            val d = ctx.today.plusDays(i.toLong())
+            val day = SecretaryDesk.dayName(d) + " " + d.dayOfMonth
+            val ev = SecretaryDesk.ownEvents(ctx, d)
+            listOfNotNull(ev.takeIf { it.isNotEmpty() }?.let { Row.Line(day + ": " + it.joinToString(", ") { e -> e.title }) }) +
+                SecretaryDesk.dated(ctx, d).map { Row.Work(it, day) }
+        }
+        return Answer(title, rows.ifEmpty { listOf(Row.Line(tr("ว่างทั้งสัปดาห์", "Free all week"))) })
     }
 
     private fun next(title: String, r: SecretaryDesk.Reply): Answer {

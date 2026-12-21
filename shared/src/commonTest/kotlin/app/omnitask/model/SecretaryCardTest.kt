@@ -41,14 +41,27 @@ class SecretaryCardTest {
     @Test
     fun weekAnswersOnTheWidget() {
         val a = SecretaryCard.answer(SecretaryGuide.Bubble("สัปดาห์นี้", app(SecretaryGuide.Builtin.WEEK)), ctx(), SecretaryGuide.DEFAULT)!!
-        assertEquals(7, a.rows.size)
-        assertTrue((a.rows[0] as SecretaryCard.Row.Line).text.contains("ประชุมทีม"))
+        // Each day's events on a line, its work as rows to tick with the day beside them; empty days left out.
+        assertEquals(
+            listOf<SecretaryCard.Row>(
+                SecretaryCard.Row.Line("จ 21: ประชุมทีม"),
+                SecretaryCard.Row.Work(todayTask, "จ 21"),
+                SecretaryCard.Row.Work(tomorrowTask, "อ 22"),
+            ),
+            a.rows,
+        )
     }
 
     @Test
     fun nextPutsTheTaskFirstToTick() {
         val a = SecretaryCard.answer(SecretaryGuide.Bubble("ตอนนี้ทำอะไรดี", app(SecretaryGuide.Builtin.NEXT)), ctx(), SecretaryGuide.DEFAULT)!!
         assertTrue(a.rows.first() is SecretaryCard.Row.Work)
+    }
+
+    @Test
+    fun theWidgetHasNoMoreButton() {
+        val g = SecretaryGuide.Guide(SecretaryGuide.DEFAULT_BUBBLES + SecretaryGuide.Bubble("ต่อ", app(SecretaryGuide.Builtin.MORE)))
+        assertTrue(SecretaryCard.bubbles(g).none { it.label == "ต่อ" })
     }
 
     @Test

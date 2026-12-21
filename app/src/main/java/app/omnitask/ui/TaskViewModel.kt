@@ -822,7 +822,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             widgetAsk = null
             viewModelScope.launch {
                 val b = loadGuide().bubbles.firstOrNull { it.label == label } ?: SecretaryCard.bubbles(guide).firstOrNull { it.label == label }
-                if (b != null) deskAsk(SecretaryDesk.Chip.of(b.label, b.action))
+                // deskRun, as a tap in the chat: a Claude bubble opens the send sheet.
+                if (b != null) deskRun(b.label, b.action)
             }
         }
     }
@@ -831,6 +832,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     private var widgetAsk: String? = null
 
     fun deskFromWidget(label: String) {
+        // The old look's assistant tab is not this chat: it just opens.
+        if (!NewLook.on) return
         widgetAsk = label
         // The chat may be open already (its opening effect will not run again): ask now when the tasks are in.
         if (_state.value.tasks.isNotEmpty()) deskOpen()

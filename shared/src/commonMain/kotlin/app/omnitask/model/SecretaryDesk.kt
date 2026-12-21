@@ -314,7 +314,8 @@ object SecretaryDesk {
         return busy < 6 * 60 && dated(ctx, d).isEmpty()
     }
 
-    private fun ownEvents(ctx: Ctx, d: LocalDate) = ctx.events.filter { e ->
+    /** The owner's own events on [d] (not someone else's calendar), all-day first. */
+    fun ownEvents(ctx: Ctx, d: LocalDate) = ctx.events.filter { e ->
         !ctx.othersEvent(e) && e.begin.date <= d && (e.end.date > d || e.begin.date == d)
     }.sortedWith(compareBy({ !it.allDay }, { it.begin }))
 
@@ -356,7 +357,8 @@ object SecretaryDesk {
         else -> tr("สวัสดีตอนเย็น", "Good evening")
     }
 
-    private fun dayName(d: LocalDate) = tr(
+    /** The day's short name: "จ", "อ", ... */
+    fun dayName(d: LocalDate) = tr(
         listOf("จ", "อ", "พ", "พฤ", "ศ", "ส", "อา")[d.dayOfWeek.isoDayNumber - 1],
         listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d.dayOfWeek.isoDayNumber - 1],
     )

@@ -31,6 +31,7 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
@@ -94,7 +95,8 @@ class AssistantWidget : GlanceAppWidget() {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val first = load(context, 0L)
+        // Loaded with the saved stamp, so the composition does not load a second time on its first run.
+        val first = load(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[STAMP] ?: 0L)
         provideContent {
             val state = currentState<Preferences>()
             val stamp = state[STAMP] ?: 0L
@@ -141,12 +143,15 @@ class AssistantWidget : GlanceAppWidget() {
             }
         }
 
+        /** Thai vowel and tone marks above or below a letter take no width of their own. */
+        private fun spacing(c: Char) = c != '\u0E31' && c !in '\u0E34'..'\u0E3A' && c !in '\u0E47'..'\u0E4E'
+
         /** The bubbles packed into rows that fit [width] dp, by an estimate of each label's width. */
         internal fun rows(labels: List<String>, width: Float): List<List<Int>> {
             val rows = mutableListOf<MutableList<Int>>()
             var used = 0f
             labels.forEachIndexed { i, l ->
-                val w = 24f + l.length * 6.8f + 6f
+                val w = 24f + l.count(::spacing) * 7f + 6f
                 if (rows.isEmpty() || used + w > width) { rows.add(mutableListOf()); used = 0f }
                 rows.last().add(i)
                 used += w
@@ -160,10 +165,11 @@ class AssistantWidget : GlanceAppWidget() {
                 Label(tr("เลขา", "Secretary"), cp { it.accentText }, 13.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp))
             }
             val fit = ((height - 16 - HEADER - FIELD) / CHIP_ROW).toInt().coerceIn(0, MAX_ROWS)
+            val order = withWeekShown(bubbles, width, fit)
             Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                rows(bubbles.map { it.label }, width).take(fit).forEach { row ->
+                rows(order.map { it.label }, width).take(fit).forEach { row ->
                     Row(GlanceModifier.fillMaxWidth().height(CHIP_ROW.dp), verticalAlignment = Alignment.CenterVertically) {
-                        row.take(9).forEach { i -> Chip(context, bubbles[i]) }
+                        row.take(9).forEach { i -> Chip(context, order[i]) }
                     }
                 }
             }
@@ -172,6 +178,18 @@ class AssistantWidget : GlanceAppWidget() {
                     .clickable(open(context, MainActivity.ACTION_ASSISTANT)).padding(start = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) { Label(tr("ถามเลขา...", "Ask the secretary..."), cp { it.faint }, 13.sp) }
+        }
+
+        /**
+         * The owner asked for "this week" on the widget: when the rows that fit would leave it out, it takes the last
+         * place that shows (what does not fit is one tap away in the chat).
+         */
+        internal fun withWeekShown(bubbles: List<SecretaryGuide.Bubble>, width: Float, fit: Int): List<SecretaryGuide.Bubble> {
+            val week = bubbles.indexOfFirst { it.action == SecretaryGuide.Action.App(SecretaryGuide.Builtin.WEEK) }
+            val visible = rows(bubbles.map { it.label }, width).take(fit).sumOf { minOf(it.size, 9) }
+            if (week < 0 || week < visible || visible == 0) return bubbles
+            val rest = bubbles.toMutableList().also { it.removeAt(week) }
+            return rest.take(visible - 1) + bubbles[week] + rest.drop(visible - 1)
         }
 
         @Composable
@@ -198,7 +216,8 @@ class AssistantWidget : GlanceAppWidget() {
             for (r in a.rows) {
                 val h = if (r is SecretaryCard.Row.Work) WORK else LINE
                 val left = a.rows.size - shown.size - 1
-                if (room - h < (if (left > 0) LINE else 0f) || shown.size >= MAX_ROWS) break
+                val reserve = if (left > 0) LINE else 0f
+                if (room - h < reserve || shown.size >= MAX_ROWS) break
                 shown.add(r)
                 room -= h
             }
