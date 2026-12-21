@@ -47,6 +47,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -89,7 +94,7 @@ private enum class Sheet { FILTER, SORT }
  * top. [layout] is null for the list. A view takes the whole screen, so on wide screens only the list keeps a reading width.
  */
 @Composable
-fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit = {}) {
+fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit) {
     val q = state.query
     // In the old look the view last used stays while the app is open, kept by the view model as the tab comes and goes.
     val layout = state.tasksLayout
@@ -167,11 +172,12 @@ fun TasksScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSec
                 if (NewLook.on) {
                     // The new look: one button for the view (the owner's pick over page name tabs, 2026-12-21); a
                     // swipe left goes through the same views in turn, and a swipe right from the calendar opens the secretary.
+                    // Listed in the pages' order, the calendar (the default) first; the button is lit off the default.
                     var choosing by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
-                        ToolButton(tr("มุมมอง: ", "View: ") + views.first { it.first == layout }.second, layout != null) { choosing = true }
+                        ToolButton(tr("มุมมอง: ", "View: ") + views.first { it.first == layout }.second, layout != Mode.CALENDAR) { choosing = true }
                         androidx.compose.material3.DropdownMenu(choosing, { choosing = false }, containerColor = C.raised) {
-                            views.forEach { (m, label) ->
+                            TASK_PAGES.map { m -> views.first { it.first == m } }.forEach { (m, label) ->
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text(label, color = if (m == layout) C.accentText else C.text, fontSize = TS.body, fontWeight = if (m == layout) FontWeight.SemiBold else FontWeight.Normal) },
                                     onClick = { choosing = false; vm.setTasksLayout(m) },
@@ -255,8 +261,14 @@ private val TASK_PAGES: List<Mode?> = listOf(Mode.CALENDAR, null, Mode.KANBAN, M
  */
 private const val FIRST_VIEW_PAGE = 1
 
-/** How wide each screen edge is where a sideways drag moves the pages even over a view that pages by itself. */
+/** How wide each screen edge is, inside the system's back-gesture zone, where a drag moves the pages over a view that pages by itself. */
 private val EDGE = 24.dp
+
+/** How far an edge drag must go to turn the page; the calendar's own swipe uses 64dp. */
+private val EDGE_TURN = 56.dp
+
+/** The views that take sideways drags themselves, where the edges move the pages instead. */
+private fun pagesItself(m: Mode?, span: CalendarSpan) = m == Mode.KANBAN || m == Mode.GANTT || (m == Mode.CALENDAR && span != CalendarSpan.MONTH)
 
 /**
  * The pages themselves. A swipe to a page and a pick in the View button both end in the view model's layout, so what
@@ -276,9 +288,11 @@ private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOp
         // (from a search, say), and the layout was already set to something else on purpose.
         snapshotFlow { pager.settledPage }.drop(1).collect { p ->
             if (p < FIRST_VIEW_PAGE) {
-                // Back on the calendar at once, so the Tasks tab is never left showing the empty way-through page.
-                pager.scrollToPage(FIRST_VIEW_PAGE)
+                // The tab changes first: a touch that cuts the snap back below must not stop the secretary opening.
                 onSecretary()
+                try { pager.scrollToPage(FIRST_VIEW_PAGE) } catch (_: kotlinx.coroutines.CancellationException) {
+                    // The tab is gone and the pager with it; the next entry starts on the calendar anyway.
+                }
                 return@collect
             }
             val m = TASK_PAGES[p - FIRST_VIEW_PAGE]
@@ -297,10 +311,15 @@ private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOp
     val pool = state.tasks.filter { q.copy(statuses = emptySet()).matches(it, state.today) }
     val narrowed = (if (q.statuses == TaskQuery.DEFAULT.statuses) pool else pool.filter { it.status in q.statuses })
         .filter { !q.hideDone || it.isOpen }
-    HorizontalPager(pager, Modifier.fillMaxSize().edgeSwipe(EDGE) { toRight ->
-        val to = (pager.currentPage + if (toRight) -1 else 1).coerceIn(0, pager.pageCount - 1)
-        scope.launch { pager.animateScrollToPage(to) }
-    }) { page ->
+    // The system's back gesture owns a strip at each side (gesture navigation); the edge band starts inside it.
+    val density = LocalDensity.current
+    val dir = LocalLayoutDirection.current
+    val gestures = WindowInsets.systemGestures
+    val insetL = with(density) { gestures.getLeft(density, dir).toDp() }
+    val insetR = with(density) { gestures.getRight(density, dir).toDp() }
+    val current = TASK_PAGES.getOrNull(pager.currentPage - FIRST_VIEW_PAGE)
+    val edges = pager.currentPage >= FIRST_VIEW_PAGE && pagesItself(current, state.calendarSpan)
+    HorizontalPager(pager, Modifier.fillMaxSize().edgeSwipe(edges, insetL, insetR, EDGE, EDGE_TURN, pager, scope)) { page ->
         if (page < FIRST_VIEW_PAGE) {
             SecretaryPeek()
             return@HorizontalPager
@@ -319,39 +338,54 @@ private fun SecretaryPeek() {
 }
 
 /**
- * A sideways drag that starts within [edge] of the left or right side is taken from the view under it (seen before
- * the view, and consumed once it passes touch slop) and reported on release: true when the finger went right. A tap
- * at the edge is never consumed, so the view still gets it.
+ * When [on], a sideways drag that starts in the [edge] band just inside the system gesture strips ([insetL], [insetR])
+ * is taken from the view under it (seen before the view, and consumed once it passes touch slop): the pages follow the
+ * finger, and on release turn one page when it went past [turn], or settle back. A tap there is never consumed, so the
+ * view still gets it; a second finger (a pinch on the timeline) gives the gesture back.
  */
-private fun Modifier.edgeSwipe(edge: Dp, onSwipe: (toRight: Boolean) -> Unit): Modifier = pointerInput(edge) {
-    val edgePx = edge.toPx()
-    awaitEachGesture {
-        val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
-        val x0 = down.position.x
-        if (x0 > edgePx && x0 < size.width - edgePx) return@awaitEachGesture
-        var dx = 0f
-        var dy = 0f
-        var taken = false
-        while (true) {
-            val e = awaitPointerEvent(PointerEventPass.Initial)
-            val c = e.changes.firstOrNull { it.id == down.id } ?: break
-            if (!c.pressed) {
+private fun Modifier.edgeSwipe(on: Boolean, insetL: Dp, insetR: Dp, edge: Dp, turn: Dp, pager: PagerState, scope: CoroutineScope): Modifier =
+    if (!on) this else pointerInput(insetL, insetR, edge, turn) {
+        val l0 = insetL.toPx()
+        val l1 = l0 + edge.toPx()
+        val r1 = size.width - insetR.toPx()
+        val r0 = r1 - edge.toPx()
+        val turnPx = turn.toPx()
+        awaitEachGesture {
+            val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
+            val x0 = down.position.x
+            if (!(x0 in l0..l1 || x0 in r0..r1)) return@awaitEachGesture
+            val from = pager.currentPage
+            var dx = 0f
+            var dy = 0f
+            var taken = false
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.count { it.pressed } > 1) break
+                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (!c.pressed) {
+                    if (taken) {
+                        c.consume()
+                        val to = if (kotlin.math.abs(dx) > turnPx) (from + if (dx > 0) -1 else 1).coerceIn(0, pager.pageCount - 1) else from
+                        scope.launch { pager.animateScrollToPage(to) }
+                    }
+                    return@awaitEachGesture
+                }
+                val step = c.position.x - c.previousPosition.x
+                dx += step
+                dy += c.position.y - c.previousPosition.y
+                if (!taken && kotlin.math.abs(dx) > viewConfiguration.touchSlop) {
+                    if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
+                    taken = true
+                }
                 if (taken) {
                     c.consume()
-                    if (kotlin.math.abs(dx) > edgePx) onSwipe(dx > 0)
+                    pager.dispatchRawDelta(-step)
                 }
-                break
             }
-            dx += c.position.x - c.previousPosition.x
-            dy += c.position.y - c.previousPosition.y
-            if (!taken && kotlin.math.abs(dx) > viewConfiguration.touchSlop) {
-                if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
-                taken = true
-            }
-            if (taken) c.consume()
+            // Given back part way (a second finger, a lost pointer): never leave the pages between two.
+            if (taken) scope.launch { pager.animateScrollToPage(from) }
         }
     }
-}
 
 @Composable
 private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, header: (@Composable () -> Unit)?) {
