@@ -1,7 +1,6 @@
 package app.omnitask.ui
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -30,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +56,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -64,8 +71,12 @@ import app.omnitask.model.PunchClock
 import app.omnitask.model.tr
 import app.omnitask.notify.AlarmReceiver
 import app.omnitask.notify.NotifySettings
+import app.omnitask.notify.PunchAlarm
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
@@ -115,7 +126,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
             },
             // The punch clock reminder opens over the lock screen only with this; Android 14 asks for it on its own page.
             // Listed only while that reminder is on.
-            if (!settings.punchOn) null else Perm(tr("แสดงเต็มจอ", "Full screen"), canFullScreen(context)) {
+            if (!settings.punchOn) null else Perm(tr("แสดงเต็มจอ", "Full screen"), PunchAlarm.canFullScreen(context)) {
                 if (Build.VERSION.SDK_INT >= 34) {
                     openSettings.launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
                 }
@@ -207,7 +218,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 SwitchRow(tr("ทบทวนสัปดาห์", "Weekly review"), tr("ทุกวันอาทิตย์ 20:00", "Sundays at 20:00"), settings.weeklyReview) { onChange(settings.copy(weeklyReview = it)) }
             }
         }
-        item { PunchGroup(settings, onChange) { m -> onChange(latest.copy(punchLeadMinutes = m)) } }
+        item { PunchGroup(settings, tick, onChange) { m -> onChange(latest.copy(punchLeadMinutes = m)) } }
         item {
             Group(tr("ปฏิทิน", "Calendar")) {
                 SwitchRow(
@@ -255,12 +266,16 @@ private fun LeadChips(title: String, presets: List<Int>, settings: NotifySetting
  * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in, from
  * the chips or typed. A typed lead is kept once the field is left (or Done, or the box goes), and only from 1 to 600
  * minutes; anything else goes back to the lead kept. [onLead] keeps a lead with the settings as they are then, so a
- * lead kept as the box goes never turns the switch back on. Under it, what the last plan could not read.
+ * lead kept as the box goes never turns the switch back on. Then "ลองเตือนตอนนี้" (owner's pick ก, 2026-12-21), what the
+ * last plan could not read, and the look ahead: the shift calendar read and the rounds of the next 7 days, read off the
+ * main thread as the plan reads them ([Scheduler.punchPreview]) whenever the switch, the lead or a permission changes
+ * ([refresh]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit) {
+private fun PunchGroup(settings: NotifySettings, refresh: Int, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var warning by remember { mutableStateOf(PunchStore.warning(context)) }
     DisposableEffect(Unit) {
         val listener = PunchStore.watchWarning(context) { warning = it }
@@ -323,6 +338,27 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                     )
                     Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
                 }
+                val latest by rememberUpdatedState(settings)
+                TryButton(tr("ลองเตือนตอนนี้", "Try it now")) { scope.launch(Dispatchers.IO) { Scheduler.punchTest(context, latest) } }
+                // The channel is made first, so a new install does not read as turned down.
+                val block = remember(refresh) {
+                    PunchAlarm.ensureChannel(context)
+                    PunchAlarm.tryBlock(context)
+                }
+                Text(
+                    when (block) {
+                        null -> tr("จอเตือนขึ้นใน 10 วินาที ล็อกจอรอดูได้", "The reminder comes up in 10 seconds; you can lock the screen and wait")
+                        PunchAlarm.TryBlock.NOTIFICATIONS_OFF -> tr("ปิดแจ้งเตือนของแอปอยู่: จอเตือนไม่ขึ้นและไม่สั่น", "Notifications are off for the app: no reminder, no vibration")
+                        PunchAlarm.TryBlock.CHANNEL_LOW -> tr(
+                            "ช่องแจ้งเตือน “ทาบบัตร” ไม่ได้ตั้งให้เด้ง: ไม่ขึ้นเต็มจอและไม่สั่น",
+                            "The “Punch clock” channel is not set to pop up: no full screen, no vibration",
+                        )
+                        PunchAlarm.TryBlock.NO_FULL_SCREEN -> tr("ยังไม่อนุญาตแสดงเต็มจอ: เตือนเด้งเป็นแถบบนจอแทน", "Full screen is not allowed: the reminder pops up as a banner instead")
+                        PunchAlarm.TryBlock.NO_EXACT -> tr("ยังไม่อนุญาตเตือนตรงเวลา: อาจขึ้นช้ากว่า 10 วินาที", "Exact alarms are not allowed: it may come later than 10 seconds")
+                    },
+                    Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
+                    color = if (block == null) C.muted else C.amber, fontSize = TS.caption, textAlign = TextAlign.Center,
+                )
                 warning?.let { w ->
                     Text(
                         when (w) {
@@ -335,9 +371,63 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                         Modifier.padding(bottom = 12.dp), color = C.amber, fontSize = TS.caption,
                     )
                 }
+                // Null until read, and when the calendars cannot be read (the warning above says so).
+                var preview by remember { mutableStateOf<PunchClock.Preview?>(null) }
+                LaunchedEffect(lead, refresh) { preview = withContext(Dispatchers.IO) { Scheduler.punchPreview(context, latest) } }
+                preview?.let { PunchPreviewList(it) }
             }
         }
     }
+}
+
+/** The mock's look ahead: a dot and the shift calendar read, then a row a round, its day bold and punch in in the accent. */
+@Composable
+private fun PunchPreviewList(p: PunchClock.Preview) {
+    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(if (p.shiftCalendars.isEmpty()) C.amber else C.lime))
+        val line = PunchClock.foundLine(p)
+        Text(
+            buildAnnotatedString {
+                append(line)
+                p.shiftCalendars.forEach { name ->
+                    val at = line.indexOf(name)
+                    if (at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), at, at + name.length)
+                }
+            },
+            Modifier.padding(start = 8.dp), color = C.text, fontSize = TS.body,
+        )
+    }
+    Text(PunchClock.previewCaption(), Modifier.padding(top = 10.dp), color = C.muted, fontSize = TS.caption)
+    Column(Modifier.padding(top = 8.dp, bottom = 12.dp)) {
+        Divider()
+        if (p.rows.isEmpty()) Text(PunchClock.previewEmpty(), Modifier.padding(vertical = 8.dp), color = C.muted, fontSize = TS.caption)
+        p.rows.forEach { r ->
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(PunchClock.rowDay(r)) }
+                        append(" ")
+                        withStyle(SpanStyle(color = C.accent)) { append(PunchClock.rowIn(r)) }
+                        append(" ")
+                        append(PunchClock.rowOut(r))
+                    },
+                    color = C.text, fontSize = TS.body,
+                )
+                Text(PunchClock.rowSources(r), color = C.muted, fontSize = TS.caption)
+            }
+            Divider()
+        }
+    }
+}
+
+/** The mock's "ลองเตือนตอนนี้": outlined in the accent, full width. */
+@Composable
+private fun TryButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(50)).border(1.dp, C.accent, RoundedCornerShape(50))
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = C.accent, fontSize = TS.body, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
@@ -363,10 +453,6 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 private fun hhmm(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
-
-/** Android 14 lets the owner turn off full-screen reminders per app; before that, every app may show them. */
-private fun canFullScreen(context: Context): Boolean =
-    Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
 private fun ignoringBattery(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)

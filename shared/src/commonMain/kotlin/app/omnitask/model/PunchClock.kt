@@ -152,7 +152,11 @@ object PunchClock {
 
     fun lead(settings: NotifySettings): Int = minutes(settings.punchLeadMinutes, DEFAULT_LEAD)
 
-    private class Piece(val start: LocalDateTime, val end: LocalDateTime, val shift: Boolean, val askDay: LocalDate?)
+    /** One piece of work: a day of the job ([event] null) or a shift from [event]. */
+    private class Piece(val start: LocalDateTime, val end: LocalDateTime, val shift: Boolean, val askDay: LocalDate?, val event: CalendarEvent? = null)
+
+    /** A round with the pieces it was merged from, oldest first. */
+    private class Round(val block: Block, val pieces: List<Piece>)
 
     /**
      * The rounds that have any part from [from] to [to] (both days included). Events of calendars labelled as someone
@@ -165,7 +169,13 @@ object PunchClock {
     fun blocks(
         from: LocalDate, to: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts,
         ends: Map<LocalDate, LocalTime> = emptyMap(),
-    ): List<Block> {
+    ): List<Block> = roundsFrom(from, to, events, profile, facts, ends).map { it.block }
+
+    /** [blocks] with the pieces of each round, for the settings' look ahead ([preview]) to say where each comes from. */
+    private fun roundsFrom(
+        from: LocalDate, to: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts,
+        ends: Map<LocalDate, LocalTime>,
+    ): List<Round> {
         val rangeStart = from.atStartOfDay()
         val rangeEnd = to.plusDays(1).atStartOfDay()
         val shifts = events.filter { RealDay.isShift(it, profile, facts) && !facts.isOthers(it) }
@@ -173,8 +183,8 @@ object PunchClock {
         fun lastDay(e: CalendarEvent) = maxOf(e.begin.date, e.end.minusNanos(1).date)
         fun reaches(e: CalendarEvent, lo: LocalDateTime, hi: LocalDateTime) =
             if (e.allDay) lastDay(e) >= lo.date && e.begin.date < hi.date else e.end > e.begin && e.end > lo && e.begin < hi
-        fun inRange(b: Block) = b.end > rangeStart && b.start < rangeEnd
-        fun build(first: LocalDate): List<Block> {
+        fun inRange(r: Round) = r.block.end > rangeStart && r.block.start < rangeEnd
+        fun build(first: LocalDate): List<Round> {
             val lo = first.atStartOfDay()
             val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= to }.toList()
             val pieces = ArrayList<Piece>()
@@ -183,7 +193,7 @@ object PunchClock {
             }
             shifts.filter { reaches(it, lo, rangeEnd) }.forEach { e ->
                 if (!e.allDay) {
-                    pieces += Piece(e.begin, e.end, true, null)
+                    pieces += Piece(e.begin, e.end, true, null, e)
                     return@forEach
                 }
                 days.filter { it >= e.begin.date && it <= lastDay(e) }.forEach { d ->
@@ -191,7 +201,7 @@ object PunchClock {
                     var end = d.atTime(ends[d] ?: DEFAULT_END)
                     // An end at or before the start is the night after (00:30).
                     if (end <= start) end = end.plusDays(1)
-                    pieces += Piece(start, end, true, d)
+                    pieces += Piece(start, end, true, d, e)
                 }
             }
             return merge(pieces)
@@ -204,24 +214,25 @@ object PunchClock {
             // Only the first round can run on from a day before the ones built; once it starts after the first day,
             // nothing earlier joins it.
             val head = merged.firstOrNull(::inRange)
-            if (head == null || head.start.date > first || first <= floor) return merged.filter(::inRange)
+            if (head == null || head.block.start.date > first || first <= floor) return merged.filter(::inRange)
             first = first.minusDays(1)
         }
     }
 
     /** Pieces that touch or overlap (no gap) are one round. */
-    private fun merge(pieces: List<Piece>): List<Block> {
-        val out = ArrayList<Block>()
+    private fun merge(pieces: List<Piece>): List<Round> {
+        val out = ArrayList<Round>()
         var group = ArrayList<Piece>()
         fun close() {
             if (group.isEmpty()) return
             val end = group.maxOf { it.end }
-            out += Block(
+            val block = Block(
                 start = group.minOf { it.start }, end = end, askDay = group.firstNotNullOfOrNull { it.askDay },
                 hasJob = group.any { !it.shift },
                 // The day job ending at the same time makes it "เลิกงานแล้ว"; only a shift alone at the end is "เลิกเวรแล้ว".
                 endsWithShift = group.any { it.shift && it.end == end } && group.none { !it.shift && it.end == end },
             )
+            out += Round(block, group)
             group = ArrayList()
         }
         pieces.sortedBy { it.start }.forEach { p ->
@@ -308,6 +319,125 @@ object PunchClock {
         val keep = state.pruned(now, emptyList())
         val ringBy = if (onAt != null) switchedOn(settings, events, profile, facts, keep, now, onAt) else keep
         return Planning(keep, ringBy, settled = false)
+    }
+
+    /** How many days the settings look ahead ([preview]), today included. */
+    const val PREVIEW_DAYS = 7L
+    /** How many days after today the calendars are read for [preview]: a round of the last day can run into the next. */
+    const val PREVIEW_READ_DAYS = PREVIEW_DAYS + 2
+
+    /** What a piece of a round is, for the small line under it in the look ahead. */
+    enum class SourceKind { JOB, SHIFT, NIGHT, ALL_DAY }
+
+    /** One piece of a round: the day job, or a shift from the calendar named [calendar] (null when the phone has no name for it). */
+    data class Source(val kind: SourceKind, val start: LocalDateTime, val end: LocalDateTime, val calendar: String? = null)
+
+    /**
+     * One round in the look ahead: punch in at [inAt] (the lead before the start, the time its alarm is set for), punch
+     * out at [outAt], which is null while the end of an all-day shift is still to be asked on the punch-in screen.
+     */
+    data class PreviewRow(val block: Block, val inAt: LocalDateTime, val outAt: LocalDateTime?, val sources: List<Source>)
+
+    /**
+     * The settings' look ahead (owner's pick ก, 2026-12-21): the names of the shift calendars, how many shifts they and
+     * the profile's shift words gave for the next [PREVIEW_DAYS] days, and the rounds whose reminders are still ahead.
+     */
+    data class Preview(val shiftCalendars: List<String>, val shifts: Int, val rows: List<PreviewRow>)
+
+    /**
+     * What the punch clock will remind of in the next [PREVIEW_DAYS] days, from the rounds [plan] sets its alarms by
+     * ([blocks], the same events, facts and picked ends). A round is listed when its punch in alarm rings today or in
+     * the six days after, and one of its two reminders is still ahead and not logged. Shifts are counted when they are
+     * not over yet and start before the look ahead ends; someone else's calendar counts for nothing. With the switch
+     * off nothing is listed, as nothing rings.
+     */
+    fun preview(
+        settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+    ): Preview {
+        val end = now.date.plusDays(PREVIEW_DAYS)
+        val names = facts.shiftCalendars.mapNotNull { facts.calendarNames[it] }.distinct().sorted()
+        val shifts = events.count { RealDay.isShift(it, profile, facts) && !facts.isOthers(it) && it.end > now && it.begin < end.atStartOfDay() }
+        if (!settings.punchOn) return Preview(names, shifts, emptyList())
+        val lead = lead(settings).toLong()
+        val rows = roundsFrom(now.date.minusDays(1), end.plusDays(1), events, profile, facts, state.ends).mapNotNull { r ->
+            val b = r.block
+            val inAt = b.start.minusMinutes(lead)
+            if (inAt.date >= end) return@mapNotNull null
+            fun ahead(kind: Kind) = b.id(kind) !in state.done && (if (kind == Kind.IN) inAt else b.end) > now
+            if (Kind.entries.none(::ahead)) return@mapNotNull null
+            val out = if (b.askDay != null && b.askDay !in state.ends) null else b.end
+            PreviewRow(b, inAt, out, r.pieces.map { source(it, profile, facts) })
+        }
+        return Preview(names, shifts, rows)
+    }
+
+    private fun source(p: Piece, profile: Profile, facts: RealDay.Facts): Source {
+        val e = p.event ?: return Source(SourceKind.JOB, p.start, p.end)
+        val kind = when {
+            e.allDay -> SourceKind.ALL_DAY
+            RealDay.isNight(e, profile, facts) -> SourceKind.NIGHT
+            else -> SourceKind.SHIFT
+        }
+        return Source(kind, p.start, p.end, facts.calendarNames[e.calendarId])
+    }
+
+    /**
+     * The reminder "ลองเตือนตอนนี้" shows: the next one [plan] sets (the switch taken as on), or, when it sets none in
+     * its [HORIZON_HOURS], the punch in of the next day job round whose alarm is still ahead (a holiday or a day away
+     * skipped, as [RealDay.jobOn] does). [Alarm.at] is [now].
+     */
+    fun sample(
+        settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+        snoozeMinutes: Int = DEFAULT_SNOOZE,
+    ): Alarm {
+        plan(settings.copy(punchOn = true), events, profile, facts, state, now, snoozeMinutes).firstOrNull()?.let { return it.copy(at = now) }
+        val job = facts.job ?: RealDay.Job.WEEKDAYS
+        val lead = lead(settings).toLong()
+        val days = generateSequence(now.date) { it.plusDays(1) }.take(31).toList()
+        val day = days.firstOrNull { RealDay.jobOn(it, events, facts.copy(job = job)) && it.atTime(job.from).minusMinutes(lead) > now }
+            ?: days.firstOrNull { it > now.date && it.dayOfWeek in job.days }
+            ?: now.date.plusDays(1)
+        return Alarm(Kind.IN, Block(day.atTime(job.from), day.atTime(job.to), hasJob = true), now)
+    }
+
+    // What the settings' look ahead says (the owner's mock of 2026-12-21, look ก).
+
+    /** "อ่านปฏิทินเวร SiRxShift เจอ 3 เวรใน 7 วันข้างหน้า", or that no shift calendar was found. */
+    fun foundLine(p: Preview): String {
+        if (p.shiftCalendars.isEmpty()) return tr("ไม่พบปฏิทินเวรในเครื่อง", "No shift calendar on this phone")
+        val names = p.shiftCalendars.joinToString(", ")
+        return tr("อ่านปฏิทินเวร $names เจอ ${p.shifts} เวรใน $PREVIEW_DAYS วันข้างหน้า", "Read the shift calendar $names: ${p.shifts} shifts in the next $PREVIEW_DAYS days")
+    }
+
+    fun previewCaption(): String = tr("รอบที่จะเตือน $PREVIEW_DAYS วันข้างหน้า", "Reminders in the next $PREVIEW_DAYS days")
+
+    fun previewEmpty(): String = tr("ไม่มีรอบที่จะเตือน", "No reminders")
+
+    /** "พฤ. 25 ธ.ค.": the day the punch in alarm rings. */
+    fun rowDay(r: PreviewRow): String = Countdown.day(r.inAt.date)
+
+    /** "เข้า 07:30": when the punch in alarm rings. */
+    fun rowIn(r: PreviewRow): String = tr("เข้า ${hm(r.inAt)}", "In ${hm(r.inAt)}")
+
+    /** "ออก 16:30", "ออก 16:30 (ศ.)" when it is on a later day than [rowDay], or "ออก ถามตอนเช้า" while the end is asked. */
+    fun rowOut(r: PreviewRow): String {
+        val out = r.outAt ?: return tr("ออก ถามตอนเช้า", "Out: asked in the morning")
+        val day = if (out.date > r.inAt.date) " (${Countdown.weekdayShort(out.date)})" else ""
+        return tr("ออก ${hm(out)}$day", "Out ${hm(out)}$day")
+    }
+
+    /** "งานประจำ + เวร 16:30 ถึง 20:30 จาก SiRxShift": the pieces of the round, in order. */
+    fun rowSources(r: PreviewRow): String = r.sources.map(::sourceText).distinct().joinToString(" + ")
+
+    private fun sourceText(s: Source): String {
+        val from = s.calendar?.let { tr(" จาก $it", " from $it") }.orEmpty()
+        val hours = "${hm(s.start)} " + tr("ถึง", "to") + " ${hm(s.end)}"
+        return when (s.kind) {
+            SourceKind.JOB -> RealDay.jobTitle
+            SourceKind.SHIFT -> tr("เวร $hours", "Shift $hours") + from
+            SourceKind.NIGHT -> tr("เวรดึก $hours", "Night shift $hours") + from
+            SourceKind.ALL_DAY -> tr("เวรทั้งวัน", "All-day shift") + from
+        }
     }
 
     // What the full-screen reminder says (the owner's mock, version 5).
