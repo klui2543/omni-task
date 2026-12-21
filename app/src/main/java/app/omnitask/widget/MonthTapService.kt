@@ -130,8 +130,8 @@ class MonthTapService : Service() {
     companion object {
         /**
          * Shows a tap from [intent] on its widget: a day or ‹ › on the month widget, ‹ › or "วันนี้" on the Today widget
-         * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]). A tap's own work runs off
-         * the main thread.
+         * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]), a task's ring on any widget
+         * ([EXTRA_TICK]). A tap's own work runs off the main thread; the job ends once the widget shows it.
          */
         internal fun tapNow(app: android.content.Context, intent: Intent): Job {
             val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)
@@ -144,17 +144,20 @@ class MonthTapService : Service() {
             val drawn = LiveWidgets.nextPicture(widgetId)
             return LiveWidgets.scope.launch {
                 try {
-                    val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
-                    when {
-                        day != null -> MonthWidget.act(app, id) { nav, now -> nav.tapDay(day, LocalDate.now(), now) }
-                        delta != null -> MonthWidget.act(app, id) { nav, now -> if (delta == 0) nav.home(now) else nav.shift(delta, now) }
-                        page != null -> TodayWidget.go(app, id, page)
-                        ask != null -> AssistantWidget.ask(app, id, ask)
-                        tick != null -> tickTask(app, tick)
+                    // A tick needs no widget: it is written even when the widget's id is gone.
+                    if (tick != null) tickTask(app, tick)
+                    else {
+                        val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
+                        when {
+                            day != null -> MonthWidget.act(app, id) { nav, now -> nav.tapDay(day, LocalDate.now(), now) }
+                            delta != null -> MonthWidget.act(app, id) { nav, now -> if (delta == 0) nav.home(now) else nav.shift(delta, now) }
+                            page != null -> TodayWidget.go(app, id, page)
+                            ask != null -> AssistantWidget.ask(app, id, ask)
+                        }
                     }
                     // A widget the app does not keep (the overdue widget) is drawn by Glance's own job, which has no
                     // picture to wait for here: it is given a moment while the app is still in front.
-                    val shown = LiveWidgets.kept(widgetId) && withTimeoutOrNull(KEPT_MS) { drawn.await() } != null
+                    val shown = LiveWidgets.kept(widgetId) && settle(widgetId, drawn)
                     if (!shown) {
                         LiveWidgets.stopWaiting(widgetId, drawn)
                         if (!LiveWidgets.kept(widgetId)) delay(GLANCE_MS)
@@ -169,6 +172,28 @@ class MonthTapService : Service() {
                 }
             }
         }
+
+        /**
+         * Waits for [first] and then until [widgetId]'s pictures stop coming: a change draws at once with the data the
+         * composition had (a tick's new stamp, or a picture of the tap before this one), and again once it has read the
+         * new data. False when no picture came in [KEPT_MS].
+         */
+        private suspend fun settle(widgetId: Int, first: kotlinx.coroutines.CompletableDeferred<Unit>): Boolean {
+            val until = SystemClock.elapsedRealtime() + KEPT_MS
+            if (withTimeoutOrNull(KEPT_MS) { first.await() } == null) return false
+            while (true) {
+                val left = until - SystemClock.elapsedRealtime()
+                if (left <= 0) return true
+                val next = LiveWidgets.nextPicture(widgetId)
+                if (withTimeoutOrNull(minOf(SETTLE_MS, left)) { next.await() } == null) {
+                    LiveWidgets.stopWaiting(widgetId, next)
+                    return true
+                }
+            }
+        }
+
+        /** How long without a new picture counts as drawn. */
+        private const val SETTLE_MS = 400L
 
         /** How long a tap waits for its kept widget's new picture. */
         private const val KEPT_MS = 4_000L
