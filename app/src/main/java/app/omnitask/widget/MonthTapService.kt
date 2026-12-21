@@ -60,7 +60,7 @@ class MonthTapService : Service() {
         val app = applicationContext
         if (intent.getBooleanExtra(EXTRA_RELOAD, false)) {
             busy++
-            MonthLive.scope.launch {
+            LiveWidgets.scope.launch {
                 try {
                     withContext(Dispatchers.IO) { runCatching { CalendarReader.requestSync(app, force = true) } }
                     OmniWidgets.refresh(app)
@@ -125,17 +125,25 @@ class MonthTapService : Service() {
     }
 
     companion object {
-        /** Shows a day or month tap from [intent] on the widget; a tap's own work runs off the main thread. */
+        /**
+         * Shows a tap from [intent] on its widget: a day or ‹ › on the month widget, ‹ › or "วันนี้" on the Today widget
+         * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]). A tap's own work runs off
+         * the main thread.
+         */
         internal fun tapNow(app: android.content.Context, intent: Intent) {
             val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)
             val day = intent.getStringExtra(EXTRA_TAP_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             val delta = if (intent.hasExtra(EXTRA_DELTA)) intent.getIntExtra(EXTRA_DELTA, 0) else null
-            MonthLive.scope.launch {
+            val page = if (intent.hasExtra(EXTRA_PAGE)) intent.getIntExtra(EXTRA_PAGE, 0) else null
+            val ask = intent.getStringExtra(EXTRA_ASK)
+            LiveWidgets.scope.launch {
                 try {
                     val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
                     when {
                         day != null -> MonthWidget.act(app, id) { nav, now -> nav.tapDay(day, LocalDate.now(), now) }
                         delta != null -> MonthWidget.act(app, id) { nav, now -> if (delta == 0) nav.home(now) else nav.shift(delta, now) }
+                        page != null -> TodayWidget.go(app, id, page)
+                        ask != null -> AssistantWidget.ask(app, id, ask)
                     }
                 } catch (e: Exception) {
                     WidgetLog.add("tap failed $e")
@@ -152,6 +160,31 @@ class MonthTapService : Service() {
         internal const val EXTRA_TAP_DAY = "day"
         internal const val EXTRA_RELOAD = "reload"
         internal const val EXTRA_DELTA = "delta"
+        /** The Today widget's page to show. */
+        internal const val EXTRA_PAGE = "page"
+        /** The secretary widget's question to answer on it; empty shows the buttons again. */
+        internal const val EXTRA_ASK = "ask"
+
+        /**
+         * A tap on a kept widget ([LiveWidgets]) that [MonthTapActivity] takes: the phone starts an activity at once,
+         * where a broadcast to the app waited, or never came, while the phone had frozen the app. [extras] says what
+         * was tapped; [path] keeps each button's PendingIntent its own.
+         */
+        internal fun tapAction(context: android.content.Context, widgetId: Int, path: String, extras: Intent.() -> Unit) =
+            androidx.glance.appwidget.action.actionStartActivity(
+                Intent(context, MonthTapActivity::class.java)
+                    // A task of its own, so the app's task is not brought up, and no animation for an activity never
+                    // seen. A new task every time: otherwise a second tap on the same button, while the first one's
+                    // activity is still starting (as when the phone has just woken the app), only brings that task up
+                    // and is lost.
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
+                    )
+                    .putExtra(EXTRA_WIDGET, widgetId)
+                    .apply(extras)
+                    .setData(android.net.Uri.parse("omnitask://widget/$widgetId/tap/$path")),
+            )
 
         /** Whether the service is running in the foreground, for the widget log. */
         @Volatile
@@ -178,10 +211,10 @@ internal object Stalls {
         if (watching) return
         watching = true
         val power = context.applicationContext.getSystemService(PowerManager::class.java)
-        MonthLive.scope.launch {
+        LiveWidgets.scope.launch {
             try {
                 var last = SystemClock.elapsedRealtime()
-                while (last - MonthLive.lastTapAt < WATCH_MS) {
+                while (last - LiveWidgets.lastTapAt < WATCH_MS) {
                     if (!probing) {
                         probing = true
                         val posted = SystemClock.elapsedRealtime()

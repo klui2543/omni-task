@@ -1,6 +1,15 @@
 package app.omnitask.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.glance.LocalGlanceId
+import androidx.glance.appwidget.state.getAppWidgetState
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -82,13 +91,15 @@ import app.omnitask.time.*
 object OmniWidgets {
     suspend fun refresh(context: Context) {
         CalendarWatch.armIfNeeded(context)
-        listOf(QuickAddWidget(), TodayWidget(), OverdueWidget(), NextWidget(), MatrixWidget(), WaitingWidget()).forEach {
+        listOf(QuickAddWidget(), OverdueWidget(), NextWidget(), MatrixWidget(), WaitingWidget()).forEach {
             runCatching { it.updateAll(context) }
         }
+        // The Today widget keeps its composition in the app (see LiveWidgets); a new stamp makes it read the data again.
+        runCatching { LiveWidgets.refresh(context, ::TodayWidget, TodayWidgetReceiver::class.java) }
         // The month widget keeps its data in its composition; a new stamp makes it load again.
         runCatching { MonthWidget.refresh(context) }
         // The secretary widget keeps its data in its composition too; a new stamp makes it work its answer out again.
-        runCatching { AssistantWidget.refresh(context) }
+        runCatching { LiveWidgets.refresh(context, ::AssistantWidget, AssistantWidgetReceiver::class.java) }
         // The lock-screen card follows the same refreshes (it does nothing with its switch off).
         runCatching { LockCardNotifier.refresh(context) }
     }
@@ -197,17 +208,26 @@ class TickAction : ActionCallback {
  * a narrow date column (today in a circle), events as soft bars in their calendar's colour, tasks with a ring to tick,
  * the now line on today. It never scrolls (in a launcher stack a swipe changes the widget), so each page holds as many
  * whole days as fit its height; ‹ › page through three weeks, "วันนี้" comes back, and after ten minutes left alone it
- * opens on today again. Overdue work is one red "ค้าง N" in the header.
+ * opens on today again. Overdue work is one red "ค้าง N" in the header. It is drawn by a composition kept in the app,
+ * and ‹ › and "วันนี้" come through [MonthTapActivity] ([LiveWidgets]).
  */
 class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = WidgetData.load(context)
+        val first = WidgetData.load(context)
+        val firstStamp = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[LiveWidgets.STAMP] ?: 0L
         provideContent {
             val now = LocalDateTime.now()
             val state = currentState<Preferences>()
+            // The composition is kept running in the app (see LiveWidgets): a tick, an edit or a calendar change sets a
+            // new stamp (OmniWidgets.refresh), and the data is read again.
+            val stamp = state[LiveWidgets.STAMP] ?: 0L
+            var loaded by remember { mutableStateOf(firstStamp to first) }
+            LaunchedEffect(stamp) { if (stamp != loaded.first) loaded = stamp to WidgetData.load(context) }
+            val data = loaded.second
+            val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
             val fresh = System.currentTimeMillis() - (state[TOUCHED] ?: 0L) < IDLE_MS
             val size = LocalSize.current
             val space = (size.height.value - CHROME).toInt().coerceAtLeast(TodayWeek.ROW)
@@ -232,7 +252,7 @@ class TodayWidget : GlanceAppWidget() {
                     if (index > 0) {
                         Box(
                             GlanceModifier.height(26.dp).cornerRadius(13.dp).background(cp { it.accent }).padding(horizontal = 9.dp)
-                                .clickable(actionRunCallback<PageAction>(actionParametersOf(GO to 0))),
+                                .clickable(page(context, widgetId, 0)),
                             contentAlignment = Alignment.Center,
                         ) { Label(tr("วันนี้", "Today"), cp { it.onAccent }, 11.5.sp) }
                         Spacer(GlanceModifier.width(4.dp))
@@ -249,8 +269,8 @@ class TodayWidget : GlanceAppWidget() {
             // the last day so they cover no times. The + stays in the header.
             Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
                 Row {
-                    PageButton("‹", tr("ก่อนหน้า", "Previous"), (index - 1).coerceAtLeast(0))
-                    PageButton("›", tr("ถัดไป", "Next"), (index + 1).coerceAtMost(pages.lastIndex))
+                    PageButton("‹", page(context, widgetId, (index - 1).coerceAtLeast(0)))
+                    PageButton("›", page(context, widgetId, (index + 1).coerceAtMost(pages.lastIndex)))
                 }
             }
             }
@@ -260,7 +280,12 @@ class TodayWidget : GlanceAppWidget() {
     companion object {
         internal val PAGE = intPreferencesKey("page")
         internal val TOUCHED = longPreferencesKey("touched")
-        internal val GO = ActionParameters.Key<Int>("go")
+
+        /** Shows page [go] on the widget (a tap on ‹ ›, or "วันนี้" for 0), and remembers when, to come back to today after a while. */
+        internal suspend fun go(context: Context, id: GlanceId, go: Int) = LiveWidgets.show(context, ::TodayWidget, id) {
+            it[PAGE] = go
+            it[TOUCHED] = System.currentTimeMillis()
+        }
         private const val IDLE_MS = 10 * 60 * 1000L
         /** Header room (owner picked "ข" on 31 Oct: more air above and under it, lighter buttons). */
         private const val TOP = 14
@@ -273,23 +298,15 @@ class TodayWidget : GlanceAppWidget() {
     }
 }
 
-/** Moves a Today widget to another page and remembers when, so it comes back to today after a while. */
-class PageAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val go = parameters[TodayWidget.GO] ?: 0
-        updateAppWidgetState(context, glanceId) {
-            it[TodayWidget.PAGE] = go
-            it[TodayWidget.TOUCHED] = System.currentTimeMillis()
-        }
-        TodayWidget().update(context, glanceId)
-    }
-}
+/** A tap that moves the Today widget to [go], through [MonthTapActivity] (see [TodayWidget.go]). */
+private fun page(context: Context, widgetId: Int, go: Int) =
+    MonthTapService.tapAction(context, widgetId, "today/page$go") { putExtra(MonthTapService.EXTRA_PAGE, go) }
 
 @Composable
-private fun PageButton(text: String, label: String, go: Int) {
+private fun PageButton(text: String, action: androidx.glance.action.Action) {
     // A 48 dp touch box with a raised 34 dp disc, the same as the month widget's ‹ ›.
     Box(
-        GlanceModifier.size(48.dp).clickable(actionRunCallback<PageAction>(actionParametersOf(TodayWidget.GO to go))),
+        GlanceModifier.size(48.dp).clickable(action),
         contentAlignment = Alignment.Center,
     ) {
         Box(GlanceModifier.size(34.dp).cornerRadius(17.dp).background(cp { it.raised }), contentAlignment = Alignment.Center) {
@@ -443,6 +460,19 @@ private fun TodoRow(context: Context, r: TodayWeek.Row.Todo, today: LocalDate) {
 
 class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayWidget()
+
+    // The launcher asks for the widget (its schedule, a new size, the widget just placed): drawn in the app, not by
+    // Glance's background job, which the phone holds while the app is frozen (see LiveWidgets).
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        LiveWidgets.answer(this, context, ::TodayWidget, appWidgetIds)
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) =
+        LiveWidgets.answer(this, context, ::TodayWidget, intArrayOf(appWidgetId), newOptions)
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        LiveWidgets.forget(appWidgetIds)
+        super.onDeleted(context, appWidgetIds)
+    }
 }
 
 // ---- 2×2 next up ----

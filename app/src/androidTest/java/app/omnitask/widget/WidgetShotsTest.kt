@@ -7,6 +7,9 @@ import android.util.SizeF
 import androidx.glance.GlanceId
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -119,7 +122,7 @@ class WidgetShotsTest {
     }
 
     /**
-     * The composition kept for taps (MonthLive) redraws when a tap sets the widget's place in memory, quickly and
+     * The composition kept for taps (LiveWidgets) redraws when a tap sets the widget's place in memory, quickly and
      * without Glance's session. Writes how long each redraw took next to the pictures.
      */
     @Test
@@ -127,7 +130,7 @@ class WidgetShotsTest {
         MonthSource.sample = sample(CellStyle.TINT)
         // A widget id no launcher has, as Glance makes for previews.
         val id = Class.forName("androidx.glance.appwidget.AppWidgetUtilsKt").getMethod("createFakeAppWidgetId").invoke(null) as GlanceId
-        val widgetId = MonthLive.key(context, id)
+        val widgetId = LiveWidgets.key(context, id)
         val options = Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 360)
@@ -136,7 +139,7 @@ class WidgetShotsTest {
             putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(360f, 480f)))
         }
         val drawn = Channel<Long>(Channel.UNLIMITED)
-        val job = MonthLive.keep(context, id, widgetId, options) { drawn.trySend(System.nanoTime()) }
+        val job = LiveWidgets.keep(context, ::MonthWidget, id, widgetId, options) { drawn.trySend(System.nanoTime()) }
         try {
             withTimeout(20_000) { drawn.receive() }
             val today = LocalDate.now()
@@ -152,6 +155,48 @@ class WidgetShotsTest {
         } finally {
             job.cancel()
             MonthLive.navs.remove(widgetId)
+        }
+    }
+
+    /**
+     * The Today and secretary widgets are drawn by a composition kept in the app (LiveWidgets), not by Glance's
+     * background job that the owner's phone held (‹ › on the Today widget never moved the page, and a new secretary
+     * widget kept Glance's loading circle). A change to the saved state, sent to the composition as an event the way
+     * a tap does, gives a new picture; without the event none comes, so the event is what carries the tap.
+     */
+    @Test
+    fun aTapRedrawsTheKeptTodayAndSecretaryWidgets() = runBlocking<Unit> {
+        val cases = listOf<Triple<String, () -> androidx.glance.appwidget.GlanceAppWidget, (androidx.datastore.preferences.core.MutablePreferences) -> Unit>>(
+            Triple("today", ::TodayWidget) { p -> p[TodayWidget.PAGE] = 1; p[TodayWidget.TOUCHED] = System.currentTimeMillis() },
+            Triple("secretary", ::AssistantWidget) { p -> p[AssistantWidget.ASKED] = "วันนี้" },
+        )
+        for ((name, make, change) in cases) {
+            val id = Class.forName("androidx.glance.appwidget.AppWidgetUtilsKt").getMethod("createFakeAppWidgetId").invoke(null) as GlanceId
+            val widgetId = LiveWidgets.key(context, id)
+            val options = Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 360)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 360)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300)
+                putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(360f, 300f)))
+            }
+            val drawn = Channel<Long>(Channel.UNLIMITED)
+            val job = LiveWidgets.keep(context, make, id, widgetId, options) { drawn.trySend(System.nanoTime()) }
+            try {
+                withTimeout(20_000) { drawn.receive() }
+                // Settle: the first composition may draw more than once while its data loads.
+                while (withTimeoutOrNull(1_500) { drawn.receive() } != null) Unit
+                androidx.glance.appwidget.state.updateAppWidgetState(context, id) { change(it) }
+                assertNull("$name: a picture came without the event", withTimeoutOrNull(1_500) { drawn.receive() })
+                val start = System.nanoTime()
+                val session = GlanceSessions.session(widgetId)
+                assertNotNull("$name: no session for the kept composition", session)
+                GlanceSessions.updateGlance(session!!)
+                val ms = (withTimeout(5_000) { drawn.receive() } - start) / 1_000_000
+                File(out, "timings.txt").appendText("kept $name composition, a tap $ms ms\n")
+            } finally {
+                job.cancel()
+            }
         }
     }
 
