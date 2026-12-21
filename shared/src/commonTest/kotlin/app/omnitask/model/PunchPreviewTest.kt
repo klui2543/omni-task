@@ -123,6 +123,11 @@ class PunchPreviewTest {
         assertEquals("อ่านปฏิทินเวร SiRxShift เจอ 2 เวรใน 7 วันข้างหน้า", PunchClock.foundLine(p))
         assertTrue(lines(p).none { "คลังยาดี" in it || "Job" in it || "18:00" in it }, "someone else's shift is in no row")
         assertEquals("พ. 23 ธ.ค. | เข้า 07:30 | ออก 16:30 | งานประจำ", lines(p)[2])
+        // A shift word in a normal calendar is a row but is not counted: the line proves SiRxShift itself was read.
+        val wordInOwn = listOf(timed(7, ownCal, "เวรแทนเพื่อน", "2026-12-23T16:30", "2026-12-23T20:30"))
+        val own = preview(wordInOwn, "2026-12-21T06:00")
+        assertEquals(0, own.shifts)
+        assertTrue(lines(own).any { "16:30 ถึง 20:30" in it }, "still a row")
         // No calendar called a shift calendar on the phone.
         val none = preview(emptyList(), "2026-12-21T06:00", facts = facts.copy(shiftCalendars = emptySet()))
         assertEquals("ไม่พบปฏิทินเวรในเครื่อง", PunchClock.foundLine(none))
@@ -187,5 +192,15 @@ class PunchPreviewTest {
         val holiday = facts.copy(daysOff = facts.daysOff + (day("2026-12-28") to "วันหยุดชดเชย"))
         val tuesday = PunchClock.sample(on, emptyList(), profile, holiday, fridayLogged, t("2026-12-25T18:00"))
         assertEquals(t("2026-12-29T08:30"), tuesday.block.start)
+    }
+
+    @Test
+    fun theTryTakesALaterShiftBeforeTheNextJobDay() {
+        // Friday evening logged, Monday the 28th a holiday with a day shift 62 hours away (past the plan's 48): the shift, not Tuesday's job.
+        val fridayLogged = PunchClock.State().logged("punch-in-2026-12-25T08:30").logged("punch-out-2026-12-25T08:30")
+        val holiday = facts.copy(daysOff = facts.daysOff + (day("2026-12-28") to "วันหยุดชดเชย"))
+        val shift = listOf(timed(1, shiftCal, "I-8 รอบกลางวัน", "2026-12-28T08:30", "2026-12-28T16:30"))
+        val s = PunchClock.sample(on, shift, profile, holiday, fridayLogged, t("2026-12-25T18:00"))
+        assertEquals(PunchClock.Kind.IN to t("2026-12-28T08:30"), s.kind to s.block.start)
     }
 }

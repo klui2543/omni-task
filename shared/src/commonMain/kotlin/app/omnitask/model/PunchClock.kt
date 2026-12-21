@@ -348,7 +348,8 @@ object PunchClock {
      * What the punch clock will remind of in the next [PREVIEW_DAYS] days, from the rounds [plan] sets its alarms by
      * ([blocks], the same events, facts and picked ends). A round is listed when its punch in alarm rings today or in
      * the six days after, and one of its two reminders is still ahead and not logged. Shifts are counted when they are
-     * not over yet and start before the look ahead ends; someone else's calendar counts for nothing. With the switch
+     * not over yet and start before the look ahead ends and are in a shift calendar (a shift word in any other calendar
+     * is still a row, but is not counted: the count proves the shift calendar itself was read). With the switch
      * off nothing is listed, as nothing rings.
      */
     fun preview(
@@ -356,7 +357,7 @@ object PunchClock {
     ): Preview {
         val end = now.date.plusDays(PREVIEW_DAYS)
         val names = facts.shiftCalendars.mapNotNull { facts.calendarNames[it] }.distinct().sorted()
-        val shifts = events.count { RealDay.isShift(it, profile, facts) && !facts.isOthers(it) && it.end > now && it.begin < end.atStartOfDay() }
+        val shifts = events.count { it.calendarId in facts.shiftCalendars && RealDay.isShift(it, profile, facts) && !facts.isOthers(it) && it.end > now && it.begin < end.atStartOfDay() }
         if (!settings.punchOn) return Preview(names, shifts, emptyList())
         val lead = lead(settings).toLong()
         val rows = roundsFrom(now.date.minusDays(1), end.plusDays(1), events, profile, facts, state.ends).mapNotNull { r ->
@@ -383,7 +384,8 @@ object PunchClock {
 
     /**
      * The reminder "ลองเตือนตอนนี้" shows: the next one [plan] sets (the switch taken as on), or, when it sets none in
-     * its [HORIZON_HOURS], the punch in of the next day job round whose alarm is still ahead (a holiday or a day away
+     * its [HORIZON_HOURS], the first row of the look ahead ([preview]: its punch in, or its punch out when the punch in
+     * is past), and when that has none either, the punch in of the next day job round whose alarm is still ahead (a holiday or a day away
      * skipped, as [RealDay.jobOn] does). [Alarm.at] is [now].
      */
     fun sample(
@@ -391,6 +393,10 @@ object PunchClock {
         snoozeMinutes: Int = DEFAULT_SNOOZE,
     ): Alarm {
         plan(settings.copy(punchOn = true), events, profile, facts, state, now, snoozeMinutes).firstOrNull()?.let { return it.copy(at = now) }
+        preview(settings.copy(punchOn = true), events, profile, facts, state, now).rows.firstOrNull()?.let { r ->
+            val kind = if (r.block.id(Kind.IN) !in state.done && r.inAt > now) Kind.IN else Kind.OUT
+            return Alarm(kind, r.block, now)
+        }
         val job = facts.job ?: RealDay.Job.WEEKDAYS
         val lead = lead(settings).toLong()
         val days = generateSequence(now.date) { it.plusDays(1) }.take(31).toList()

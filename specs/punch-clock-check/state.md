@@ -13,3 +13,13 @@
 - `gradle -I /tmp/gradle-init/mirror.gradle :shared:allTests --rerun-tasks -q`: exit 0, JVM 767 ผ่าน 0 ตก, JS (node) 767 ผ่าน 0 ตก, PunchPreviewTest ใหม่ 10 ข้อ นับจากไฟล์ผลเทส XML
 - control test: สำเนาที่ /tmp/pc-control แก้ `preview` ให้รายการยาว 8 วัน (`inAt.date > end` แทน `>=`) ตก 6 ใน 10 ข้อทั้ง JVM และ JS ลบสำเนาแล้ว
 - ยังไม่ได้ตรวจ: โค้ด Android ทั้งหมด (ไม่มี Android SDK ต้องรอ CI Build APK) จอลองขึ้นบนหน้าล็อกจริงไหม สั่นจริงไหม และรายการตรงกับเวรใน SiRxShift บนเครื่อง Klui
+
+## รอบ 2 (ผู้สร้าง, ยังไม่บันทึกงาน)
+แก้ 4 ข้อตามผู้ตรวจ
+1. `readPunch` ไม่เขียนสถานะเตือนเองแล้ว คืนค่าใน `PunchInput.warning` และมีแต่ `punchAlarms` ที่เรียก `PunchStore.setWarning` หน้าตั้งค่าและปุ่มลองจึงไม่แก้เตือนที่แผนจริงตั้งไว้
+2. หน้าตั้งค่าอ่านใหม่ (บรรทัดเหตุใต้ปุ่มลองและรายการ 7 วัน) ทุกครั้งที่กลับมาหน้านี้ (`LifecycleEventEffect` ON_RESUME เพิ่ม `tick` ใช้ไลบรารี lifecycle-runtime-compose 2.8.7 ที่มีอยู่แล้ว)
+3. บรรทัด "อ่านปฏิทินเวร ... เจอ N เวร" นับเฉพาะเวรในปฏิทินเวร (`shiftCalendars`) เวรที่ตรงคำในปฏิทินอื่นยังเป็นแถวเหมือนเดิมแต่ไม่นับใน N เทสใหม่อยู่ในข้อ 6
+4. `sample` ลองเลือกแถวแรกของรายการ 7 วันก่อน (เข้า หรือออกถ้าเวลาเข้าผ่านแล้ว) แล้วค่อยใช้งานประจำ เทสใหม่ `theTryTakesALaterShiftBeforeTheNextJobDay`
+
+ผลเทส: `gradle -I /tmp/gradle-init/mirror.gradle :shared:allTests --rerun-tasks -q` exit 0, JVM 768 ผ่าน 0 ตก, JS 768 ผ่าน 0 ตก (PunchPreviewTest 11 ข้อ) control: สำเนาที่ถอนข้อ 3 อย่างเดียวตก 1 ข้อ (ข้อ 6) ลบสำเนาแล้ว
+ยังไม่ได้ตรวจ: โค้ด Android ทั้งสองไฟล์ (ไม่มี SDK รอ CI) และข้อ 4 ยังไม่ได้ทดลองกับปฏิทินจริง

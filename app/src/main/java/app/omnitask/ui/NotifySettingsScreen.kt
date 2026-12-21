@@ -49,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +107,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
         tick++
         onPermissionChanged()
     }
+    // Back from the system settings (a channel, a permission) or from logging a punch: the rows, the try line and the 7 days read again.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     LaunchedEffect(Unit) { AlarmReceiver.ensureChannels(context) }
 
     val perms = remember(tick, Lang.english, settings.punchOn) {

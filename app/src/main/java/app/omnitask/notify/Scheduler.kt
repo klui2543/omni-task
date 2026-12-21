@@ -196,7 +196,9 @@ object Scheduler {
             PunchAlarm.quietOrphans(context, emptySet())
             return emptyList()
         }
-        val (profile, events, facts, read) = readPunch(context, now, PUNCH_READ_DAYS)
+        val input = readPunch(context, now, PUNCH_READ_DAYS)
+        val (profile, events, facts, read) = input
+        PunchStore.setWarning(context, input.warning)
         val onAt = PunchStore.switchedOnAt(context)
         lateinit var planning: PunchClock.Planning
         PunchStore.update(context) { s -> PunchClock.planning(settings, events, profile, facts, s, now, onAt, read).also { planning = it }.keep }
@@ -210,22 +212,21 @@ object Scheduler {
     /** How many days after today the plan reads the calendars: past its [PunchClock.HORIZON_HOURS] and the longest lead. */
     private const val PUNCH_READ_DAYS = 4L
 
-    /** What the punch clock plans from: the profile's shift words, the events and facts read, and whether the calendars were [read]. */
-    data class PunchInput(val profile: Profile, val events: List<CalendarEvent>, val facts: RealDay.Facts, val read: Boolean)
+    /** What the punch clock plans from: the profile's shift words, the events and facts read, whether the calendars were [read], and the [warning] the settings show for it. */
+    data class PunchInput(val profile: Profile, val events: List<CalendarEvent>, val facts: RealDay.Facts, val read: Boolean, val warning: PunchStore.Warning?)
 
     /**
      * Reads the calendars for the punch clock, the plan's and the settings' look ahead's one way: from
      * [PunchClock.READ_BACK_DAYS] before today to [aheadDays] after it, with the same facts the today page plans with
      * ([realDayFacts]). Shift calendars are read even when switched off in Omni's calendar list. When the calendars
-     * cannot be read only the day job is known ([PunchInput.read] false), and the settings say so ([PunchStore.warning])
-     * until they can, as they do when the phone has no holiday calendar.
+     * cannot be read only the day job is known ([PunchInput.read] false), and [PunchInput.warning] says so, as it does when the phone has no holiday calendar;
+     * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]).
      */
     fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long): PunchInput {
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
-        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false)
+        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false, warning = PunchStore.Warning.NO_CALENDAR)
         if (!CalendarReader.hasPermission(context)) {
             Log.w(TAG, "punch clock: no calendar permission, planning the day job only")
-            PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
             return jobOnly
         }
         return try {
@@ -236,8 +237,7 @@ object Scheduler {
             if (calendars.isEmpty()) {
                 // The list itself could not be read (CalendarReader gives an empty list then): shifts are unknown.
                 Log.w(TAG, "punch clock: the calendar list came back empty, planning the day job only")
-                PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
-                jobOnly
+                    jobOnly
             } else {
                 CalendarStyles.load(context)
                 val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
@@ -245,12 +245,10 @@ object Scheduler {
                 val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
                 else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars)
                 val events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay()) + shifts)
-                PunchStore.setWarning(context, if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
-                PunchInput(profile, events, facts, read = true)
+                PunchInput(profile, events, facts, read = true, warning = if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
             }
         } catch (e: Exception) {
             Log.w(TAG, "punch clock: could not read the calendars, planning the day job only", e)
-            PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)
             jobOnly
         }
     }
