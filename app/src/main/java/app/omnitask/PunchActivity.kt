@@ -3,12 +3,18 @@ package app.omnitask
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -74,12 +80,14 @@ import app.omnitask.time.*
 /**
  * The punch clock reminder full screen (owner's mock version 5, look ก), over the lock screen too: the clock, punch in
  * or out, when the round starts or that it is over, "ลงเวลาแล้ว", and "เลื่อน N นาที" with "เปลี่ยน" beside it for the
- * snooze length. A round with an all-day shift asks its end on the punch-in screen. The notification behind it keeps
- * vibrating until one of the buttons is tapped; leaving the screen any other way leaves it ringing.
+ * snooze length. A round with an all-day shift asks its end on the punch-in screen. The screen vibrates on its own as
+ * an alarm (so silent mode does not quiet it) until a button is tapped or it closes; the notification behind it keeps
+ * vibrating too until one of the buttons is tapped, here or on the notification, which closes this screen as well.
  */
 class PunchActivity : ComponentActivity() {
 
     private var shown by mutableStateOf<Pair<String, PunchClock.Block>?>(null)
+    private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,7 +107,10 @@ class PunchActivity : ComponentActivity() {
             finish()
             return
         }
+        startVibrating()
         setContent {
+            // Logged or snoozed from the notification: this screen goes too.
+            LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
             OmniTheme {
                 shown?.let { (id, block) -> PunchScreen(id, block, { done(id) }, { snooze(id, it) }) }
             }
@@ -108,8 +119,21 @@ class PunchActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         // Another reminder while this one is up (the punch out of a short round): show the newer one.
-        read(intent)
+        if (read(intent)) startVibrating()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Logged on the notification while this screen was not in front.
+        val id = shown?.first ?: return
+        if (id in PunchStore.state(this).done) close()
+    }
+
+    override fun onDestroy() {
+        stopVibrating()
+        super.onDestroy()
     }
 
     private fun read(intent: Intent?): Boolean {
@@ -126,16 +150,58 @@ class PunchActivity : ComponentActivity() {
     }
 
     private fun done(id: String) {
-        // Taken down here at once so the vibration stops now; the receiver keeps it and plans again.
+        // Both vibrations stop here at once (this screen's and the notification's); the receiver keeps it and plans again.
+        stopVibrating()
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
         finishAndRemoveTask()
     }
 
     private fun snooze(id: String, minutes: Int) {
+        stopVibrating()
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
         finishAndRemoveTask()
+    }
+
+    private fun close() {
+        stopVibrating()
+        finishAndRemoveTask()
+    }
+
+    /**
+     * The screen's own buzz, over and over, as an alarm: the notification's vibration follows the ringer, so in
+     * silent mode only this one is felt. Stopped by a button, by the notification's buttons, or when the screen closes.
+     */
+    private fun startVibrating() {
+        if (vibrator != null) return
+        val v = systemVibrator()
+        if (v == null || !v.hasVibrator()) {
+            Log.w(TAG, "punch screen: this phone has no vibrator to use")
+            return
+        }
+        val effect = VibrationEffect.createWaveform(PunchAlarm.VIBRATION, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            vibrateAsAlarm(v, effect)
+        }
+        vibrator = v
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrateAsAlarm(v: Vibrator, effect: VibrationEffect) {
+        v.vibrate(effect, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun systemVibrator(): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(VibratorManager::class.java)?.defaultVibrator
+        else getSystemService(Vibrator::class.java)
+
+    private fun stopVibrating() {
+        vibrator?.cancel()
+        vibrator = null
     }
 
     companion object {
@@ -174,6 +240,8 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
     }
     var snoozeMinutes by remember { mutableIntStateOf(PunchStore.snoozeMinutes(context)) }
     var sheet by remember { mutableStateOf(false) }
+    // Back with the sheet open closes only the sheet.
+    BackHandler(enabled = sheet) { sheet = false }
     val askDay: LocalDate? = block.askDay.takeIf { kind == PunchClock.Kind.IN }
     var end by remember(id) { mutableStateOf(askDay?.let { PunchStore.state(context).ends[it] } ?: PunchClock.DEFAULT_END) }
     fun pickEnd(day: LocalDate, t: LocalTime) {

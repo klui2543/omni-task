@@ -17,13 +17,15 @@ import app.omnitask.PunchActivity
 import app.omnitask.R
 import app.omnitask.model.PunchClock
 import app.omnitask.model.tr
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.time.*
 
 /**
  * The punch clock reminder (owner's mock, look ก): a notification that opens [PunchActivity] full screen, on the lock
  * screen too, and vibrates over and over with no sound until "ลงเวลาแล้ว" or "เลื่อน N นาที" is tapped, on the screen
- * or on the notification when it comes as a heads-up. Swiping it away counts as a snooze, so it never goes quiet.
+ * or on the notification when it comes as a heads-up. Swiping it away counts as a snooze, and one left untapped rings
+ * again a snooze length later ([PunchClock.plan]), so it never goes quiet for good.
  */
 object PunchAlarm {
 
@@ -33,7 +35,8 @@ object PunchAlarm {
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
     const val EXTRA_MINUTES = "minutes"
 
-    private val VIBRATION = longArrayOf(0, 800, 400, 800, 400)
+    /** The buzz, over and over: the notification's and the full screen's own ([PunchActivity]). */
+    val VIBRATION = longArrayOf(0, 800, 400, 800, 400)
 
     fun ensureChannel(context: Context) {
         val channel = NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -52,20 +55,27 @@ object PunchAlarm {
         if (id in PunchStore.state(context).done) return
         val block = PunchClock.Block.decode(encoded)
         if (block == null) Log.w(TAG, "punch alarm $id came without its round; showing the title only")
+        val now = LocalDateTime.now()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            // The notification settings list this permission as missing.
+            // The notification settings list this permission as missing. The try counts as shown, so the plan tries
+            // again a snooze length later instead of waking the phone over and over.
             Log.w(TAG, "punch alarm $id not shown: notifications are not allowed")
+            PunchStore.update(context) { it.showedAt(id, now) }
             return
         }
-        val now = LocalDateTime.now()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            Log.w(TAG, "punch alarm $id: notifications are turned off for the app, so Android may not show it")
+        }
         val kind = kindOf(id)
         val screen = PendingIntent.getActivity(
             context, id.hashCode(), PunchActivity.intent(context, id, encoded),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val snooze = action(context, ACTION_SNOOZE, id)
+        // A round whose end is asked on the punch-in screen: "ลงเวลาแล้ว" opens the screen, so the question is not skipped.
+        val logged = if (kind == PunchClock.Kind.IN && block?.askEnd == true) screen else action(context, ACTION_DONE, id)
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(PunchClock.title(kind))
@@ -79,7 +89,7 @@ object PunchAlarm {
             .setOngoing(true)
             .setAutoCancel(false)
             .setDeleteIntent(snooze)
-            .addAction(0, tr("ลงเวลาแล้ว", "Logged"), action(context, ACTION_DONE, id))
+            .addAction(0, tr("ลงเวลาแล้ว", "Logged"), logged)
             .addAction(0, PunchClock.snoozeLabel(PunchStore.snoozeMinutes(context)), snooze)
         val n = b.build()
         // Vibrates again and again until the notification is cancelled.
@@ -101,8 +111,14 @@ object PunchAlarm {
         cancel(context, id)
     }
 
-    /** Takes the notification down, which stops its vibration. */
-    fun cancel(context: Context, id: String) = NotificationManagerCompat.from(context).cancel(id.hashCode())
+    /** Ids whose reminder was just logged or snoozed, so a [PunchActivity] showing one of them closes too. */
+    val closed = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Takes the notification down, which stops its vibration, and closes the full screen showing it. */
+    fun cancel(context: Context, id: String) {
+        NotificationManagerCompat.from(context).cancel(id.hashCode())
+        closed.tryEmit(id)
+    }
 
     /** Tells [AlarmReceiver] to log or snooze alarm [id]; [minutes] 0 means the snooze picked last. */
     fun intent(context: Context, action: String, id: String, minutes: Int = 0): Intent =

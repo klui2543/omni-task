@@ -35,22 +35,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omnitask.model.Lang
@@ -70,6 +76,8 @@ private class Perm(val label: String, val granted: Boolean, val fix: () -> Unit)
 fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) -> Unit, onPermissionChanged: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onBack)
+    // The settings as they are now, for a change made as part of the screen goes (the typed punch lead).
+    val latest by rememberUpdatedState(settings)
 
     // Bumped after returning from a system screen so the permission rows re-read their state.
     var tick by remember { mutableIntStateOf(0) }
@@ -88,8 +96,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
     }
     LaunchedEffect(Unit) { AlarmReceiver.ensureChannels(context) }
 
-    val perms = remember(tick, Lang.english) {
-        listOf(
+    val perms = remember(tick, Lang.english, settings.punchOn) {
+        listOfNotNull(
             Perm(
                 tr("แสดงการแจ้งเตือน", "Show notifications"),
                 Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
@@ -106,7 +114,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 openSettings.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             },
             // The punch clock reminder opens over the lock screen only with this; Android 14 asks for it on its own page.
-            Perm(tr("แสดงเต็มจอ", "Full screen"), canFullScreen(context)) {
+            // Listed only while that reminder is on.
+            if (!settings.punchOn) null else Perm(tr("แสดงเต็มจอ", "Full screen"), canFullScreen(context)) {
                 if (Build.VERSION.SDK_INT >= 34) {
                     openSettings.launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
                 }
@@ -198,7 +207,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 SwitchRow(tr("ทบทวนสัปดาห์", "Weekly review"), tr("ทุกวันอาทิตย์ 20:00", "Sundays at 20:00"), settings.weeklyReview) { onChange(settings.copy(weeklyReview = it)) }
             }
         }
-        item { PunchGroup(settings, onChange, remember(tick, settings) { PunchStore.readError(context) }) }
+        item { PunchGroup(settings, onChange) { m -> onChange(latest.copy(punchLeadMinutes = m)) } }
         item {
             Group(tr("ปฏิทิน", "Calendar")) {
                 SwitchRow(
@@ -244,11 +253,19 @@ private fun LeadChips(title: String, presets: List<Int>, settings: NotifySetting
 
 /**
  * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in, from
- * the chips or typed. [readError]: when the last plan could not read the calendars, so shifts may be missing.
+ * the chips or typed. A typed lead is kept once the field is left (or Done, or the box goes), and only from 1 to 600
+ * minutes; anything else goes back to the lead kept. [onLead] keeps a lead with the settings as they are then, so a
+ * lead kept as the box goes never turns the switch back on. Under it, what the last plan could not read.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> Unit, readError: String?) {
+private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit) {
+    val context = LocalContext.current
+    var warning by remember { mutableStateOf(PunchStore.warning(context)) }
+    DisposableEffect(Unit) {
+        val listener = PunchStore.watchWarning(context) { warning = it }
+        onDispose { PunchStore.stopWatching(context, listener) }
+    }
     Card {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             SwitchRow(
@@ -257,9 +274,22 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                 settings.punchOn,
             ) { onChange(settings.copy(punchOn = it)) }
             if (settings.punchOn) {
-                val lead = PunchClock.minutes(settings.punchLeadMinutes, PunchClock.DEFAULT_LEAD)
+                val lead = PunchClock.lead(settings)
+                val kept by rememberUpdatedState(lead)
+                fun shown(m: Int) = if (m in PunchClock.LEAD_PRESETS) "" else m.toString()
                 Text(tr("เตือนเข้าก่อนเวลาเข้า", "Remind to punch in before the start"), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
-                var typed by remember { mutableStateOf(if (lead in PunchClock.LEAD_PRESETS) "" else lead.toString()) }
+                var typed by remember { mutableStateOf(shown(lead)) }
+                var focused by remember { mutableStateOf(false) }
+                fun commit() {
+                    val m = typed.toIntOrNull()
+                    if (m != null && m in 1..PunchClock.MAX_MINUTES) {
+                        if (m != kept) onLead(m)
+                    } else {
+                        typed = shown(kept)
+                    }
+                }
+                DisposableEffect(Unit) { onDispose { if (focused) commit() } }
+                val focus = LocalFocusManager.current
                 FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PunchClock.LEAD_PRESETS.forEach { m ->
                         Chip(PunchClock.leadLabel(m), m == lead, {
@@ -272,17 +302,18 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                     Text(tr("หรือพิมพ์เอง", "Or type"), color = C.text, fontSize = TS.body)
                     BasicTextField(
                         typed,
-                        { s ->
-                            typed = s.filter(Char::isDigit).take(3)
-                            // Only a lead from 1 to 600 minutes is kept; anything else leaves the one picked.
-                            typed.toIntOrNull()?.takeIf { it in 1..PunchClock.MAX_MINUTES }?.let { onChange(settings.copy(punchLeadMinutes = it)) }
-                        },
+                        { s -> typed = s.filter(Char::isDigit).take(3) },
                         Modifier.padding(horizontal = 10.dp).width(110.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
-                            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)
+                            .onFocusChanged { f ->
+                                if (focused && !f.isFocused) commit()
+                                focused = f.isFocused
+                            },
                         textStyle = TextStyle(color = C.text, fontSize = TS.body, fontFamily = AppFont),
                         cursorBrush = SolidColor(C.accent),
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                         decorationBox = { inner ->
                             Box {
                                 if (typed.isEmpty()) Text(tr("เช่น 75", "e.g. 75"), color = C.faint, fontSize = TS.body)
@@ -292,9 +323,19 @@ private fun PunchGroup(settings: NotifySettings, onChange: (NotifySettings) -> U
                     )
                     Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
                 }
-                readError?.let {
+                // A number out of range is not kept: say the range while it is in the field.
+                if (typed.isNotEmpty() && typed.toIntOrNull()?.let { it in 1..PunchClock.MAX_MINUTES } != true) {
+                    Text(tr("1 ถึง ${PunchClock.MAX_MINUTES} นาที", "1 to ${PunchClock.MAX_MINUTES} min"), Modifier.padding(bottom = 8.dp), color = C.amber, fontSize = TS.caption)
+                }
+                warning?.let { w ->
                     Text(
-                        tr("อ่านปฏิทินไม่ได้เมื่อ $it เวรและวันหยุดอาจไม่ถูกนับ", "Could not read the calendars at $it, so shifts and holidays may be missing"),
+                        when (w) {
+                            PunchStore.Warning.NO_CALENDAR -> tr("อ่านปฏิทินไม่ได้: เวรและวันหยุดอาจไม่ถูกนับ", "Cannot read the calendars: shifts and holidays may be missing")
+                            PunchStore.Warning.NO_HOLIDAYS -> tr(
+                                "ไม่พบปฏิทินวันหยุดในเครื่อง: วันหยุดราชการจะยังเตือนงานประจำ",
+                                "No holiday calendar on this phone: public holidays still remind for the day job",
+                            )
+                        },
                         Modifier.padding(bottom = 12.dp), color = C.amber, fontSize = TS.caption,
                     )
                 }

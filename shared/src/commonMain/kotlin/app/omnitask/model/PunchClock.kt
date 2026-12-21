@@ -48,7 +48,7 @@ object PunchClock {
         val askDay: LocalDate? = null,
         /** Whether the day job is part of this round. */
         val hasJob: Boolean = false,
-        /** Whether the round ends with a shift: the punch-out screen says "เลิกเวรแล้ว", not "เลิกงานแล้ว". */
+        /** Whether a shift alone ends the round (the day job does not end with it): the punch-out screen says "เลิกเวรแล้ว", not "เลิกงานแล้ว". */
         val endsWithShift: Boolean = false,
     ) {
         val askEnd: Boolean get() = askDay != null
@@ -136,26 +136,35 @@ object PunchClock {
     /**
      * The rounds that have any part from [from] to [to] (both days included). Events of calendars labelled as someone
      * else's are left out. [ends]: the end the owner picked for the all-day shift of each day.
+     * The pieces are built from a day before the earliest shift that reaches into the range, so a round that began
+     * before [from] (the job, a night shift, the job again) keeps its first start, and its ids, whatever day it is
+     * planned on.
      */
     fun blocks(
         from: LocalDate, to: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts,
         ends: Map<LocalDate, LocalTime> = emptyMap(),
     ): List<Block> {
-        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.toList()
         val rangeStart = from.atStartOfDay()
         val rangeEnd = to.plusDays(1).atStartOfDay()
+        val shifts = events.filter { RealDay.isShift(it, profile, facts) && !facts.isOthers(it) }
+        // An all-day event ends at the next midnight.
+        fun lastDay(e: CalendarEvent) = maxOf(e.begin.date, e.end.minusNanos(1).date)
+        fun reaches(e: CalendarEvent, lo: LocalDateTime, hi: LocalDateTime) =
+            if (e.allDay) lastDay(e) >= lo.date && e.begin.date < hi.date else e.end > e.begin && e.end > lo && e.begin < hi
+        val earliest = shifts.filter { reaches(it, rangeStart, rangeEnd) }.minOfOrNull { it.begin.date }
+        val first = minOf(from, earliest ?: from).minusDays(1)
+        val lo = first.atStartOfDay()
+        val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= to }.toList()
         val pieces = ArrayList<Piece>()
         facts.job?.let { job ->
             days.filter { RealDay.jobOn(it, events, facts) }.forEach { d -> pieces += Piece(d.atTime(job.from), d.atTime(job.to), false, null) }
         }
-        events.filter { RealDay.isShift(it, profile, facts) && !facts.isOthers(it) }.forEach { e ->
+        shifts.filter { reaches(it, lo, rangeEnd) }.forEach { e ->
             if (!e.allDay) {
-                if (e.end > e.begin && e.end > rangeStart && e.begin < rangeEnd) pieces += Piece(e.begin, e.end, true, null)
+                pieces += Piece(e.begin, e.end, true, null)
                 return@forEach
             }
-            // An all-day event ends at the next midnight.
-            val last = maxOf(e.begin.date, e.end.minusNanos(1).date)
-            days.filter { it >= e.begin.date && it <= last }.forEach { d ->
+            days.filter { it >= e.begin.date && it <= lastDay(e) }.forEach { d ->
                 val start = d.atTime(ALL_DAY_START)
                 var end = d.atTime(ends[d] ?: DEFAULT_END)
                 // An end at or before the start is the night after (00:30).
@@ -163,7 +172,7 @@ object PunchClock {
                 pieces += Piece(start, end, true, d)
             }
         }
-        return merge(pieces)
+        return merge(pieces).filter { it.end > rangeStart && it.start < rangeEnd }
     }
 
     /** Pieces that touch or overlap (no gap) are one round. */
@@ -175,7 +184,9 @@ object PunchClock {
             val end = group.maxOf { it.end }
             out += Block(
                 start = group.minOf { it.start }, end = end, askDay = group.firstNotNullOfOrNull { it.askDay },
-                hasJob = group.any { !it.shift }, endsWithShift = group.any { it.shift && it.end == end },
+                hasJob = group.any { !it.shift },
+                // The day job ending at the same time makes it "เลิกงานแล้ว"; only a shift alone at the end is "เลิกเวรแล้ว".
+                endsWithShift = group.any { it.shift && it.end == end } && group.none { !it.shift && it.end == end },
             )
             group = ArrayList()
         }
@@ -190,14 +201,18 @@ object PunchClock {
     /**
      * The punch alarms to set at [now]: none when the switch is off. Each round's punch in rings the lead before its
      * start and its punch out at its end; one that was logged is left out, one that is snoozed rings at the snooze,
-     * and one whose time has passed without being shown (the phone was off) rings now. A punch in stops once its
-     * round is over; a punch out [LATE_OUT_HOURS] after.
+     * and one whose time has passed without being shown (the phone was off) rings now. One that was shown and not
+     * tapped since rings again [snoozeMinutes] after it showed, and every [snoozeMinutes] after that, so it never goes
+     * quiet for good before "ลงเวลาแล้ว" or "เลื่อน" (the shade opened, the notification taken down by an update,
+     * notifications not allowed). A punch in stops once its round is over; a punch out [LATE_OUT_HOURS] after.
      */
     fun plan(
         settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+        snoozeMinutes: Int = DEFAULT_SNOOZE,
     ): List<Alarm> {
         if (!settings.punchOn) return emptyList()
         val lead = lead(settings).toLong()
+        val again = minutes(snoozeMinutes, DEFAULT_SNOOZE).toLong()
         val horizon = now.plusHours(HORIZON_HOURS)
         // From yesterday, for a round still running or a punch out still due; far enough ahead for the lead.
         val blocks = blocks(now.date.minusDays(1), horizon.plusMinutes(lead).date, events, profile, facts, state.ends)
@@ -207,14 +222,22 @@ object PunchClock {
                 if (id in state.done) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
-                val due = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
-                // Already on the screen for this time: it stays there until tapped.
-                if (state.shown[id]?.let { it >= due } == true) return@mapNotNull null
+                val set = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
+                // Shown for this time and not tapped since: it rings again a snooze length after it showed.
+                val due = state.shown[id]?.takeIf { it >= set }?.plusMinutes(again) ?: set
                 val at = if (due > now) due else now
-                if (at > horizon) null else Alarm(kind, b, at)
+                if (at > horizon || at >= stale) null else Alarm(kind, b, at)
             }
         }.sortedBy { it.at }
     }
+
+    /**
+     * The switch was just turned on at [now]: punches already due (a round running, a punch out past) are counted as
+     * done, so only the ones still ahead ring. [settings] has the switch on.
+     */
+    fun switchedOn(
+        settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
+    ): State = plan(settings, events, profile, facts, state, now).filter { it.at <= now }.fold(state) { s, a -> s.logged(a.id) }
 
     // What the full-screen reminder says (the owner's mock, version 5).
 

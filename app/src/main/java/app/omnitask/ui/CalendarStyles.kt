@@ -25,7 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import app.omnitask.data.CalendarReader
+import app.omnitask.model.Profile
+import app.omnitask.model.RealDay
 import app.omnitask.model.tr
+import kotlinx.datetime.LocalDate
 
 /**
  * Whose calendar an event is from, at a glance: each of the phone's calendars can have one of a few quiet colours and a
@@ -74,6 +78,21 @@ object CalendarStyles {
         prefs.apply()
     }
 }
+
+/**
+ * What the planner knows beyond the events (owner, 2026-10-29): the day job Monday to Friday 08:30 to 16:30, the
+ * [daysOff] it is off, the calendars whose every event is a shift ("SiRxShift"), the holiday calendars, and the
+ * calendars labelled as someone else's, whose events take none of the owner's time (as in the secretary's free days).
+ * One place for the today page and the punch clock reminders, so both count the same day. [CalendarStyles.load] first.
+ */
+fun realDayFacts(calendars: List<CalendarReader.Calendar>, profile: Profile, daysOff: Map<LocalDate, String>): RealDay.Facts = RealDay.Facts(
+    job = RealDay.Job.WEEKDAYS,
+    daysOff = daysOff,
+    shiftCalendars = calendars.filter { RealDay.isShiftCalendar(it.name, profile) }.map { it.id }.toSet(),
+    holidayCalendars = calendars.filter { it.holiday }.map { it.id }.toSet(),
+    othersCalendars = calendars.filter { CalendarStyles.label(it.id) != null }.map { it.id }.toSet(),
+    calendarNames = calendars.associate { it.id to it.name },
+)
 
 /** A calendar's colour dot, tappable to open [CalendarStyleEditor]. */
 @Composable

@@ -154,16 +154,16 @@ class PunchClockTest {
     fun aSnoozeWhoseTimeHasPassedRingsNow() { // 10
         val id = "punch-in-2026-12-21T08:30"
         val shown = PunchClock.State().showedAt(id, t("2026-12-21T07:30"))
-        // On the screen and not snoozed: nothing new is set, it stays up until tapped.
-        assertEquals(listOf("OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T07:31", shown), "2026-12-21"))
+        // On the screen and not snoozed: it rings again a snooze length (10) after it showed.
+        assertEquals(listOf("IN 2026-12-21T07:40", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T07:31", shown), "2026-12-21"))
         // Snoozed to 07:40, and the phone was off until 08:00: it rings at once.
         val snoozed = shown.snooze(id, t("2026-12-21T07:40"))
         assertEquals(listOf("IN 2026-12-21T08:00", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T08:00", snoozed), "2026-12-21"))
         // A snooze still ahead rings at its time.
         assertEquals(listOf("IN 2026-12-21T07:40", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T07:32", snoozed), "2026-12-21"))
-        // Once the snooze has rung, the next plan does not ring it again.
+        // Once the snooze has rung, the next plan rings it again only a snooze length later.
         val rang = snoozed.showedAt(id, t("2026-12-21T07:40:02"))
-        assertEquals(listOf("OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T07:41", rang), "2026-12-21"))
+        assertEquals(listOf("IN 2026-12-21T07:50:02", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T07:41", rang), "2026-12-21"))
         // A punch in never shown (the phone was off at 07:30) rings at once while its round runs.
         assertEquals(listOf("IN 2026-12-21T08:10", "OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T08:10"), "2026-12-21"))
         // Logged: the snooze is gone too.
@@ -241,5 +241,87 @@ class PunchClockTest {
         val events = listOf(allDay(1, shiftCal, "เวรห้องยา", "2026-12-26"))
         val state = PunchClock.State().endOn(day("2026-12-26"), LocalTime.of(0, 30)).logged("punch-in-2026-12-26T08:30")
         assertEquals(listOf("OUT 2026-12-27T00:30"), onDay(plan(events, "2026-12-27T00:10", state), "2026-12-26"))
+    }
+
+    @Test
+    fun aShownAlarmNobodyTappedRingsAgainAfterTheSnoozeLength() {
+        // Shown at 07:30, then the shade was opened (the vibration stops) or an update took the notification down.
+        val id = "punch-in-2026-12-21T08:30"
+        val shown = PunchClock.State().showedAt(id, t("2026-12-21T07:30"))
+        val ins = { now: String, s: PunchClock.State, snooze: Int ->
+            PunchClock.plan(on, emptyList(), profile, facts, s, t(now), snooze).filter { it.id == id }.map { it.at }
+        }
+        assertEquals(listOf(t("2026-12-21T07:45")), ins("2026-12-21T07:31", shown, 15), "at T + the snooze length picked")
+        // The plan made at T + snooze (the alarm firing) rings it then, and the show after it moves the next one on.
+        assertEquals(listOf(t("2026-12-21T07:45")), ins("2026-12-21T07:45", shown, 15))
+        val again = shown.showedAt(id, t("2026-12-21T07:45"))
+        assertEquals(listOf(t("2026-12-21T08:00")), ins("2026-12-21T07:45", again, 15), "and every snooze length after")
+        // The phone was off past T + snooze: it rings at once.
+        assertEquals(listOf(t("2026-12-21T08:20")), ins("2026-12-21T08:20", shown, 15))
+        // Not past its round: a punch in stops once the round is over (16:30).
+        assertEquals(emptyList(), ins("2026-12-21T16:25", PunchClock.State().showedAt(id, t("2026-12-21T16:20")), 15))
+    }
+
+    @Test
+    fun aShowRecordedNowNeverRingsBeforeTheSnoozeLength() {
+        // Notifications not allowed: the attempt is recorded as shown, so the plan right after does not wake the phone at once.
+        val id = "punch-out-2026-12-21T08:30"
+        val now = "2026-12-21T16:30:04"
+        val s = PunchClock.State().showedAt(id, t(now))
+        val out = plan(emptyList(), now, s).single { it.id == id }
+        assertEquals(t("2026-12-21T16:40:04"), out.at)
+        assertTrue(plan(emptyList(), now, s).none { it.at < t(now).plusMinutes(10) && it.id == id })
+    }
+
+    @Test
+    fun loggedStopsTheRingingAgain() {
+        val id = "punch-in-2026-12-21T08:30"
+        val s = PunchClock.State().showedAt(id, t("2026-12-21T07:30")).logged(id)
+        assertTrue(plan(emptyList(), "2026-12-21T07:31", s).none { it.id == id })
+        assertTrue(plan(emptyList(), "2026-12-21T09:00", s).none { it.id == id })
+    }
+
+    @Test
+    fun aLongRoundKeepsItsIdsWhenPlannedTheNextDay() {
+        // Job Monday, a shift Monday 16:30 to Tuesday 08:30, job Tuesday: one round of 32 hours.
+        val events = listOf(timed(1, shiftCal, "O10 รอบ 2 ต่อดึก", "2026-12-21T16:30", "2026-12-22T08:30"))
+        val tue = plan(events, "2026-12-22T09:00")
+        val wed = plan(events, "2026-12-23T00:10")
+        val round = tue.single { it.kind == PunchClock.Kind.OUT && it.block.end == t("2026-12-22T16:30") }.block
+        assertEquals(t("2026-12-21T08:30") to t("2026-12-22T16:30"), round.start to round.end)
+        val wedOut = wed.single { it.kind == PunchClock.Kind.OUT && it.block.end == t("2026-12-22T16:30") }
+        assertEquals(round.id(PunchClock.Kind.OUT), wedOut.id, "same id on Tuesday and on Wednesday")
+        // Logged on Tuesday: Wednesday's plan does not ring it again.
+        val logged = PunchClock.State().logged(round.id(PunchClock.Kind.IN)).logged(round.id(PunchClock.Kind.OUT))
+        assertTrue(plan(events, "2026-12-23T00:10", logged).none { it.block.end == t("2026-12-22T16:30") })
+        assertEquals("เลิกงานแล้ว", PunchClock.mainLine(PunchClock.Kind.OUT, round, t("2026-12-22T16:30")))
+    }
+
+    @Test
+    fun theJobEndingWithTheShiftSaysWorkIsOver() {
+        // A weekday shift 08:30 to 16:30 ends with the day job: "เลิกงานแล้ว"; a shift alone at the end: "เลิกเวรแล้ว".
+        val same = listOf(timed(1, shiftCal, "I-8 รอบกลางวัน", "2026-12-23T08:30", "2026-12-23T16:30"))
+        val b = blocksOn(same, "2026-12-23").single()
+        assertTrue(b.hasJob)
+        assertFalse(b.endsWithShift)
+        assertEquals("เลิกงานแล้ว", PunchClock.mainLine(PunchClock.Kind.OUT, b, t("2026-12-23T16:30")))
+        assertEquals("วันนี้เลิก 16:30", PunchClock.subLine(PunchClock.Kind.IN, b))
+    }
+
+    @Test
+    fun turningTheSwitchOnRingsOnlyWhatIsAhead() {
+        // On at 10:00 Monday: the round is running, so its punch in is counted as done; the punch out at 16:30 rings.
+        val s = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T10:00"))
+        assertEquals(setOf("punch-in-2026-12-21T08:30"), s.done)
+        assertEquals(listOf("OUT 2026-12-21T16:30"), onDay(plan(emptyList(), "2026-12-21T10:00", s), "2026-12-21"))
+        // On at 17:00: Monday's punch out is past too; Tuesday's round still rings.
+        val late = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T17:00"))
+        // (Its punch in is over with the round, so the plan has nothing of it to skip.)
+        assertEquals(setOf("punch-out-2026-12-21T08:30"), late.done)
+        val after = plan(emptyList(), "2026-12-21T17:00", late)
+        assertTrue(after.none { it.block.start.date == day("2026-12-21") })
+        assertEquals(listOf("IN 2026-12-22T07:30", "OUT 2026-12-22T16:30"), onDay(after, "2026-12-22"))
+        // Before anything is due, nothing is skipped.
+        assertEquals(PunchClock.State(), PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T06:00")))
     }
 }
