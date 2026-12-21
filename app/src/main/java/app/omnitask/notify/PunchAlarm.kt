@@ -90,7 +90,10 @@ object PunchAlarm {
     /** Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile. */
     fun show(context: Context, id: String, encoded: String?) {
         val test = isTest(id)
-        if (!test && isLogged(PunchStore.state(context), id, encoded)) return quiet(id)
+        if (!test && isLogged(PunchStore.state(context), id, encoded)) {
+            PunchLog.add(context, id, PunchLog.Step.SKIPPED_LOGGED)
+            return quiet(id)
+        }
         val block = PunchClock.Block.decode(encoded)
         if (block == null) Log.w(TAG, "punch alarm $id came without its round; showing the title only")
         val now = LocalDateTime.now()
@@ -100,6 +103,7 @@ object PunchAlarm {
             // The notification settings list this permission as missing. The try counts as shown, so the plan tries
             // again a snooze length later instead of waking the phone over and over.
             Log.w(TAG, "punch alarm $id not shown: notifications are not allowed")
+            PunchLog.add(context, id, PunchLog.Step.NO_PERMISSION)
             quiet(id)
             if (!test) PunchStore.update(context) { it.showedAt(id, now) }
             return
@@ -136,6 +140,8 @@ object PunchAlarm {
         // notification that is added.
         nm.cancel(tag(id), id.hashCode())
         nm.notify(tag(id), id.hashCode(), n)
+        val up = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == tag(id) && it.id == id.hashCode() }
+        PunchLog.add(context, id, if (up) PunchLog.Step.POSTED else PunchLog.Step.NOT_UP)
         // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
         // full screen, it cannot come up on the screen.
         if (canShow(context)) {

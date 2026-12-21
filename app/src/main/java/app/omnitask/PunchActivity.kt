@@ -62,6 +62,7 @@ import app.omnitask.model.PunchClock
 import app.omnitask.model.load
 import app.omnitask.model.tr
 import app.omnitask.notify.PunchAlarm
+import app.omnitask.notify.PunchLog
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.ui.AppFont
@@ -90,6 +91,7 @@ class PunchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         Appearance.load(this)
+        PunchLog.add(this, intent?.getStringExtra(Scheduler.EXTRA_ID).orEmpty(), PunchLog.Step.SCREEN_OPENED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
