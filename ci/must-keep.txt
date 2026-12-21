@@ -35,12 +35,10 @@
 กล่องบันทึกเตือนทาบบัตรล่าสุด | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | PunchLastBox()
 
 วิดเจ็ตหลายวัน: ปุ่ม วันนี้ กลับหน้าแรกผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | MonthTapService.tapAction(context, widgetId, "today/page$go")
-# Klui เลือก 21 ธ.ค. "1st choice": ‹ › บนวิดเจ็ตเปิดแอปที่วันหรือเดือนถัดไป แทนเปลี่ยนหน้าในวิดเจ็ต
-วิดเจ็ตหลายวัน: ‹ › เปิดแอปที่วันถัดไป | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("›", openCalendar(
+# Klui เลือก 21 ธ.ค. "1st choice": ‹ › บนวิดเจ็ตเดือนเปิดแอปที่เดือนถัดไป แทนเปลี่ยนหน้าในวิดเจ็ต (วิดเจ็ตหลายวัน Klui สั่งเอา ‹ › ออก 21 ธ.ค. "remove the <> on the widget" จึงเอา 2 บรรทัดของวิดเจ็ตหลายวันออกด้วยคำสั่งของ Klui)
 วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนถัดไป | app/src/main/java/app/omnitask/widget/MonthWidget.kt | shiftMonth(context, data, 1)
 วิดเจ็ตเดือน: ‹ เปิดแอปที่เดือนก่อน | app/src/main/java/app/omnitask/widget/MonthWidget.kt | shiftMonth(context, data, -1)
 วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนนั้น | app/src/main/java/app/omnitask/widget/MonthWidget.kt | openCalendar(context, data.month.withDayOfMonth(1).plusMonths(
-วิดเจ็ตหลายวัน: ‹ เปิดแอปที่วันก่อน | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("‹", openCalendar(
 วิดเจ็ต: ติ๊กงานบนวิดเจ็ต | app/src/main/java/app/omnitask/widget/Widgets.kt | class TickAction : ActionCallback
 # Klui 21 ธ.ค. "the app load data very slow": เปิดแอปแล้วงานขึ้นทันทีจากสำเนาในเครื่อง และอ่านเฉพาะโน้ตที่เปลี่ยน
 แอปเร็ว: สำเนางานในเครื่อง | app/src/main/java/app/omnitask/ui/TaskViewModel.kt | repo.cached()
@@ -49,3 +47,6 @@
 วิดเจ็ตหลายวันกับเลขา: วาดในแอปแบบค้างไว้ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | internal object LiveWidgets
 เตือนทาบบัตร: กล่องรายละเอียดงานบนจอเตือน | app/src/main/java/app/omnitask/PunchActivity.kt | private fun WorkBox(
 เตือนทาบบัตร: อ่านงานของรอบ | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun work(
+# Klui เลือก 21 ธ.ค. "ข1": หน้ารายการงานใส่นัดปฏิทินปนกับงานของแต่ละวัน ไล่ถึงสัปดาห์หน้าและหลังจากนั้น (พับไว้)
+หน้ารายการ: นัดปนกับงานตามวัน | app/src/main/java/app/omnitask/ui/TasksScreen.kt | AgendaGroups.of(
+หน้ารายการ: กลุ่มวันนี้ พรุ่งนี้ สัปดาห์หน้า หลังจากนั้น | shared/src/commonMain/kotlin/app/omnitask/model/AgendaGroups.kt | LATER()
