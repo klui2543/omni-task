@@ -926,7 +926,8 @@ internal class MonthPainter(
         val more = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(8.5f); textAlign = Paint.Align.RIGHT; color = p.muted.toArgb() }
         val moreRight = Paint(more).apply { textSize = sp(9f) }
         val patchBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.card.toArgb(); alpha = 226 }
-        val small = cellDp < 34f
+        // Emoji stay down to the shortest box that keeps the list, so a six-week month keeps them too (owner's pick, 2026-12-21).
+        val small = cellDp < MIN_CELL_WITH_LIST
         days.forEachIndexed { i, d ->
             val r = rect(i)
             val cy = r.top + dp(if (small || bars) 3f else 4f) + radius
