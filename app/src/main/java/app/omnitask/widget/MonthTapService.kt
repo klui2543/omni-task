@@ -157,7 +157,7 @@ class MonthTapService : Service() {
                     }
                     // A widget the app does not keep (the overdue widget) is drawn by Glance's own job, which has no
                     // picture to wait for here: it is given a moment while the app is still in front.
-                    val shown = LiveWidgets.kept(widgetId) && settle(widgetId, drawn)
+                    val shown = LiveWidgets.kept(widgetId) && settle(widgetId, drawn, if (tick != null) TICK_SETTLE_MS else SETTLE_MS)
                     if (!shown) {
                         LiveWidgets.stopWaiting(widgetId, drawn)
                         if (!LiveWidgets.kept(widgetId)) delay(GLANCE_MS)
@@ -178,14 +178,14 @@ class MonthTapService : Service() {
          * composition had (a tick's new stamp, or a picture of the tap before this one), and again once it has read the
          * new data. False when no picture came in [KEPT_MS].
          */
-        private suspend fun settle(widgetId: Int, first: kotlinx.coroutines.CompletableDeferred<Unit>): Boolean {
+        private suspend fun settle(widgetId: Int, first: kotlinx.coroutines.CompletableDeferred<Unit>, quiet: Long): Boolean {
             val until = SystemClock.elapsedRealtime() + KEPT_MS
             if (withTimeoutOrNull(KEPT_MS) { first.await() } == null) return false
             while (true) {
                 val left = until - SystemClock.elapsedRealtime()
                 if (left <= 0) return true
                 val next = LiveWidgets.nextPicture(widgetId)
-                if (withTimeoutOrNull(minOf(SETTLE_MS, left)) { next.await() } == null) {
+                if (withTimeoutOrNull(minOf(quiet, left)) { next.await() } == null) {
                     LiveWidgets.stopWaiting(widgetId, next)
                     return true
                 }
@@ -195,8 +195,14 @@ class MonthTapService : Service() {
         /** How long without a new picture counts as drawn. */
         private const val SETTLE_MS = 400L
 
+        /**
+         * The same after a tick: the widget first draws again with the data it had, then reads the vault and the
+         * calendar again (several hundred ms or more, not measured on the owner's phone) before the ticked picture.
+         */
+        private const val TICK_SETTLE_MS = 1_500L
+
         /** How long a tap waits for its kept widget's new picture. */
-        private const val KEPT_MS = 4_000L
+        private const val KEPT_MS = 5_000L
 
         /** How long a tap on a widget Glance draws keeps the app in front after its work is done. */
         private const val GLANCE_MS = 1_500L

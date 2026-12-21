@@ -115,6 +115,7 @@
             android:name=".widget.MonthTapActivity"
             android:exported="false"
             android:theme="@style/WidgetTap"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:taskAffinity="app.omnitask.widgettap"
             android:excludeFromRecents="true"
             android:noHistory="true" />
