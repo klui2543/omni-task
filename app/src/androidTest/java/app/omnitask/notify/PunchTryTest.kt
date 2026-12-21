@@ -1,0 +1,58 @@
+package app.omnitask.notify
+
+import android.Manifest
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * "ลองเตือนตอนนี้" as the owner presses it (2026-12-21: "No notify after press the button", nothing in the shade):
+ * the try must put the punch reminder up within [PunchAlarm.TEST_SECONDS] and a little, with the screen on and with it
+ * off. [PunchLog] says which step it stopped at when it does not. Android emulator only.
+ */
+@RunWith(AndroidJUnit4::class)
+class PunchTryTest {
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext<Application>()
+    private val shell get() = InstrumentationRegistry.getInstrumentation().uiAutomation
+
+    private fun run(cmd: String) = shell.executeShellCommand(cmd).close()
+
+    @After
+    fun after() {
+        PunchAlarm.TEST_IDS.forEach { PunchAlarm.cancel(context, it) }
+        run("input keyevent KEYCODE_WAKEUP")
+    }
+
+    private fun tryNow(screenOff: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33) shell.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        PunchAlarm.ensureChannel(context)
+        val settings = Scheduler.loadSettings(context).copy(punchOn = true)
+        Scheduler.saveSettings(context, settings)
+        Scheduler.punchTest(context, settings)
+        if (screenOff) run("input keyevent KEYCODE_SLEEP")
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val until = System.currentTimeMillis() + (PunchAlarm.TEST_SECONDS + 30) * 1000
+        var up = false
+        while (!up && System.currentTimeMillis() < until) {
+            Thread.sleep(500)
+            up = nm.activeNotifications.any { it.notification.channelId == PunchAlarm.CHANNEL }
+        }
+        val log = PunchLog.entries(context).joinToString("\n") { "${it.at} ${it.id} ${it.step} ${it.note} [${it.state}]" }
+        assertTrue("no punch reminder came up (screenOff=$screenOff). Steps kept:\n$log", up)
+    }
+
+    @Test
+    fun tryComesUpWithTheScreenOn() = tryNow(screenOff = false)
+
+    @Test
+    fun tryComesUpWithTheScreenOff() = tryNow(screenOff = true)
+}
