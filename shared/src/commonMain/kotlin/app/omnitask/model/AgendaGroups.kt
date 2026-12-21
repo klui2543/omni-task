@@ -16,7 +16,7 @@ sealed interface AgendaItem {
 /**
  * A group of the list view. [label] is what the head says and, with the grouping's name, what remembers a fold.
  * [foldedByDefault] is for "Later", which stays shut until the owner opens it (owner, 2026-12-21: "ข1").
- * [dayHeads] turns on a small head for each day inside the group (next week and later).
+ * [dayHeads] turns on a small head for each day inside the group (this week, next week and later; inside a day the chosen sort still applies).
  */
 data class AgendaGroup(
     val label: String,
@@ -99,7 +99,8 @@ object AgendaGroups {
                     .thenBy { (it.item as? AgendaItem.At)?.let { a -> if (a.event.allDay) "" else a.event.begin.time.toString() } ?: "" }
                     .thenBy { it.order },
             )
-            val far = bucket == DateBucket.NEXT_WEEK || bucket == DateBucket.FUTURE
+            // Day heads from this week on, so two events with the same time say which day each is on.
+            val far = label != TOMORROW() && bucket == DateBucket.THIS_WEEK || bucket == DateBucket.NEXT_WEEK || bucket == DateBucket.FUTURE
             val shown = if (label == TOMORROW()) label else if (bucket == DateBucket.FUTURE) LATER() else label
             AgendaGroup(
                 label = shown,

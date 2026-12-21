@@ -56,7 +56,7 @@ class AgendaGroupsTest {
         val g = laid(events)
         assertEquals(listOf("งานพรุ่งนี้"), g[2].items.filterIsInstance<AgendaItem.Of>().map { it.task.title })
         assertTrue(g[2].items.any { it is AgendaItem.At && it.event.title == "ตัดรอบ" })
-        assertTrue(g[4].dayHeads && !g[3].dayHeads)
+        assertTrue(g[4].dayHeads && g[3].dayHeads && !g[1].dayHeads && !g[2].dayHeads)
         assertTrue(g[5].foldedByDefault && !g[4].foldedByDefault)
         // An event inside the horizon shows under Later; one beyond it (20 Feb) does not.
         assertEquals(listOf("ต้นปี"), g[5].items.filterIsInstance<AgendaItem.At>().map { it.event.title })

@@ -434,7 +434,9 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
     // 2026-12-21: "ข1"); with a filter or search on, or another grouping, it is the tasks alone as before.
     val groups = AgendaGroups.of(q.run(state.allTasks, state.today), state.events, state.today, AgendaGroups.showsEvents(q))
     val blocked = Projects.blocked(state.tasks)
-    val now = remember(state.today, groups) { LocalDateTime.now() }
+    // The clock moves each minute so "ended" and "on now" follow it while the list stays open.
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); now = LocalDateTime.now() } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 760.dp).fillMaxSize(),
@@ -469,7 +471,7 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
                                     blockedBy = if (item.task in blocked) Projects.waitingOn(item.task, state.tasks) else null,
                                     progress = state.progressOf(item.task),
                                 )
-                                is AgendaItem.At -> AgendaEventRow(item.event, item.day, now) { vm.requestCalendar(item.event.begin.date) }
+                                is AgendaItem.At -> AgendaEventRow(item.event, item.day, now) { vm.requestCalendar(item.day) }
                             }
                         }
                     }
@@ -511,7 +513,7 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
 
 /**
  * A calendar event among the tasks of a day (the list view like the widget): a thin bar, the title and its time on
- * the right. An event that has ended is faded and one on now has a red line under it; a tap opens the calendar on its day.
+ * the right. An event that has ended is faded and one on now has a red bar; a tap opens the calendar on its day.
  */
 @Composable
 private fun AgendaEventRow(e: CalendarEvent, day: LocalDate, now: LocalDateTime, onClick: () -> Unit) {
@@ -523,7 +525,7 @@ private fun AgendaEventRow(e: CalendarEvent, day: LocalDate, now: LocalDateTime,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(if (on) C.red else C.tealChip))
+        Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(if (on) C.red else CalendarStyles.color(e.calendarId) ?: C.teal))
         Text(e.title, Modifier.weight(1f), color = C.text, fontSize = TS.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(e.timeText(), color = C.muted, fontSize = TS.caption, maxLines = 1)
     }
