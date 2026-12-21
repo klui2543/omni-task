@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,8 +31,10 @@ class SmokeTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private fun vm(): TaskViewModel {
+    /** [slim]: slim mode, on by default since 2026-12-21; the tests that walk the bottom bar set it off. */
+    private fun vm(slim: Boolean = false): TaskViewModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        SlimMode.set(app, slim)
         // A vault is "picked" so the app shows its screens instead of the welcome page; reading it simply fails.
         app.getSharedPreferences("omnitask", Context.MODE_PRIVATE).edit()
             .putString("vault", "content://com.android.externalstorage.documents/tree/primary%3AVault").commit()
@@ -49,6 +52,22 @@ class SmokeTest {
         rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("ส่งรายงาน พรุ่งนี้ 9:00 #งาน !!")
         rule.waitForIdle()
         check(rule.onAllNodesWithText("เวลา 09:00").fetchSemanticsNodes().isNotEmpty()) { "the time was not read" }
+    }
+
+    @Test
+    fun slimTrayAddOpensQuickAdd() {
+        val vm = vm(slim = true)
+        rule.setContent { OmniTheme { OmniTaskApp(vm) } }
+        rule.waitForIdle()
+        // Slim mode: no bottom bar, the Tasks page with its gear, and the floating ball opens the tray with +.
+        check(rule.onAllNodesWithContentDescription("ตั้งค่า").fetchSemanticsNodes().isNotEmpty()) { "no gear on Tasks" }
+        rule.onNodeWithContentDescription("เครื่องมือ").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("เพิ่มงาน")[0].performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("ส่งรายงาน พรุ่งนี้ 9:00 #งาน !!")
+        rule.waitForIdle()
+        check(rule.onAllNodesWithText("เวลา 09:00").fetchSemanticsNodes().isNotEmpty()) { "quick add did not open from the tray" }
     }
 
     @Test

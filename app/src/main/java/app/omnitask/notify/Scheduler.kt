@@ -209,7 +209,8 @@ object Scheduler {
                 val from = now.date.minusDays(PunchClock.READ_BACK_DAYS)
                 val to = now.date.plusDays(4)
                 val calendars = CalendarReader.calendars(context)
-                if (calendars.isEmpty()) {
+                // The phone's own list (Google-only calendars are added after it even when the phone's query failed).
+                if (calendars.none { !it.direct }) {
                     // The list itself could not be read (CalendarReader gives an empty list then): shifts are unknown.
                     Log.w(TAG, "punch clock: the calendar list came back empty, planning the day job only")
                     PunchStore.setWarning(context, PunchStore.Warning.NO_CALENDAR)

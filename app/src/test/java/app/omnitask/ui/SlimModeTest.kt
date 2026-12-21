@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.ui.Places.Dock
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,7 +23,10 @@ class SlimModeTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext<Application>()
 
-    @After fun after() = SlimMode.set(context, false)
+    // Each test leaves the switch as it found it, so the other tests in this JVM see slim mode as they would alone.
+    private var was = true
+    @Before fun before() { was = SlimMode.on }
+    @After fun after() = SlimMode.set(context, was)
 
     @Test
     fun onFromTheFirstStartEvenIfAnEarlierBuildSavedOffAndKeptOnThePhone() {
