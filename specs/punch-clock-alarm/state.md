@@ -125,3 +125,9 @@
 - `gradle -I /tmp/gradle-init/mirror.gradle :shared:allTests --rerun-tasks -q`: exit 0, JVM 750 ผ่าน 0 ตก, JS (node) 750 ผ่าน 0 ตก, PunchClockTest 26 ข้อ (เพิ่ม 1) นับจากไฟล์ผลเทส XML
 - control test: สำเนาที่ /tmp/r5-control แก้ `planning` ให้แผนที่อ่านปฏิทินไม่ได้เก็บการข้ามลงสถานะ (`Planning(ringBy, ringBy, ...)`) รัน `--rerun-tasks --continue`: ตก 1 ข้อทั้ง JVM และ JS คือเทสใหม่ ("the skip of a plan that did not read the calendars is not kept" ได้ `done=[punch-out-2026-12-21T08:30]`) ลบสำเนาแล้ว
 - ยังไม่ได้ตรวจ: โค้ด Android ทั้งหมดของรอบนี้ (ไม่มี Android SDK ต้องรอ CI) ได้แก่ การคอมไพล์, broadcast ปิดแจ้งเตือนมาถึง receiver ที่ไม่ export บน OPPO จริงไหม, ColorOS ตั้งความสำคัญช่องใหม่เป็น HIGH ไหม (ถ้าไม่ จะไม่สั่นแบบนาฬิกาปลุกเลย), พับกางจอแล้วจอยังอยู่
+
+## รอบ 5 ผล (ปิดลูป)
+- บันทึกงาน b6df21d, สร้าง APK รอบ 5 (run 50705702778) ผ่าน รวมเทสในมือถือจำลองและตัวเซ็นรุ่นจริง
+- ผู้ตรวจตามสเปก: PASS ผู้ตรวจบั๊กและรัศมี: PASS เหลือจุดเล็ก: จอเต็มยังสั่นเมื่อช่องถูกปิดแล้วเปิดจอกลับมา, คอมเมนต์ "process restored" ไม่จริง, ถ้อยคำ FEATURE_MAP และ log
+- เก็บจุดเล็กใน 097457e (vibrate เช็ก canShow ก่อนสั่น, แก้ถ้อยคำ) สร้าง APK 0.2.532 (run 50706472479) ผ่าน
+- ต่อไป: Klui ลอง APK ข้อแรกคือ ตั้งเครื่องโหมดเงียบ แล้วดูว่าจอเต็มสั่นไหม (ถ้า ColorOS ตั้งช่อง "ทาบบัตร" ต่ำกว่า HIGH จะไม่สั่นแบบนาฬิกาปลุก)
