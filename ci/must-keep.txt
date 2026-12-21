@@ -1,0 +1,34 @@
+# ฟีเจอร์ที่ห้ามหาย: แต่ละบรรทัดคือ ชื่อ | ไฟล์ | ข้อความที่ต้องยังอยู่ในไฟล์นั้น (ค้นแบบตรงตัว ไม่ใช่ regex)
+# ci/guard.sh อ่านไฟล์นี้ก่อนสร้าง APK ถ้าบรรทัดไหนไม่เจอ การสร้างหยุดทันที
+# เพิ่มฟีเจอร์ใหม่ที่ Klui อยากเก็บ: เพิ่มบรรทัดที่นี่ในงานเดียวกัน
+# ลบหรือเปลี่ยนบรรทัด: ต้องมีคำ OK จาก Klui ก่อน (ถ้าเปลี่ยนชื่อในโค้ด ให้แก้ข้อความตรงนี้ให้ตรงตามจริง ไม่ใช่ลบทิ้ง)
+# บรรทัดที่ขึ้นต้น # และบรรทัดว่างถูกข้าม
+
+# โหมดเรียบ (simple mode)
+โหมดเรียบ: สวิตช์และหน้าเริ่มต้น | app/src/main/java/app/omnitask/ui/SlimMode.kt | object SlimMode
+โหมดเรียบ: แถบลอยสามจุด | app/src/main/java/app/omnitask/ui/SlimTray.kt | fun SlimTray(
+โหมดเรียบ: ซ่อนหน้าที่ไม่ใช้ | app/src/main/java/app/omnitask/ui/SlimMode.kt | fun rail(slim: Boolean)
+
+# โฟลเดอร์ที่ใช้บ่อย
+โฟลเดอร์ใช้บ่อย: รายการ | app/src/main/java/app/omnitask/ui/FolderUi.kt | internal fun frequentFolders(
+โฟลเดอร์ใช้บ่อย: เก็บไว้ก่อนอ่านโน้ตเสร็จ | app/src/main/java/app/omnitask/ui/FolderUi.kt | state.frequentKept
+
+# เตือนทาบบัตร
+เตือนทาบบัตร: จอเต็มทับหน้าล็อก | app/src/main/java/app/omnitask/PunchActivity.kt | class PunchActivity
+เตือนทาบบัตร: จอลงทะเบียนในแมนิเฟสต์ | app/src/main/AndroidManifest.xml | android:name=".PunchActivity"
+เตือนทาบบัตร: ปุ่มลองเตือนตอนนี้ | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | ลองเตือนตอนนี้
+เตือนทาบบัตร: ฟังก์ชันลองเตือน | app/src/main/java/app/omnitask/notify/Scheduler.kt | fun punchTest(
+เตือนทาบบัตร: ตั้งเวลาเตือนจริง | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | fun testId(
+เตือนทาบบัตร: ตรรกะรอบเวรในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | PunchClock
+
+# วิดเจ็ต (ตัวรับในแมนิเฟสต์ ถ้าหายแปลว่าวิดเจ็ตนั้นเพิ่มลงหน้าจอไม่ได้)
+วิดเจ็ตเดือน | app/src/main/AndroidManifest.xml | android:name=".widget.MonthWidgetReceiver"
+วิดเจ็ตเดือน: แตะแล้วเปิดแอป | app/src/main/AndroidManifest.xml | android:name=".widget.MonthTapActivity"
+วิดเจ็ตเดือน: ปุ่มโหลดใหม่ | app/src/main/AndroidManifest.xml | android:name=".widget.MonthTapService"
+วิดเจ็ตเลขา | app/src/main/AndroidManifest.xml | android:name=".widget.AssistantWidgetReceiver"
+วิดเจ็ตวันนี้ | app/src/main/AndroidManifest.xml | android:name=".widget.TodayWidgetReceiver"
+วิดเจ็ตเลยกำหนด | app/src/main/AndroidManifest.xml | android:name=".widget.OverdueWidgetReceiver"
+วิดเจ็ตถัดไป | app/src/main/AndroidManifest.xml | android:name=".widget.NextWidgetReceiver"
+วิดเจ็ตเมทริกซ์ | app/src/main/AndroidManifest.xml | android:name=".widget.MatrixWidgetReceiver"
+วิดเจ็ตรออยู่ | app/src/main/AndroidManifest.xml | android:name=".widget.WaitingWidgetReceiver"
+วิดเจ็ตเพิ่มงานเร็ว | app/src/main/AndroidManifest.xml | android:name=".widget.QuickAddWidgetReceiver"
