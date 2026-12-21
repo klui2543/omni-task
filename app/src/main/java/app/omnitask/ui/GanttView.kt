@@ -78,7 +78,6 @@ import app.omnitask.notify.CalendarEvent
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import app.omnitask.time.*
 
@@ -96,7 +95,6 @@ private val GanttBarShape = RoundedCornerShape(10.dp)
 /** Bars narrower than this carry their title beside them instead of inside. */
 private val GanttInsideMin = 90.dp
 private val GanttGap = 6.dp
-private val GanttClock = DateTimeFormatter.ofPattern("HH:mm")
 private val GanttEventColors get() = GanttColors(C.teal, C.teal.copy(alpha = 0.16f), C.eventText, C.tealText)
 
 /** Whose work the Timeline shows: everyone's, mine (all but Claude's), or Claude's. */
@@ -654,7 +652,6 @@ private fun ganttEventDate(e: CalendarEvent, today: LocalDate): String {
     val b = e.ganttLastDay()
     return when {
         a != b -> ganttRange(a, b, today)
-        e.allDay -> tr("ทั้งวัน", "All day")
-        else -> tr("${e.begin.format(GanttClock)} ถึง ${e.end.format(GanttClock)}", "${e.begin.format(GanttClock)} to ${e.end.format(GanttClock)}")
+        else -> e.timeText()
     }
 }

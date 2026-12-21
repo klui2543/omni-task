@@ -95,6 +95,8 @@ object Ic {
     val pen = icon("pen", "M4 20l1-4 11-11 3 3-11 11Z", "M14 7l3 3")
     val archive = icon("archive", "M3.5 4.5h17v4h-17Z", "M5 8.5v11h14v-11", "M10 12.5h4")
     val trash = icon("trash", "M4 7h16", "M9.5 7V4.5h5V7", "M6.5 7l1 13h9l1-13", "M10 11v5.5M14 11v5.5")
+    /** Three dots in a row: the slim tray's button that opens the others. */
+    val more = icon("more", "M5 12h0.01M12 12h0.01M19 12h0.01", width = 3f)
     val grip = icon("grip", "M9 6h0.01M9 12h0.01M9 18h0.01M15 6h0.01M15 12h0.01M15 18h0.01", width = 3f)
     val star = icon("star", "M12 3.5l2.6 5.4 5.9 0.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-0.8Z")
     val up = icon("up", "M6 15l6-6 6 6", width = 2f)

@@ -138,6 +138,64 @@ class AlarmPlanTest {
         assertEquals(2, alarms.size)
     }
 
+    // Owner, 2026-12-02 (video: Duplicate in Google Calendar, and Omni still listed one): two events the owner made
+    // with the same title and time in one calendar are two events, as Google shows them.
+    @Test
+    fun twoEventsWithTheSameTitleAndTimeInOneCalendarBothStay() {
+        val at = LocalDateTime.parse("2026-12-02T00:00")
+        val end = at.plusDays(2)
+        fun e(id: Long, calendar: Long) = CalendarEvent(id, "ตรวจสอบหน่วยกิจ", at, end, allDay = true, calendarId = calendar)
+        // A copy made in the same calendar: both stay, lowest id first.
+        assertEquals(listOf(5L, 7L), CalendarEvent.distinct(listOf(e(7, 11), e(5, 11))).map { it.id })
+        // The same event in a second calendar (an account synced twice): once.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(5, 11), e(20, 12))).map { it.id })
+        // Two copies in a calendar synced twice: two, not four.
+        assertEquals(listOf(5L, 7L), CalendarEvent.distinct(listOf(e(20, 12), e(5, 11), e(21, 12), e(7, 11))).map { it.id })
+        // The same row read twice (two reads joined): once.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(5, 11), e(5, 11))).map { it.id })
+        // An event Google has that the phone has not synced (id below zero) next to the phone's row: the phone's.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(-9, 11), e(5, 11))).map { it.id })
+        // Where the calendar is not known (0, the web), copies still match on title and time alone, as before.
+        assertEquals(listOf(5L), CalendarEvent.distinct(listOf(e(7, 0), e(5, 0))).map { it.id })
+    }
+
+    // The days an event shows on, one rule for the month page, the widgets, the secretary desk and the look-ahead
+    // (each wrote it out before; the look-ahead's own form must give the same answers).
+    @Test
+    fun anEventShowsOnTheSameDaysInEveryView() {
+        val d = LocalDate.parse("2026-12-02")
+        fun at(day: LocalDate, h: Int, m: Int = 0) = day.atTime(h, m)
+        val oneDay = CalendarEvent(1, "ทั้งวัน", d.atStartOfDay(), d.plusDays(1).atStartOfDay(), allDay = true)
+        val twoDays = CalendarEvent(2, "สองวัน", d.atStartOfDay(), d.plusDays(2).atStartOfDay(), allDay = true)
+        val morning = CalendarEvent(3, "เช้า", at(d, 2, 30), at(d, 8, 30))
+        val night = CalendarEvent(4, "ข้ามคืน", at(d, 22), at(d.plusDays(1), 6))
+        val toMidnight = CalendarEvent(5, "ถึงเที่ยงคืน", at(d, 0), at(d.plusDays(2), 0))
+        val point = CalendarEvent(6, "ไม่มีความยาว", at(d, 9), at(d, 9))
+        val all = listOf(oneDay, twoDays, morning, night, toMidnight, point)
+        fun days(e: CalendarEvent) = (-1..3).map { d.plusDays(it.toLong()) }.filter { e.onDay(it) }
+        assertEquals(listOf(d), days(oneDay))
+        assertEquals(listOf(d, d.plusDays(1)), days(twoDays))
+        assertEquals(listOf(d), days(morning))
+        assertEquals(listOf(d), days(night))
+        assertEquals(listOf(d, d.plusDays(1)), days(toMidnight))
+        assertEquals(listOf(d), days(point))
+        // The look-ahead's form, as it was written there, agrees on every one.
+        all.forEach { e ->
+            (-1..3).map { d.plusDays(it.toLong()) }.forEach { day ->
+                assertEquals(e.begin.date <= day && day < maxOf(e.end.date, e.begin.date.plusDays(1)), e.onDay(day), "${e.title} $day")
+            }
+        }
+    }
+
+    @Test
+    fun everyListSaysAnEventsTimeTheSameWay() {
+        val d = LocalDate.parse("2026-12-02")
+        assertEquals("ทั้งวัน", CalendarEvent(1, "a", d.atStartOfDay(), d.plusDays(1).atStartOfDay(), allDay = true).timeText())
+        assertEquals("02:30 ถึง 08:30", CalendarEvent(2, "b", d.atTime(2, 30), d.atTime(8, 30)).timeText())
+        // Seconds the calendar may hold are not shown (one list used to print them).
+        assertEquals("21:00 ถึง 22:00", CalendarEvent(3, "c", LocalDateTime.parse("2026-12-02T21:00:15"), d.atTime(22, 0)).timeText())
+    }
+
     @Test
     fun dailyDigestListsWhatIsSwitchedOn() {
         val today = LocalDate.parse("2026-10-07")

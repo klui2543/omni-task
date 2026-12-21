@@ -121,4 +121,34 @@ class FoldersTest {
         )
         assertEquals(1, Folders.frequent(tasks, today, emptyList(), all, n = 1).size)
     }
+
+    /** Owner, 2026-12-02: after the old links went to the Bookmark files, ai-r2r and Run vanished from the picker. A link is no task, but its folder is still a folder and counts as used. */
+    @Test
+    fun savedLinksKeepTheirFoldersInThePickerAndInUsedOften() {
+        val today = kotlinx.datetime.LocalDate(2026, 12, 2)
+        val file = """
+            # Bookmark 1
+
+            ลิงก์ที่แชร์เข้า Omni 1 บรรทัดต่อ 1 ลิงก์
+
+            - คลิป A | youtube.com | #My-space/ai-r2r | 2026-11-20 | https://youtube.com/watch?v=a
+            - คลิป B | youtube.com | #My-space/ai-r2r | 2026-11-25 | https://youtube.com/watch?v=b
+            - วิ่ง | youtube.com | #My-space/Run | 2026-12-01 | https://youtube.com/watch?v=c
+            - เก่า | youtube.com | #My-space/watchlist | 2026-09-01 | https://youtube.com/watch?v=d
+            - ไม่มีโฟลเดอร์ | x.org | - | 2026-12-01 | https://x.org
+            - บรรทัดเพี้ยน | ไม่ครบช่อง
+        """.trimIndent()
+        val links = Bookmarks.uses(file)
+        assertEquals(4, links.size)
+        val all = Folders.paths(emptyList(), emptySet(), links)
+        // Each folder and the one on the way to it, with no task anywhere.
+        assertEquals(listOf("My-space", "My-space/ai-r2r", "My-space/Run", "My-space/watchlist"), all)
+        assertEquals(
+            // Two links in 30 days, then one; the old one (over 30 days) and the bar-less line count for nothing.
+            listOf("My-space/ai-r2r" to 2, "My-space/Run" to 1),
+            Folders.frequent(emptyList(), today, emptyList(), all, links = links),
+        )
+        // Without the links, as before the fix: nothing known.
+        assertEquals(emptyList(), Folders.paths(emptyList(), emptySet()))
+    }
 }

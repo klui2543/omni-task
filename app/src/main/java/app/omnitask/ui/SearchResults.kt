@@ -155,7 +155,7 @@ private fun EventRow(hit: EventHit, showDate: Boolean, today: LocalDate, onClick
             Text(e.title, color = C.text, fontSize = TS.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val parts = buildList {
                 if (showDate) add(dayLabel(e.begin.date, today))
-                add(if (e.allDay) tr("ทั้งวัน", "All day") else "${hm(e.begin.hour, e.begin.minute)} " + tr("ถึง", "to") + " ${hm(e.end.hour, e.end.minute)}")
+                add(e.timeText())
                 if (hit.repeats > 1) add(tr("ซ้ำ ${hit.repeats} ครั้ง", "repeats ${hit.repeats} times"))
                 hit.calendar?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
@@ -164,8 +164,6 @@ private fun EventRow(hit: EventHit, showDate: Boolean, today: LocalDate, onClick
         Icon(Ic.next, null, tint = C.faint, modifier = Modifier.size(14.dp))
     }
 }
-
-private fun hm(h: Int, m: Int) = h.toString().padStart(2, '0') + ":" + m.toString().padStart(2, '0')
 
 private val LATE_LABEL get() = tr("เลยกำหนด", "Overdue")
 

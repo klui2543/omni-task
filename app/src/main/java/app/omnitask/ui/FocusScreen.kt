@@ -233,7 +233,8 @@ fun FocusScreen(
             }
             // On Mondays what to prepare in four weeks, first on the page (owner's pick ก, 2026-11-03, mock six-pains
             // screen 3). The one thing next is the first of the "ทำต่อไป" card below (owner's pick ก, mock six-pains-fix).
-            if (NextThing.monday(today)) item(key = "ahead") {
+            // Its own key: "ahead" is the new look's week further down, and two rows with one key close the app (owner 30 Nov).
+            if (NextThing.monday(today)) item(key = "monday-ahead") {
                 NextThingCard(null, NextThing.ahead(state.milestones, today), onOpen, onDone = {}, onSkip = {})
             }
             if (fixes.isNotEmpty()) item(key = "fixes") { FixCard(fixes) }
@@ -421,15 +422,8 @@ fun FocusScreen(
 
         // The secretary's plan for the rest of today (Settings switch, off at first) takes the timeline's place.
         if (DayFillMode.on) item(key = "dayfill") {
-            LaunchedEffect(Unit) {
-                vm.fillLoad()
-                SleepMode.refresh(context)
-            }
-            // The look-ahead's own calendar read, as soon as its switch is on.
-            LaunchedEffect(LookAheadMode.on) { if (LookAheadMode.on && state.lookEvents == null) vm.lookLoad() }
-            val sleeps = SleepMode.forPlan
-            val sleepStatus = SleepMode.status
-            val plan = remember(state.tasks, state.events, state.dayFill, state.profile, state.calendars, state.daysOff, now, sleeps, sleepStatus, LookAheadMode.on, state.lookEvents) { vm.fillPlan(state, now) }
+            // Made the one way the plan is made (see rememberDayPlan), as slim mode's keeper does too.
+            val plan = rememberDayPlan(state, vm, now)
             DayFillCard(state, vm, plan, now, { vm.fillInput(state, now) }, asks.size, { asking = true }, onOpen) { reviewingTask = it }
         } else if (daySections.isNotEmpty() || overdueSection == null) item {
             Card {

@@ -234,10 +234,11 @@ object Scheduler {
             val from = now.date.minusDays(PunchClock.READ_BACK_DAYS)
             val to = now.date.plusDays(aheadDays)
             val calendars = CalendarReader.calendars(context)
-            if (calendars.isEmpty()) {
+            // The phone's own list (Google-only calendars are added after it even when the phone's query failed).
+            if (calendars.none { !it.direct }) {
                 // The list itself could not be read (CalendarReader gives an empty list then): shifts are unknown.
                 Log.w(TAG, "punch clock: the calendar list came back empty, planning the day job only")
-                    jobOnly
+                jobOnly
             } else {
                 CalendarStyles.load(context)
                 val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
@@ -280,6 +281,13 @@ object Scheduler {
         scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, now.plusSeconds(PunchAlarm.TEST_SECONDS), id, PunchClock.title(sample.kind), sample.block.encode()))
     }
 
-    private fun readCalendar(context: Context, now: LocalDateTime, settings: NotifySettings): List<CalendarEvent> =
-        CalendarReader.events(context, now, now.plusHours(AlarmPlan.eventReadHours(settings)))
+    /**
+     * The events Omni may ring a reminder for. The calendars read from Google directly (the phone does not show them, see
+     * GoogleOnlyCalendars) are left out: the Google Calendar app already rings theirs. Internal for its test.
+     */
+    internal fun readCalendar(context: Context, now: LocalDateTime, settings: NotifySettings): List<CalendarEvent> =
+        app.omnitask.model.GoogleOnly.forReminders(
+            CalendarReader.events(context, now, now.plusHours(AlarmPlan.eventReadHours(settings))),
+            app.omnitask.data.GoogleOnlyCalendars.ids(context),
+        )
 }
