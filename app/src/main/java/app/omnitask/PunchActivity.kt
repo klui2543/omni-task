@@ -99,7 +99,7 @@ class PunchActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val bars = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        // Recreated (fold, dark mode, process restored) from an intent whose reminder was logged meanwhile: another
+        // Recreated (fold, dark mode) from an intent whose reminder was logged meanwhile: another
         // still ringing shows instead, as in [close].
         if (!read(intent) && !showNext(intent?.getStringExtra(Scheduler.EXTRA_ID).orEmpty())) {
             finish()
@@ -139,12 +139,16 @@ class PunchActivity : ComponentActivity() {
         if (id in PunchStore.state(this).done) close()
     }
 
-    /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile. */
+    /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile or it cannot come up. */
     private fun vibrate() {
         val id = shown?.first ?: return
         val state = PunchStore.state(this)
         val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
-        if (id in state.done || snoozedAhead) close() else PunchAlarm.ring(this, id, shown?.second?.encode())
+        when {
+            id in state.done || snoozedAhead -> close()
+            // Notifications or the punch channel turned off or down: no alarm vibration, as in [PunchAlarm.show].
+            PunchAlarm.canShow(this) -> PunchAlarm.ring(this, id, shown?.second?.encode())
+        }
     }
 
     private fun read(intent: Intent?): Boolean {
@@ -191,7 +195,7 @@ class PunchActivity : ComponentActivity() {
 
     /**
      * Shows another reminder than [except] still ringing ([PunchAlarm.nextRinging]), with the activity's intent set to
-     * it, so a recreation (fold, dark mode, process restored) shows it again rather than the one that is over.
+     * it, so a recreation (fold, dark mode) shows it again rather than the one that is over.
      */
     private fun showNext(except: String): Boolean {
         val (id, block) = PunchAlarm.nextRinging(this, except) ?: return false

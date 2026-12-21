@@ -210,11 +210,11 @@ object PunchAlarm {
     @Synchronized
     fun quietOrphans(context: Context, keep: Set<String>?) = sweep(context) { keep == null || it in keep }
 
-    /** The app's or the punch channel's notifications were turned off: nothing can show, so every alarm goes quiet at once. */
+    /** Nothing can come up (notifications off, or the punch channel turned off or below high): every alarm goes quiet at once. */
     @Synchronized
     fun quietAll() {
         ringing.keys.toList().forEach { id ->
-            Log.w(TAG, "punch alarm $id: quieted, notifications were turned off")
+            Log.w(TAG, "punch alarm $id: quieted, notifications or the punch channel are off or below high")
             quiet(id)
         }
     }
