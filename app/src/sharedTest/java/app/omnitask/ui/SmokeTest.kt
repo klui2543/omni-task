@@ -2,7 +2,9 @@ package app.omnitask.ui
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import app.omnitask.model.NextThing
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +80,34 @@ class SmokeTest {
             rule.onAllNodesWithText(label).fetchSemanticsNodes().let { check(it.isNotEmpty()) { "no $label" } }
             rule.onAllNodesWithText(label)[0].performClick()
             rule.waitForIdle()
+        }
+    }
+
+    /**
+     * The owner's today page as it is on a Monday: the new look on, and every row of the page made at once (a tall
+     * box, as on the unfolded phone), so two rows with one key close the test as they closed the app (owner 30 Nov:
+     * "ahead" twice, the Monday card and the week). The emulator's small screen never drew both, and no test used the
+     * new look or a Monday before.
+     */
+    @Test
+    fun todayPageInTheNewLookOnAMonday() {
+        val vm = vm()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val before = NewLook.on
+        NewLook.set(app, true)
+        try {
+            val monday = kotlinx.datetime.LocalDate(2026, 11, 30)
+            check(NextThing.monday(monday)) { "the test day is not a Monday" }
+            rule.setContent {
+                OmniTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.requiredHeight(12000.dp)) {
+                        FocusScreen(vm.state.value.copy(today = monday), vm, onOpen = {}, menu = {})
+                    }
+                }
+            }
+            rule.waitForIdle()
+        } finally {
+            NewLook.set(app, before)
         }
     }
 }

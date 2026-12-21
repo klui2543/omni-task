@@ -316,7 +316,7 @@ object SecretaryDesk {
 
     /** The owner's own events on [d] (not someone else's calendar), all-day first. */
     fun ownEvents(ctx: Ctx, d: LocalDate) = ctx.events.filter { e ->
-        !ctx.othersEvent(e) && e.begin.date <= d && (e.end.date > d || e.begin.date == d)
+        !ctx.othersEvent(e) && e.onDay(d)
     }.sortedWith(compareBy({ !it.allDay }, { it.begin }))
 
     /** Open top-level work dated (due, else scheduled) for [d]. */

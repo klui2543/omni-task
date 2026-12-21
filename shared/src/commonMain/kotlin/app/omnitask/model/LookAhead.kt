@@ -86,7 +86,7 @@ object LookAhead {
     /** A whole day away ("ไปนครปฐม", leave, a holiday trip): the owner is not at home, so the plan's work has no time then. */
     fun away(day: LocalDate, inp: DayFill.Input): Boolean = inp.events.any { e ->
         RealDay.isDayAway(e, inp.facts) && HOME.none { e.title.contains(it, ignoreCase = true) } &&
-            e.begin.date <= day && day < maxOf(e.end.date, e.begin.date.plusDays(1))
+            e.onDay(day)
     }
 
     /**

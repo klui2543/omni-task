@@ -184,9 +184,10 @@ private fun Review(review: TaskViewModel.VoiceReview, vm: TaskViewModel) {
                         .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 8.dp),
                 ) {
                     // Event or task, picked by "ลงปฏิทิน" in the words; a tap switches it (owner's pick, 2026-10-24).
+                    // Task first, then event, the same order as the add sheet (owner, 2026-12-03).
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KindChip(tr("นัด", "Event"), h.event) { drafts[i] = d.copy(heard = h.copy(event = true)) }
                         KindChip(tr("งาน", "Task"), !h.event) { drafts[i] = d.copy(heard = h.copy(event = false)) }
+                        KindChip(tr("นัด", "Event"), h.event) { drafts[i] = d.copy(heard = h.copy(event = true)) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicTextField(

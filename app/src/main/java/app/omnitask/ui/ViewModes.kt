@@ -313,6 +313,14 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     val month = YearMonth.parse(shown)
     LaunchedEffect(month) { vm.loadMonth(month.firstDay()) }
     val listState = rememberLazyListState()
+    val trayHooks = LocalTrayHooks.current
+    if (trayHooks != null) {
+        val pencilNow by rememberUpdatedState({ vm.requestMonth(MonthRequest(sel, pick = true)) })
+        DisposableEffect(trayHooks) {
+            trayHooks.pencil = { pencilNow() }
+            onDispose { trayHooks.pencil = null }
+        }
+    }
     // The month widget sent a day: show its month with it chosen, and bring that day's list up, which sits below the
     // fold under the month (not when the frames page closed back here). The scroll runs on its own key: clearing the request restarts the effect keyed by it, which
     // would cancel a scroll started there.
@@ -375,8 +383,11 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                     Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(MonthGrid.title(first), Modifier.weight(1f), color = C.text, style = MaterialTheme.typography.titleSmall)
                         TodayButton({ shown = state.today.yearMonth.toString(); selected = state.today.toString() }, Modifier.padding(end = 6.dp))
-                        SquareButton(Ic.pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), { vm.requestMonth(MonthRequest(sel, pick = true)) })
-                        Box(Modifier.width(6.dp))
+                        // Slim mode on a phone: the pencil is a button of the floating tray (SlimTray) instead.
+                        if (trayHooks == null) {
+                            SquareButton(Ic.pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), { vm.requestMonth(MonthRequest(sel, pick = true)) })
+                            Box(Modifier.width(6.dp))
+                        }
                         SquareButton(Ic.back, tr("เดือนก่อน", "Previous month"), { go(-1) })
                         Box(Modifier.width(6.dp))
                         SquareButton(Ic.next, tr("เดือนถัดไป", "Next month"), { go(1) })
@@ -449,7 +460,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                             Box(Modifier.width(4.dp).height(30.dp).clip(RoundedCornerShape(2.dp)).background(CalendarStyles.color(e.calendarId) ?: C.teal))
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(e.title, color = C.text, fontSize = TS.body)
-                                Text(if (e.allDay) tr("ทั้งวัน", "All day") else tr("${e.begin.toLocalTime()} ถึง ${e.end.toLocalTime()}", "${e.begin.toLocalTime()} to ${e.end.toLocalTime()}"), color = C.tealText, fontSize = TS.caption)
+                                Text(e.timeText(), color = C.tealText, fontSize = TS.caption)
                             }
                         }
                     }
