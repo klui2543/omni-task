@@ -295,7 +295,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                 onSecretary = { screen = Screen.AI },
                             )
                         }
-                        Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) { TasksScreen(state, vm, open) }
+                        Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) { TasksScreen(state, vm, open, onSecretary = { screen = Screen.AI }) }
                         Screen.PROJECTS -> PullToReload(state.loading, vm::pullRefresh) { ProjectsScreen(state, vm, open) }
                         // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.
                         Screen.AI -> if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
