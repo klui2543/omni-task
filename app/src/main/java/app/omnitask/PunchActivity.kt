@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +78,8 @@ import app.omnitask.time.*
  * or out, when the round starts or that it is over, "ลงเวลาแล้ว", and "เลื่อน N นาที" with "เปลี่ยน" beside it for the
  * snooze length. A round with an all-day shift asks its end on the punch-in screen. It vibrates as an alarm (so silent
  * mode does not quiet it) through [PunchAlarm.ring], started again whenever the screen comes back, until one of the
- * buttons is tapped, here or on the notification, which closes this screen as well. Back does not close it.
+ * buttons is tapped, here or on the notification, which closes this screen as well, or shows another reminder that
+ * is still ringing (two due at the same minute). Back does not close it.
  */
 class PunchActivity : ComponentActivity() {
 
@@ -105,7 +107,8 @@ class PunchActivity : ComponentActivity() {
             // Logged or snoozed from the notification: this screen goes too.
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
             OmniTheme {
-                shown?.let { (id, block) -> PunchScreen(id, block, { done(id) }, { snooze(id, it) }) }
+                // Keyed by the reminder, so one shown next starts with its own end and the sheet closed.
+                shown?.let { (id, block) -> key(id) { PunchScreen(id, block, { done(id) }, { snooze(id, it) }) } }
             }
         }
     }
@@ -136,7 +139,7 @@ class PunchActivity : ComponentActivity() {
         val id = shown?.first ?: return
         val state = PunchStore.state(this)
         val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
-        if (id in state.done || snoozedAhead) close() else PunchAlarm.ring(this, id)
+        if (id in state.done || snoozedAhead) close() else PunchAlarm.ring(this, id, shown?.second?.encode())
     }
 
     private fun read(intent: Intent?): Boolean {
@@ -156,17 +159,31 @@ class PunchActivity : ComponentActivity() {
         // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
-        finishAndRemoveTask()
+        close()
     }
 
     private fun snooze(id: String, minutes: Int) {
         PunchAlarm.cancel(this, id)
         sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
-        finishAndRemoveTask()
+        close()
     }
 
-    /** Logged or snoozed elsewhere (the notification): the vibration was stopped there. */
+    /**
+     * The reminder shown is over (tapped here or on the notification, or logged or snoozed meanwhile): its vibration
+     * stops, and the screen shows another reminder still ringing, or closes when none is.
+     */
     private fun close() {
+        val id = shown?.first
+        if (id != null) {
+            PunchAlarm.quiet(id)
+            val next = PunchAlarm.nextRinging(this, id)
+            val block = next?.let { PunchClock.Block.decode(it.second) }
+            if (next != null && block != null) {
+                shown = next.first to block
+                vibrate()
+                return
+            }
+        }
         finishAndRemoveTask()
     }
 

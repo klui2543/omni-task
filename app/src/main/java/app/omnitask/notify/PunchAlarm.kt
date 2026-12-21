@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -32,7 +33,8 @@ import app.omnitask.time.*
  * or on the notification when it comes as a heads-up. Swiping it away counts as a snooze, and one left untapped rings
  * again a snooze length later ([PunchClock.plan]) as a new notification, so it never goes quiet for good.
  * Besides the notification's own vibration (which follows the ringer), this object vibrates as an alarm, so silent
- * mode does not quiet it; it is the only owner of that vibration ([ring], [cancel]), the full screen included.
+ * mode does not quiet it; it is the only owner of that vibration ([ring], [quiet], [cancel], [quietOrphans]), the full
+ * screen included. It vibrates only while the notification can be on the screen.
  */
 object PunchAlarm {
 
@@ -59,7 +61,7 @@ object PunchAlarm {
 
     /** Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile. */
     fun show(context: Context, id: String, encoded: String?) {
-        if (id in PunchStore.state(context).done) return
+        if (id in PunchStore.state(context).done) return quiet(id)
         val block = PunchClock.Block.decode(encoded)
         if (block == null) Log.w(TAG, "punch alarm $id came without its round; showing the title only")
         val now = LocalDateTime.now()
@@ -69,11 +71,9 @@ object PunchAlarm {
             // The notification settings list this permission as missing. The try counts as shown, so the plan tries
             // again a snooze length later instead of waking the phone over and over.
             Log.w(TAG, "punch alarm $id not shown: notifications are not allowed")
+            quiet(id)
             PunchStore.update(context) { it.showedAt(id, now) }
             return
-        }
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            Log.w(TAG, "punch alarm $id: notifications are turned off for the app, so Android may not show it")
         }
         val kind = kindOf(id)
         val screen = PendingIntent.getActivity(
@@ -106,7 +106,14 @@ object PunchAlarm {
         // notification that is added.
         nm.cancel(id.hashCode())
         nm.notify(id.hashCode(), n)
-        ring(context, id)
+        // No vibration nobody can stop: with the app's notifications or this channel turned off, nothing is on the screen.
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
+        if (nm.areNotificationsEnabled() && channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE) {
+            ring(context, id, encoded)
+        } else {
+            Log.w(TAG, "punch alarm $id: notifications or the punch channel are turned off, so it cannot show; not vibrating")
+            quiet(id)
+        }
         PunchStore.update(context) { it.showedAt(id, now) }
     }
 
@@ -133,9 +140,15 @@ object PunchAlarm {
         closed.tryEmit(id)
     }
 
+    /** An alarm whose vibration is on: since when (elapsed realtime) and its round ([PunchClock.Block.encode]). */
+    private class Ringing(val since: Long, val round: String?)
+
     /** The alarms whose vibration is on, and the vibrator doing it; only [ring] and [quiet] change them. */
-    private val ringing = HashSet<String>()
+    private val ringing = LinkedHashMap<String, Ringing>()
     private var vibrator: Vibrator? = null
+
+    /** A notification just posted may not be listed as active yet, so one rung this recently is not taken for gone. */
+    private const val POSTING_MS = 10_000L
 
     /**
      * Vibrates for alarm [id] as an alarm, over and over, from the app (so the heads-up and silent mode vibrate too)
@@ -143,8 +156,8 @@ object PunchAlarm {
      * calls this again when it comes back ([PunchActivity]).
      */
     @Synchronized
-    fun ring(context: Context, id: String) {
-        ringing += id
+    fun ring(context: Context, id: String, round: String?) {
+        ringing[id] = Ringing(SystemClock.elapsedRealtime(), round ?: ringing[id]?.round)
         vibrator?.cancel()
         vibrator = null
         val v = systemVibrator(context.applicationContext)
@@ -161,13 +174,47 @@ object PunchAlarm {
         vibrator = v
     }
 
-    /** Alarm [id] was logged or snoozed: the vibration stops once no other alarm is ringing. */
+    /** Alarm [id] was logged, snoozed or cannot be seen: the vibration stops once no other alarm is ringing. */
     @Synchronized
-    private fun quiet(id: String) {
+    fun quiet(id: String) {
         ringing -= id
         if (ringing.isNotEmpty()) return
         vibrator?.cancel()
         vibrator = null
+    }
+
+    /**
+     * At every plan: quiets each ringing alarm that is not in [keep] (the plan's alarms; empty with the switch off),
+     * was logged, is snoozed to a later time, or whose notification is no longer up, so no vibration is left that
+     * nothing on the screen can stop.
+     */
+    @Synchronized
+    fun quietOrphans(context: Context, keep: Set<String>) = sweep(context) { it in keep }
+
+    /**
+     * Another alarm than [except] still ringing, with its round, for the full screen to show next instead of closing;
+     * null when none is. Orphans are quieted first, as in [quietOrphans].
+     */
+    @Synchronized
+    fun nextRinging(context: Context, except: String): Pair<String, String>? {
+        sweep(context) { true }
+        return ringing.entries.firstOrNull { it.key != except && it.value.round != null }?.let { it.key to it.value.round!! }
+    }
+
+    private fun sweep(context: Context, live: (String) -> Boolean) {
+        if (ringing.isEmpty()) return
+        val state = PunchStore.state(context)
+        val now = LocalDateTime.now()
+        val up = context.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.tag == null && it.notification.channelId == CHANNEL }.map { it.id }.toSet()
+        val posting = SystemClock.elapsedRealtime() - POSTING_MS
+        ringing.filter { (id, r) ->
+            val snoozedAhead = state.snoozed[id]?.let { it > now } == true
+            !live(id) || id in state.done || snoozedAhead || (id.hashCode() !in up && r.since < posting)
+        }.keys.forEach { id ->
+            Log.w(TAG, "punch alarm $id: quieted, it is over or its notification is gone")
+            quiet(id)
+        }
     }
 
     @Suppress("DEPRECATION")

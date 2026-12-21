@@ -334,6 +334,15 @@ class PunchClockTest {
         assertEquals(listOf("IN 2026-12-23T10:00", "OUT 2026-12-23T16:30"), onDay(plan(emptyList(), "2026-12-23T10:00", read), "2026-12-23"))
     }
 
+    @Test
+    fun aPunchOutDueAfterTheSwitchWentOnRingsWhenTheCalendarsAreReadLater() {
+        // On at 10:00 Monday, the calendars first read at 17:00: the punch out at 16:30 came after the switch went on,
+        // so it is not skipped and rings at once. (The punch in is over with the round, so there is nothing to skip.)
+        val s = PunchClock.switchedOn(on, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T17:00"), onAt = t("2026-12-21T10:00"))
+        assertEquals(PunchClock.State(), s, "nothing that ends after 10:00 is skipped")
+        assertEquals(listOf("OUT 2026-12-21T17:00"), onDay(plan(emptyList(), "2026-12-21T17:00", s), "2026-12-21"))
+    }
+
     /**
      * Four days in one round: the job Friday 18 Dec, a shift Friday 16:30 to Saturday 08:30, all-day shifts Saturday
      * and Sunday each with 08:30 picked as its end (the next morning), and the job Monday: Friday 08:30 to Monday 16:30.
