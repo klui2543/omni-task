@@ -46,9 +46,12 @@ object Folders {
         return listOfNotNull(name) + tags.filter { it != old && !it.equals(name, ignoreCase = true) }
     }
 
-    /** Every folder, with every folder on the way to it (`a`, `a/b`, `a/b/c`), from the tasks and the [branches] made by hand. */
-    fun paths(tasks: List<Task>, branches: Set<String>): List<String> =
-        (tasks.filter { it.status != Status.CANCELLED }.mapNotNull(::of) + branches.map(ProjectNames::canonical))
+    /**
+     * Every folder, with every folder on the way to it (`a`, `a/b`, `a/b/c`), from the tasks, the [branches] made by hand
+     * and the saved links ([links], from the Bookmark files: a link is not a task, but its folder is still a folder).
+     */
+    fun paths(tasks: List<Task>, branches: Set<String>, links: List<Bookmarks.Use> = emptyList()): List<String> =
+        (tasks.filter { it.status != Status.CANCELLED }.mapNotNull(::of) + branches.map(ProjectNames::canonical) + links.map { ProjectNames.canonical(it.folder) })
             .flatMap { p -> p.split('/').indices.map { i -> p.split('/').take(i + 1).joinToString("/") } }
             .filter { it.isNotEmpty() }.toSet().sortedBy { it.lowercase() }
 
@@ -57,12 +60,18 @@ object Folders {
      * folders of [all] that got the most tasks made in the last [days] days, with that count, most first. Folders
      * picked lately ([picked], newest first) follow, so a new folder shows before it has tasks; a tie keeps that order.
      */
-    fun frequent(tasks: List<Task>, today: kotlinx.datetime.LocalDate, picked: List<String>, all: List<String>, days: Int = 30, n: Int = 6): List<Pair<String, Int>> {
+    fun frequent(
+        tasks: List<Task>, today: kotlinx.datetime.LocalDate, picked: List<String>, all: List<String>, days: Int = 30, n: Int = 6,
+        links: List<Bookmarks.Use> = emptyList(),
+    ): List<Pair<String, Int>> {
         fun known(p: String) = all.firstOrNull { it.equals(ProjectNames.canonical(p), ignoreCase = true) }
-        val counts = tasks.asSequence()
-            .filter { t -> t.created?.let { c -> c <= today && c.daysUntil(today) < days } == true && madeByOwner(t) }
-            .mapNotNull { t -> of(t)?.let(::known) }
-            .groupingBy { it }.eachCount()
+        // A shared link counts like a task made that day: its folder is used even though the link is not a task.
+        val counts = (
+            tasks.asSequence()
+                .filter { t -> t.created?.let { c -> c <= today && c.daysUntil(today) < days } == true && madeByOwner(t) }
+                .mapNotNull { t -> of(t)?.let(::known) } +
+                links.asSequence().filter { u -> u.date?.let { c -> c <= today && c.daysUntil(today) < days } == true }.mapNotNull { u -> known(u.folder) }
+            ).groupingBy { it }.eachCount()
         val lately = picked.mapNotNull(::known).distinct()
         return (counts.keys + lately).distinct()
             .sortedWith(compareByDescending<String> { counts[it] ?: 0 }.thenBy { lately.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } }.thenBy { it.lowercase() })

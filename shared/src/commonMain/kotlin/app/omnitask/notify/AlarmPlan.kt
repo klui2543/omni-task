@@ -3,11 +3,12 @@ package app.omnitask.notify
 import app.omnitask.model.Task
 import app.omnitask.model.tr
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
-/** What the user turned on in the notification settings. Everything is on by default. */
+/** What the user turned on in the notification settings. Everything is on by default except the punch clock. */
 data class NotifySettings(
     val taskReminders: Boolean = true,
     val digestTimes: List<LocalTime> = listOf(LocalTime.of(6, 30)),
@@ -21,6 +22,10 @@ data class NotifySettings(
      * ล่วงหน้าหลักวันได้"). Empty: no event reminders.
      */
     val calendarLeads: List<Int> = listOf(10),
+    /** Full-screen reminders to punch in and out ([app.omnitask.model.PunchClock]); a new way, so off until the owner turns it on. */
+    val punchOn: Boolean = false,
+    /** How long before a round starts to remind to punch in, in minutes. */
+    val punchLeadMinutes: Int = 60,
 ) {
     companion object {
         val WEEKLY_DAY: DayOfWeek = DayOfWeek.SUNDAY
@@ -51,18 +56,49 @@ data class CalendarEvent(
     /** The phone calendar it is in, so Focus can say which one; 0 where that is not known (the web). */
     val calendarId: Long = 0,
 ) {
+    /**
+     * Whether the event shows on [d] in the month page, its widget, the week card and the plans: from its first day up
+     * to the day before the day it ends, so an all-day event (which ends at the next midnight) shows on each of its
+     * days. A timed event that runs past midnight shows on the day it starts only. The month page, the month widget,
+     * the week card, the secretary desk and the look-ahead use this (each wrote it out before). Still with their own
+     * rule, not changed yet: the day timeline, the Focus page and the web page (a timed event shows on the day after
+     * midnight too), the lock card, and RealDay.
+     */
+    fun onDay(d: LocalDate): Boolean = begin.date <= d && (end.date > d || begin.date == d)
+
+    /** How the lists say when the event is: "ทั้งวัน", or "09:00 ถึง 10:00". One wording for every list. */
+    fun timeText(): String {
+        if (allDay) return tr("ทั้งวัน", "All day")
+        fun hm(t: LocalDateTime) = t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+        return tr("${hm(begin)} ถึง ${hm(end)}", "${hm(begin)} to ${hm(end)}")
+    }
+
     companion object {
         /**
          * One of each event. The same event can sit in two calendars on the phone (an account synced twice, or another
          * app's copy of a Google calendar) and comes back once from each; Google Calendar shows it once, so Omni does too.
-         * Copies match on title and time; the one with the lowest id is kept, so every read keeps the same one.
+         * Copies match on title and time in different calendars; the calendar holding the most of them is kept (the
+         * one with the lowest id when even), so every read keeps the same ones.
+         *
+         * In one calendar, events with the same title and time are the owner's own copies and all stay (owner,
+         * 2026-12-02: a Duplicate in Google Calendar left Omni listing one). Only the same row read twice, or an event
+         * Google has that the phone has not synced yet (id below zero, see GoogleCalendarCheck) next to a phone row,
+         * count once. Where the calendar is not known (0, the web), copies match on title and time alone.
          */
         fun distinct(events: List<CalendarEvent>): List<CalendarEvent> =
-            events.groupBy { listOf(it.title.trim(), it.begin, it.end, it.allDay) }.values.map { copies -> copies.minBy { it.id } }
+            events.groupBy { listOf(it.title.trim(), it.begin, it.end, it.allDay) }.values.flatMap { copies ->
+                if (copies.any { it.calendarId == 0L }) return@flatMap listOf(copies.minBy { it.id })
+                copies.distinctBy { it.id }.groupBy { it.calendarId }.values
+                    // An event not synced yet gives way to the phone's own row of it. A calendar read from Google
+                    // (GoogleOnly) has ids below zero and no phone rows, so all of its events stay.
+                    .map { inOne -> inOne.filter { it.id >= 0 }.ifEmpty { inOne }.sortedBy { it.id } }
+                    .sortedWith(compareByDescending<List<CalendarEvent>> { it.size }.thenBy { it.first().id })
+                    .first()
+            }
     }
 }
 
-enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST }
+enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST, PUNCH }
 
 /**
  * One alarm to set. [id] is stable for the same thing across rescans, so re-planning replaces an alarm

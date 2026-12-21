@@ -47,9 +47,12 @@ fun UrgentGroup(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit) {
 }
 
 @Composable
-fun VaultLinks(onReload: () -> Unit, onVault: () -> Unit) {
+fun VaultLinks(onReload: () -> Unit, onVault: () -> Unit, onObsidian: () -> Unit) {
     Card {
         MoreRow(tr("โหลดใหม่", "Reload"), onClick = onReload)
+        Divider(start = 16.dp)
+        // Obsidian opens only from here, never by itself (owner, 2026-12-01).
+        MoreRow(tr("อัปเดตจาก Obsidian", "Update from Obsidian"), onClick = onObsidian)
         Divider(start = 16.dp)
         MoreRow(tr("เปลี่ยนโฟลเดอร์ตู้โน้ต", "Change vault folder"), onClick = onVault)
     }

@@ -11,7 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import app.omnitask.ui.C
+import app.omnitask.ui.CrashDialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import app.omnitask.data.BehaviorLog
@@ -34,12 +40,33 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: TaskViewModel by viewModels()
 
+    /** Showing last time's crash report: nothing of the app (its view model, the sleep read) is made until it closes. */
+    private var reporting = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
         Lang.load(this)
         Appearance.load(this)
         Appearance.systemDark = systemDark()
+        // A crash last time: its report comes first, and the view model, the vault and the app's screens are not made
+        // while it shows (see [reporting], also in onResume and onNewIntent), so a crash on every start still leaves a
+        // report the owner can copy (owner 30 Nov, the update that closed at once). Closing it opens the app as usual.
+        CrashLog.read(this)?.let { report ->
+            reporting = true
+            setContent {
+                OmniTheme {
+                    Box(Modifier.fillMaxSize().background(C.bg)) {
+                        // Only its buttons close it, so a stray tap does not lose the report before it is copied.
+                        CrashDialog(report, closeOutside = false) {
+                            CrashLog.clear(this@MainActivity)
+                            recreate()
+                        }
+                    }
+                }
+            }
+            return
+        }
         setContent {
             // Follows the phone's dark mode while the app is open, and keeps the bar icons readable.
             val phoneDark = isSystemInDarkTheme()
@@ -61,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (reporting) return
         handle(intent)
     }
 
@@ -80,11 +108,16 @@ class MainActivity : ComponentActivity() {
         when (intent?.getStringExtra(EXTRA_ACTION)) {
             ACTION_ADD -> viewModel.requestQuickAdd(QuickAddRequest())
             ACTION_VOICE -> viewModel.requestQuickAdd(QuickAddRequest(voice = true))
-            ACTION_ASSISTANT -> viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
+            ACTION_ASSISTANT -> {
+                viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
+                // From the secretary widget's "open in app": the same question asked in the chat.
+                intent.getStringExtra(EXTRA_ASK)?.let { viewModel.deskFromWidget(it) }
+                intent.removeExtra(EXTRA_ASK)
+            }
             ACTION_STUCK -> viewModel.requestStuck(true)
             ACTION_CALENDAR -> viewModel.requestCalendar(
                 intent.getStringExtra(EXTRA_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(),
-                reveal = true,
+                reveal = intent.getBooleanExtra(EXTRA_REVEAL, true),
             )
             ACTION_MONTH -> viewModel.requestMonth(
                 MonthRequest(
@@ -103,6 +136,8 @@ class MainActivity : ComponentActivity() {
         const val ACTION_ADD = "add"
         const val ACTION_VOICE = "voice"
         const val ACTION_ASSISTANT = "assistant"
+        /** With [ACTION_ASSISTANT]: the label of a guide bubble to ask in the secretary's chat. */
+        const val EXTRA_ASK = "app.omnitask.ASK"
         /** From the weekly review: ask why each long-open task is still open. */
         const val ACTION_STUCK = "stuck"
         /** From the month widget: the frames and emoji page, at [EXTRA_DAY], that day selected with [EXTRA_PICK]. */
@@ -110,12 +145,15 @@ class MainActivity : ComponentActivity() {
         /** From the month widget: the Tasks tab's calendar at [EXTRA_DAY], that day's work listed. */
         const val ACTION_CALENDAR = "calendar"
         const val EXTRA_DAY = "app.omnitask.DAY"
+        /** With [ACTION_CALENDAR]: false opens the month view as it is, without scrolling down to the day's list. */
+        const val EXTRA_REVEAL = "app.omnitask.REVEAL"
         const val EXTRA_PICK = "app.omnitask.PICK"
     }
 
     // Obsidian or the sync app may have changed files while the app was in the background.
     override fun onResume() {
         super.onResume()
+        if (reporting) return
         viewModel.resumed()
         // The watch's sleep may have come into Health Connect while the app was away (read at most every 10 minutes).
         lifecycleScope.launch { app.omnitask.ui.SleepMode.refresh(this@MainActivity) }

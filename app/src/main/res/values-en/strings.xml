@@ -2,9 +2,10 @@
 <resources>
     <string name="widget_quick_add">Quick add</string>
     <string name="widget_today">Today (tickable)</string>
+    <string name="widget_overdue">Overdue</string>
+    <string name="widget_assistant">Secretary</string>
     <string name="widget_next">Up next</string>
     <string name="widget_matrix">Eisenhower</string>
     <string name="widget_waiting">Waiting and future</string>
     <string name="widget_month">Month (frames and emoji)</string>
-    <string name="lock_voice">Voice note</string>
 </resources>

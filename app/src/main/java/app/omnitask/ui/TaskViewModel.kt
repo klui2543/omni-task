@@ -70,6 +70,7 @@ import app.omnitask.model.Swap
 import app.omnitask.notify.Digest
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.model.NoteLinks
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.OmniList
 import app.omnitask.notify.WatchAlarm
 import app.omnitask.model.Priority
@@ -79,6 +80,7 @@ import app.omnitask.model.Status
 import app.omnitask.model.StuckLog
 import app.omnitask.model.ReviewWrite
 import app.omnitask.model.SecretaryDesk
+import app.omnitask.model.SecretaryCard
 import app.omnitask.model.SecretaryPretext
 import app.omnitask.model.SecretaryBook
 import app.omnitask.model.SecretaryGuide
@@ -98,6 +100,7 @@ import app.omnitask.model.SecretaryAi
 import app.omnitask.model.SecretaryAsk
 import app.omnitask.model.tr
 import app.omnitask.notify.NotifySettings
+import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.widget.CalendarPrint
 import app.omnitask.widget.OmniWidgets
@@ -247,6 +250,12 @@ data class UiState(
     /** Branch states by (project, path), and the tasks hidden because their branch is parked. */
     val branchStates: Map<Pair<String, String>, Branches.State> = emptyMap(),
     val parked: List<Task> = emptyList(),
+    /** The folders of the saved links, read from the Bookmark files: a link is no task, yet its folder is a folder in the picker and counts as "used often". */
+    val bookmarkUses: List<Bookmarks.Use> = emptyList(),
+    /** True once this copy of the app has read the task notes; until then the picker shows [frequentKept]. */
+    val tasksRead: Boolean = false,
+    /** The picker's "ใช้บ่อย" row as the last read worked it out, kept on the phone so a fresh copy shows it at once. */
+    val frequentKept: List<Pair<String, Int>> = emptyList(),
     /** Kinds the owner made, and the built-in ones they hid. */
     val customKinds: List<CustomKind> = emptyList(),
     val hiddenKinds: Set<TaskKind> = emptySet(),
@@ -476,6 +485,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         projectOrder = prefs.getString(KEY_PROJECT_ORDER, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
         starred = prefs.getStringSet(KEY_STARRED, emptySet()).orEmpty().toSet(),
         pickedFolders = prefs.getString(KEY_PICKED_FOLDERS, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
+        frequentKept = prefs.getString(KEY_FREQUENT_KEPT, null)?.split('\n')?.mapNotNull { l ->
+            l.substringBeforeLast('\t').takeIf { it.isNotEmpty() }?.let { it to (l.substringAfterLast('\t', "").toIntOrNull() ?: 0) }
+        }.orEmpty(),
         proposedProjects = prefs.getString(KEY_PROPOSED_PROJECTS, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
         // The project logic reads the choice too, so it is applied wherever the settings are.
         projectTags = prefs.getStringSet(KEY_PROJECT_TAGS, null)?.toSet().also { Projects.chosen = it },
@@ -513,7 +525,10 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(1500)
-            withContext(Dispatchers.IO) { runCatching { SettingsSync.save(getApplication(), repo, vault) } }
+            withContext(Dispatchers.IO) {
+                runCatching { SettingsSync.save(getApplication(), repo, vault) }
+                    .onFailure { android.util.Log.w("Omni", "settings not saved to the vault; the next change or open tries again", it) }
+            }
         }
     }
 
@@ -811,10 +826,30 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens the chat with a greeting and the first buttons, unless it has been used in the last hour. */
     fun deskOpen() {
         val last = desk.lastOrNull()
-        if (last != null && System.currentTimeMillis() - deskOpenedAt < 60 * 60 * 1000L) return
-        deskOpenedAt = System.currentTimeMillis()
-        deskOffered = emptySet()
-        desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+        if (last == null || System.currentTimeMillis() - deskOpenedAt >= 60 * 60 * 1000L) {
+            deskOpenedAt = System.currentTimeMillis()
+            deskOffered = emptySet()
+            desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+        }
+        widgetAsk?.let { label ->
+            widgetAsk = null
+            viewModelScope.launch {
+                val b = loadGuide().bubbles.firstOrNull { it.label == label } ?: SecretaryCard.bubbles(guide).firstOrNull { it.label == label }
+                // deskRun, as a tap in the chat: a Claude bubble opens the send sheet.
+                if (b != null) deskRun(b.label, b.action)
+            }
+        }
+    }
+
+    /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */
+    private var widgetAsk: String? = null
+
+    fun deskFromWidget(label: String) {
+        // The old look's assistant tab is not this chat: it just opens.
+        if (!NewLook.on) return
+        widgetAsk = label
+        // The chat may be open already (its opening effect will not run again): ask now when the tasks are in.
+        if (_state.value.tasks.isNotEmpty()) deskOpen()
     }
     private var deskOpenedAt = 0L
 
@@ -1526,19 +1561,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         _state.value.daysOff
     }
 
-    /**
-     * What the planner knows beyond the events (owner, 2026-10-29): the day job Monday to Friday 08:30 to 16:30, the
-     * days it is off, the calendars whose every event is a shift ("SiRxShift"), and the calendars labelled as someone
-     * else's, whose events take none of the owner's time (as in the secretary's free days).
-     */
-    private fun planFacts(s: UiState = _state.value) = RealDay.Facts(
-        job = RealDay.Job.WEEKDAYS,
-        daysOff = s.daysOff,
-        shiftCalendars = s.calendars.filter { RealDay.isShiftCalendar(it.name, s.profile) }.map { it.id }.toSet(),
-        holidayCalendars = s.calendars.filter { it.holiday }.map { it.id }.toSet(),
-        othersCalendars = s.calendars.filter { CalendarStyles.label(it.id) != null }.map { it.id }.toSet(),
-        calendarNames = s.calendars.associate { it.id to it.name },
-    )
+    /** What the planner knows beyond the events ([realDayFacts], shared with the punch clock reminders). */
+    private fun planFacts(s: UiState = _state.value) = realDayFacts(s.calendars, s.profile, s.daysOff)
 
     /** The pinned countdown events over the year ahead, by their ids on this phone. */
     private fun loadPinned(app: Application, pins: List<Countdown.Pin>): List<CalendarEvent> = runCatching {
@@ -1617,37 +1641,32 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** Set when the app comes to the front, so the next load checks once whether Obsidian has synced the book. */
-    @Volatile private var checkSyncOnLoad = false
-
-    /** The app came to the front: read the vault again, and check whether this phone's copy is behind the secretary. */
+    /** The app came to the front: read the vault again. Obsidian is opened only by the owner's button ([openObsidianNow]), never on its own. */
     fun resumed() {
-        checkSyncOnLoad = true
         reload()
     }
 
     /**
-     * When this phone's Claude log is older than the newest secretary round that should be in it, Obsidian has not
-     * synced (it syncs only while open): open Obsidian so it does (owner, 2026-10-26). Once per round, so a secretary
-     * that really stopped does not send the owner to Obsidian again and again; the warning card covers that case.
+     * Opens Obsidian so it syncs the vault, when the owner asks for it with the button in the menu (owner, 2026-12-01:
+     * "on demand popup button to update"). It used to open on its own whenever the phone's Claude log was behind the
+     * secretary's last round, which popped Obsidian up by itself on a schedule; that is gone.
      */
-    private fun openObsidianIfBehind(last: Long?, attempt: Long?) {
-        val now = System.currentTimeMillis()
-        if (!Secretary.behind(last, now, attempt)) return
-        val round = Secretary.expectedRound(now)
-        if (prefs.getLong(KEY_SYNC_OPENED_FOR, 0L) == round) return
-        prefs.edit().putLong(KEY_SYNC_OPENED_FOR, round).apply()
-        val vault = _state.value.vaultName
-        val uri = if (vault != null) "obsidian://open?vault=${Uri.encode(vault)}" else "obsidian://open"
-        val opened = runCatching {
-            getApplication<Application>().startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }
-        if (opened.isSuccess) {
-            showMessage(tr("งานในเครื่องเก่ากว่ารอบเลขาล่าสุด เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Your copy is older than the secretary's last round. Opened Obsidian to sync; come back when it is done"))
-        } else {
-            showMessage(tr("งานในเครื่องเก่ากว่ารอบเลขาล่าสุด แต่เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Your copy is older than the secretary's last round, and Obsidian could not be opened: open it yourself to sync"))
+    fun openObsidianNow() {
+        viewModelScope.launch {
+            // The vault's name is read on the first load; a press before that reads it here, so Obsidian opens the right vault.
+            val vault = _state.value.vaultName
+                ?: _state.value.vault?.let { v -> withContext(Dispatchers.IO) { runCatching { repo.vaultName(v) }.getOrNull() } }
+            val uri = if (vault != null) "obsidian://open?vault=${Uri.encode(vault)}" else "obsidian://open"
+            val opened = runCatching {
+                getApplication<Application>().startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            if (opened.isSuccess) {
+                showMessage(tr("เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Opened Obsidian to sync; come back to Omni when it is done"))
+            } else {
+                showMessage(tr("เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Obsidian could not be opened: open it yourself to sync"))
+            }
         }
     }
 
@@ -1662,30 +1681,52 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     SettingsSync.load(getApplication(), repo, vault).also { loaded ->
                         // First run with this vault: start the file from what this phone has.
                         if (!loaded && SettingsSync.read(repo, vault) == null) SettingsSync.save(getApplication(), repo, vault)
+                        // A choice made here that the file has not got yet (its save failed, or a newer file came first) goes out now.
+                        else if (SettingsSync.pending(getApplication())) SettingsSync.save(getApplication(), repo, vault)
                     }
                 }.getOrDefault(false)
             }
-            // The month widget's frames and emoji, saved on another phone or before the app was cleared.
-            withContext(Dispatchers.IO) { runCatching { MonthMarksStore.sync(getApplication(), repo, vault) } }
             if (imported) {
                 Lang.load(getApplication())
                 Appearance.load(getApplication())
                 _state.update { fromPrefs(it) }
             }
-            // What the owner did on every device, for the assistant to learn from; what this phone kept goes out first.
-            behavior = withContext(Dispatchers.IO) {
-                runCatching { BehaviorLog.sync(getApplication(), repo, vault) }.getOrElse { (behavior + BehaviorLog.waiting(getApplication())).distinctBy { e -> e.id } }
-            }
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
-            val result = withContext(Dispatchers.IO) {
-                runCatching { repo.load(vault) }.onSuccess { snap ->
+            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault) } }
+            // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
+            val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
+            // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
+            // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
+            _state.update {
+                val snap = result.getOrNull()
+                it.copy(
+                    tasks = snap?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
+                    parked = snap?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
+                    listItems = snap?.tasks?.filter { t -> t.list != null } ?: it.listItems,
+                    lists = snap?.lists ?: it.lists,
+                    notePaths = snap?.notePaths ?: it.notePaths,
+                    conflicts = snap?.conflicts ?: it.conflicts,
+                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
+                    tasksRead = it.tasksRead || snap != null,
+                    today = LocalDate.now(),
+                )
+            }
+            if (result.isSuccess) keepFrequent()
+            result.getOrNull()?.let { snap ->
+                withContext(Dispatchers.IO) {
                     // Every load refreshes the reminders and the widgets, so edits made anywhere reach both.
                     // Tasks in parked branches stay quiet.
                     val states = _state.value.branchStates
                     runCatching { Scheduler.reschedule(getApplication(), snap.tasks.filterNot { Branches.isParked(it, states) }) }
                 }
+            }
+            // The month widget's frames and emoji, saved on another phone or before the app was cleared.
+            withContext(Dispatchers.IO) { runCatching { MonthMarksStore.sync(getApplication(), repo, vault) } }
+            // What the owner did on every device, for the assistant to learn from; what this phone kept goes out first.
+            behavior = withContext(Dispatchers.IO) {
+                runCatching { BehaviorLog.sync(getApplication(), repo, vault) }.getOrElse { (behavior + BehaviorLog.waiting(getApplication())).distinctBy { e -> e.id } }
             }
             val app = getApplication<Application>()
             launch { runCatching { OmniWidgets.refresh(app) } }
@@ -1701,6 +1742,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val own = withContext(Dispatchers.IO) { if (LookAheadMode.on) OwnTimeLog.load(app) else emptyMap() }
             val timeWords = withContext(Dispatchers.IO) { runCatching { TimeWords.parse(repo.readPath(vault, TimeWords.PATH)) }.getOrDefault(_state.value.timeWords) }
             val profile = withContext(Dispatchers.IO) { runCatching { Profile.parse(repo.readPath(vault, Profile.PATH) ?: repo.readPath(vault, Profile.LEGACY_PATH)) }.getOrDefault(_state.value.profile) }
+            // The punch clock reminders plan in the background, where the vault is not read: they use these words.
+            PunchStore.keepShiftWords(app, profile.shiftWords)
             result.getOrNull()?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
             // Never chosen: the projects every first tag named so far are kept as the choice, so none disappears.
             if (_state.value.projectTags == null) {
@@ -1732,13 +1775,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             // The big picture's start-by lines, for the Monday look ahead; a file that cannot be read keeps the last one.
             val mileText = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, NextThing.MILESTONES_PATH) } }
             if (mileText.isSuccess) _state.update { it.copy(milestones = mileText.getOrNull()) }
-            if (checkSyncOnLoad) {
-                checkSyncOnLoad = false
-                val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
-                if (vaultName != null && _state.value.vaultName == null) _state.update { it.copy(vaultName = vaultName) }
-                val health = withContext(Dispatchers.IO) { runCatching { repo.readPath(vault, Secretary.HEALTH_PATH) }.getOrNull() }
-                openObsidianIfBehind(secretary, Secretary.lastAttempt(health))
-            }
             val vaultName = _state.value.vaultName ?: withContext(Dispatchers.IO) { runCatching { repo.vaultName(vault) }.getOrNull() }
             _state.update {
                 it.copy(
@@ -1751,12 +1787,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     ownTime = own,
                     loading = false,
                     today = LocalDate.now(),
-                    tasks = result.getOrNull()?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
-                    parked = result.getOrNull()?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
-                    listItems = result.getOrNull()?.tasks?.filter { t -> t.list != null } ?: it.listItems,
-                    lists = result.getOrNull()?.lists ?: it.lists,
-                    notePaths = result.getOrNull()?.notePaths ?: it.notePaths,
-                    conflicts = result.getOrNull()?.conflicts ?: it.conflicts,
                     vaultName = vaultName,
                     profile = profile,
                     timeWords = timeWords,
@@ -1772,6 +1802,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                         ?: result.getOrNull()?.drive?.takeIf { d -> d.signIn && !it.drive.signIn }?.let {
                             tr("ต้องลงชื่อ Google อีกครั้งในหน้าตั้งค่า การแก้ยังเก็บไว้ในเครื่อง", "Sign in to Google again in Settings. Your edits are kept on the phone.")
                         }
+                        // Said out loud, not swallowed: the picker would otherwise lose the folders of the saved links without a word.
+                        ?: linkUses.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
                         ?: swept.takeIf { s -> s.isNotEmpty() }?.let { s -> tr("ย้ายงานที่เสร็จ ${s.size} งานเข้าคลังแล้ว", "Moved ${s.size} finished tasks to the archive") }
                         ?: it.message,
                 )
@@ -3804,6 +3836,61 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keeps the picker's "ใช้บ่อย" row on the phone, so the next fresh copy of the app (a shared link) shows it at once. */
+    private fun keepFrequent() {
+        val row = frequentFolders(_state.value)
+        if (row == _state.value.frequentKept) return
+        prefs.edit().putString(KEY_FREQUENT_KEPT, row.joinToString("\n") { (p, n) -> "$p\t$n" }).apply()
+        _state.update { it.copy(frequentKept = row) }
+    }
+
+    /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
+    private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
+        // The first file's old name too: while a device still has both names (or only the old one), no link's folder is skipped.
+        Bookmarks.allUses { n -> repo.readPath(vault, Bookmarks.path(n)) } + Bookmarks.uses(repo.readPath(vault, Bookmarks.FIRST_OLD_PATH))
+
+    /** File n's path; the first file is found under its old name when the new one has not reached this device yet. */
+    private fun bookmarkPath(vault: Uri, n: Int): String =
+        if (n == 1 && repo.readPath(vault, Bookmarks.path(1)) == null && repo.readPath(vault, Bookmarks.FIRST_OLD_PATH) != null) Bookmarks.FIRST_OLD_PATH
+        else Bookmarks.path(n)
+
+    /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
+    fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
+        val vault = _state.value.vault
+        if (vault == null) {
+            // No vault chosen yet: say so, never drop the link quietly.
+            val text = tr("เก็บลิงก์ไม่ได้: ยังไม่ได้เลือกที่เก็บโน้ต", "Cannot save the link: no vault chosen yet")
+            _state.update { it.copy(message = text) }
+            onDone?.invoke(text, false)
+            return
+        }
+        val line = Bookmarks.line(title, link, folder, LocalDate.now().toString())
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    var n = 1
+                    while (true) {
+                        val at = bookmarkPath(vault, n)
+                        val text = repo.readPath(vault, at)
+                        if (text == null) { repo.writePath(vault, at, Bookmarks.header(n) + line + "\n"); break }
+                        // Appended with a fresh read inside the write, so a line Obsidian added meanwhile is kept.
+                        if (Bookmarks.fits(text)) { repo.appendLine(vault, at, line); break }
+                        n++
+                    }
+                }
+            }
+            // The new link's folder counts at once, without waiting for the next load.
+            if (result.isSuccess) Bookmarks.uses(line).let { added -> _state.update { it.copy(bookmarkUses = it.bookmarkUses + added) } }
+            val text = result.fold(
+                { tr("เก็บลิงก์ใน Bookmark แล้ว: $title", "Saved to Bookmark: $title") },
+                { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },
+            )
+            _state.update { it.copy(message = text) }
+            // Called after the write, with whether it worked, so the caller may close the screen without cutting it off.
+            onDone?.invoke(text, result.isSuccess)
+        }
+    }
+
     /** A task from the detailed add page: the line, its description and its subtasks go in together. */
     fun addDetailedTask(detail: QuickAdd.Detail, status: Status = Status.TODO, link: String? = null, images: List<ByteArray> = emptyList()) {
         val vault = _state.value.vault ?: return
@@ -5027,8 +5114,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         /** The brief is read again on opening the assistant only when it is older than this. */
         const val BRIEF_EVERY_MS = 60 * 60 * 1000L
         const val KEY_VAULT = "vault"
-        /** The secretary round (its start, epoch ms) for which Obsidian was last opened to sync the book. */
-        const val KEY_SYNC_OPENED_FOR = "secretary.syncOpenedFor"
         const val KEY_URGENT = "urgentRule"
         const val KEY_FUTURE_COUNT = "futureCount"
         const val KEY_SKIPPED = "skippedFuture"
@@ -5041,6 +5126,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_PROJECT_ORDER = "projectOrder"
         const val KEY_STARRED = "starredProjects"
         const val KEY_PICKED_FOLDERS = "pickedFolders"
+        /** Kept out of omni-settings.json: SettingsSync.LOCAL names the same key. */
+        const val KEY_FREQUENT_KEPT = "frequentKept"
         const val KEY_PROPOSED_PROJECTS = "proposedProjects"
         const val KEY_PROJECT_TAGS = "projectTags"
         /** Kept among the stars when the owner has unpinned every project; no tag can hold a tab. */
@@ -5078,6 +5165,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val UNDO_KEEP = 500
 
         /** Keys that change on their own (alarm bookkeeping, sync stamps) and must not trigger a settings save. */
-        val SYNC_IGNORED = setOf("alarmIds", "settings.syncedAt", KEY_VAULT, KEY_ARCHIVE_SWEPT, CalendarReader.KEY_HIDDEN, DriveLink.KEY_ON)
+        val SYNC_IGNORED = setOf("alarmIds", "settings.syncedAt", SettingsSync.KEY_BASE, KEY_VAULT, KEY_ARCHIVE_SWEPT, CalendarReader.KEY_HIDDEN, DriveLink.KEY_ON, KEY_FREQUENT_KEPT)
     }
 }

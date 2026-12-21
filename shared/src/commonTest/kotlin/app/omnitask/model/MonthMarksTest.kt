@@ -80,6 +80,45 @@ class MonthMarksTest {
     }
 
     @Test
+    fun anEmojiGoesOnEveryChosenDayWithoutDoublingOrPassingTheMost() {
+        val full = (1..MonthMarks.MAX_STICKERS).map { "🅰$it" }
+        val m = MonthMarks().withStickers(d(10), listOf("🏖️")).withStickers(d(11), full)
+        val added = m.withStickerOnDays(days(10, 11, 12), "🏖")
+        // Day 10 had it (written with its variation selector): not doubled. Day 11 is full: skipped and counted.
+        assertEquals(listOf("🏖️"), added.marks.stickersOn(d(10)))
+        assertEquals(full, added.marks.stickersOn(d(11)))
+        assertEquals(listOf("🏖"), added.marks.stickersOn(d(12)))
+        assertEquals(1, added.skipped)
+        // A new emoji goes after what a day already has.
+        val more = m.withStickerOnDays(days(10, 12, 13), "🍜")
+        assertEquals(listOf("🏖️", "🍜"), more.marks.stickersOn(d(10)))
+        assertEquals(listOf("🍜"), more.marks.stickersOn(d(13)))
+        assertEquals(0, more.skipped)
+    }
+
+    @Test
+    fun takingAnEmojiOffManyDaysLeavesTheOthers() {
+        val m = MonthMarks().withStickers(d(10), listOf("🏖️", "🍜")).withStickers(d(11), listOf("📸", "🏖")).withStickers(d(12), listOf("🍜"))
+        val off = m.withoutStickerOnDays(days(10, 11, 12), "🏖️")
+        assertEquals(listOf("🍜"), off.stickersOn(d(10)))
+        assertEquals(listOf("📸"), off.stickersOn(d(11)))
+        assertEquals(listOf("🍜"), off.stickersOn(d(12)))
+        // A day left with none is cleared, not kept as an empty list; a day outside the choice is not touched.
+        val alone = MonthMarks().withStickers(d(10), listOf("🏖️")).withStickers(d(20), listOf("🏖️")).withoutStickerOnDays(days(10), "🏖️")
+        assertTrue(alone.stickersOn(d(10)).isEmpty())
+        assertFalse(alone.stickers.containsKey(d(10).toString()))
+        assertEquals(listOf("🏖️"), alone.stickersOn(d(20)))
+    }
+
+    @Test
+    fun theEmojiEveryChosenDayHasAreTheOnesShownOutlined() {
+        val m = MonthMarks().withStickers(d(10), listOf("🏖️", "🍜")).withStickers(d(11), listOf("🍜", "🏖")).withStickers(d(12), listOf("🍜"))
+        assertEquals(listOf("🍜"), m.stickersOnAll(days(10, 11, 12)))
+        assertEquals(listOf("🏖️", "🍜"), m.stickersOnAll(days(10, 11)))
+        assertTrue(m.stickersOnAll(emptySet()).isEmpty())
+    }
+
+    @Test
     fun jsonRoundTripsAndIgnoresWhatItDoesNotKnow() {
         val m = MonthMarks(savedAt = 42)
             .withFrame(range(12, 16), FrameColor.VIOLET, "อบรม Excel")

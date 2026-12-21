@@ -4,6 +4,9 @@
 set -uo pipefail
 
 adb logcat -c || true
+# A cached emulator can hold an Omni signed with another debug key, which fails the install; start clean.
+adb uninstall app.omnitask || true
+adb uninstall app.omnitask.test || true
 # The app stays installed after the run, so the widget pictures can be copied out of it below.
 gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 status=$?

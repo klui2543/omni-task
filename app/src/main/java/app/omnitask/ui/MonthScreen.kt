@@ -319,6 +319,8 @@ fun MonthScreen(request: MonthRequest, state: UiState, onClose: (LocalDate) -> U
                             selection.sorted().forEach { d -> DayLines(d, dayLines(d), short = true) }
                         }
                     }
+                    // One tap puts an emoji on every chosen day, one tap on an outlined one takes it off them all.
+                    MultiStickerEditor(context, current, selection) { commit(it) }
                 }
                 FrameEditor(
                     selection, color, label, editing != null,
@@ -542,20 +544,32 @@ private fun emojiSets() = listOf(
 
 private const val KEY_RECENT = "month.recentEmoji"
 
+/** The emoji used last, kept on the phone: shown first in the picker, for one day or for many. */
+private class Recent(private val prefs: android.content.SharedPreferences) {
+    var list by mutableStateOf(prefs.getString(KEY_RECENT, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty())
+        private set
+
+    fun push(emoji: String) {
+        list = (listOf(emoji) + list.filter { it != emoji }).take(16)
+        prefs.edit().putString(KEY_RECENT, list.joinToString("\n")).apply()
+    }
+}
+
+@Composable
+private fun rememberRecent(context: Context): Recent = remember { Recent(context.getSharedPreferences("omnitask", Context.MODE_PRIVATE)) }
+
 /** The emoji on one day: tap one to take it off, pick from the sets or type any other. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StickerEditor(context: Context, marks: MonthMarks, day: LocalDate, stickers: List<String>, onChange: (List<String>) -> Unit) {
-    val prefs = remember { context.getSharedPreferences("omnitask", Context.MODE_PRIVATE) }
-    var recent by remember { mutableStateOf(prefs.getString(KEY_RECENT, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()) }
+    val recent = rememberRecent(context)
     var typed by remember(day) { mutableStateOf("") }
     val full = stickers.size >= MonthMarks.MAX_STICKERS
     fun add(e: String) {
         val emoji = e.trim().take(16)
         if (emoji.isEmpty() || full) return
         onChange(stickers + emoji)
-        recent = (listOf(emoji) + recent.filter { it != emoji }).take(16)
-        prefs.edit().putString(KEY_RECENT, recent.joinToString("\n")).apply()
+        recent.push(emoji)
     }
     Card {
         Column(Modifier.padding(14.dp)) {
@@ -579,13 +593,69 @@ private fun StickerEditor(context: Context, marks: MonthMarks, day: LocalDate, s
                     }
                 }
             }
-            Box(Modifier.padding(top = 12.dp)) { EmojiPicker(marks, recent, chosen = null, enabled = !full) { add(it) } }
+            Box(Modifier.padding(top = 12.dp)) { EmojiPicker(marks, recent.list, chosen = null, enabled = !full) { add(it) } }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { TextBox(typed, tr("หรือพิมพ์ Emoji อื่น", "Or type another emoji")) { typed = it } }
                 Box(Modifier.width(8.dp))
                 GhostButton(tr("เพิ่ม", "Add"), { add(typed); typed = "" })
             }
             if (full) Text(tr("ครบ ${MonthMarks.MAX_STICKERS} ตัวแล้ว", "That is ${MonthMarks.MAX_STICKERS}, the most a day keeps"), Modifier.padding(top = 8.dp), color = C.amber, fontSize = TS.caption)
+        }
+    }
+}
+
+/**
+ * The emoji of several days chosen at once (owner picked C1, 2026-12-21): tap one in the sets, or type another, to put it
+ * on every chosen day; the emoji all of them already have show outlined, and a tap on one takes it off all of them.
+ * What changes is [MonthMarks.withStickerOnDays] and [MonthMarks.withoutStickerOnDays]; a day already at the most is
+ * skipped and the toast says how many.
+ */
+@Composable
+private fun MultiStickerEditor(context: Context, marks: MonthMarks, days: Set<LocalDate>, onChange: (MonthMarks) -> Unit) {
+    val recent = rememberRecent(context)
+    var typed by remember(days) { mutableStateOf("") }
+    val shared = marks.stickersOnAll(days)
+    fun add(e: String) {
+        val emoji = e.trim().take(16)
+        if (emoji.isEmpty()) return
+        val added = marks.withStickerOnDays(days, emoji)
+        // Nothing to write when every day had it already or every day was full.
+        if (added.marks != marks) onChange(added.marks)
+        recent.push(emoji)
+        if (added.skipped > 0) android.widget.Toast.makeText(
+            context,
+            tr("${added.skipped} วันมีครบ ${MonthMarks.MAX_STICKERS} ตัวแล้ว ข้ามไป", "${added.skipped} days already hold ${MonthMarks.MAX_STICKERS}, skipped"),
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
+    Card {
+        Column(Modifier.padding(14.dp)) {
+            Text(tr("Emoji ของทั้ง ${days.size} วัน", "Emoji for all ${days.size} days"), color = C.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (shared.isEmpty()) tr("แตะ Emoji เพื่อใส่ทุกวันที่เลือก", "Tap an emoji to put it on every chosen day")
+                else tr("ตัวที่มีกรอบ ทุกวันมีอยู่แล้ว แตะเพื่อเอาออกจากทุกวัน", "The outlined ones are on every day; tap one to take it off them all"),
+                Modifier.padding(top = 2.dp, bottom = 8.dp), color = C.muted, fontSize = TS.caption,
+            )
+            if (shared.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shared.forEach { e ->
+                        // As on one day: an emoji with a rule is edged in its frame's colour, the others in the accent.
+                        val edge = marks.ruleIn(e)?.second?.let { Color(it.color.argb) } ?: C.accent
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(C.raised)
+                                .border(2.dp, edge, RoundedCornerShape(10.dp))
+                                .clickable { onChange(marks.withoutStickerOnDays(days, e)) },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, fontSize = 22.sp) }
+                    }
+                }
+            }
+            Box(Modifier.padding(top = 12.dp)) { EmojiPicker(marks, recent.list, chosen = null, enabled = true) { add(it) } }
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { TextBox(typed, tr("หรือพิมพ์ Emoji อื่น", "Or type another emoji")) { typed = it } }
+                Box(Modifier.width(8.dp))
+                GhostButton(tr("เพิ่ม", "Add"), { add(typed); typed = "" })
+            }
         }
     }
 }

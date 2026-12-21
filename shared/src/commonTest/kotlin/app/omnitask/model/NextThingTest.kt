@@ -48,6 +48,23 @@ class NextThingTest {
     }
 
     @Test
+    fun lateTasksAreOldestFirstAndMatchLateCount() {
+        val tasks = listOf(
+            t("- [ ] เลย 1 วัน 📅 2026-11-02", path = "a.md"),
+            t("- [ ] เลย 9 วัน 📅 2026-10-25", path = "a.md"),
+            t("- [ ] ตั้งไว้เก่า ⏳ 2026-10-30", path = "a.md"),
+            t("- [x] เสร็จแล้ว 📅 2026-10-20 ✅ 2026-10-21", path = "a.md"),
+            t("- [/] เดินอยู่ ⏳ 2026-10-01", path = "a.md"),
+            t("- [ ] วันนี้ 📅 2026-11-03", path = "a.md"),
+        )
+        val plan = DayPlan.build(tasks, emptyList(), today, includeDone = true)
+        val late = DayPlan.lateTasks(plan, today)
+        assertEquals(listOf("เลย 9 วัน", "ตั้งไว้เก่า", "เลย 1 วัน"), late.map { it.task.title })
+        assertEquals(listOf(9, 4, 1), late.map { it.days })
+        assertEquals(DayPlan.lateCount(plan, today), late.size)
+    }
+
+    @Test
     fun readsDaysAsWritten() {
         assertEquals(LocalDate.parse("2026-11-05"), NextThing.day("5 พ.ย. (เดา)", today))
         assertEquals(LocalDate.parse("2026-11-19"), NextThing.day("ราว 14 ถึง 19 พ.ย. (เดา)", today))

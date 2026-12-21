@@ -56,11 +56,27 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_DONE -> onDone(context, intent)
             ACTION_SNOOZE_HOUR -> snooze(context, intent, LocalDateTime.now().plusHours(1), 60)
             ACTION_SNOOZE_DAY -> snooze(context, intent, LocalDateTime.now().plusDays(1), 24 * 60)
+            PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
+            PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
+            // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
+            Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
+            // The app's or a channel's notifications turned off or on (Android 9 and up; nothing comes below). Turned
+            // off, a punch reminder cannot show, so its vibration stops at once; the plan below goes on as on any wake.
+            NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED ->
+                if (punchBlocked(context, intent)) PunchAlarm.quietAll()
         }
         // Boot, package update and every alarm all end the same way: a fresh plan.
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
+    }
+
+    /** A block broadcast that leaves the punch reminder unable to show: the app's or the punch channel's, or any once [PunchAlarm.canShow] says so. */
+    private fun punchBlocked(context: Context, intent: Intent): Boolean {
+        val blocked = intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, false)
+        val ours = intent.action == NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED ||
+            intent.getStringExtra(NotificationManager.EXTRA_NOTIFICATION_CHANNEL_ID) == PunchAlarm.CHANNEL
+        return (blocked && ours) || !PunchAlarm.canShow(context)
     }
 
     private fun onAlarm(context: Context, intent: Intent) {
@@ -103,6 +119,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     tr("ถ้าเห็นข้อความนี้ตอนปิดแอปอยู่ แปลว่าการแจ้งเตือนใช้ได้แล้ว", "If you see this while the app is closed, notifications work."),
                 ),
             )
+            AlarmKind.PUNCH -> PunchAlarm.show(context, id, text)
             AlarmKind.RESCAN -> Unit
         }
     }
@@ -205,6 +222,7 @@ class AlarmReceiver : BroadcastReceiver() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, tr("งานถึงเวลา", "Task reminders"), NotificationManager.IMPORTANCE_HIGH))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_CALENDAR, tr("นัดในปฏิทิน", "Calendar events"), NotificationManager.IMPORTANCE_HIGH))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, tr("สรุปงาน", "Summaries"), NotificationManager.IMPORTANCE_DEFAULT))
+            PunchAlarm.ensureChannel(context)
         }
 
         /** Fires a test notification a minute from now, so the user can close the app and check it arrives. */

@@ -4,7 +4,6 @@
     android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="4dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"
         android:orientation="horizontal" android:layout_marginBottom="2dp">
-        <!-- The texts take what is left beside the mic, so a large font clips them and never pushes the mic off the card. -->
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
         <TextView android:id="@+id/dateline" style="@style/LockText" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:singleLine="true" android:textSize="15sp" android:textStyle="bold" />
@@ -14,9 +13,6 @@
             android:layout_marginStart="8dp" android:background="@drawable/lock_chip" android:paddingStart="8dp" android:paddingEnd="8dp"
             android:paddingTop="1dp" android:paddingBottom="1dp" android:singleLine="true" android:textColor="#B9BEC8" android:textSize="11.5sp" android:visibility="gone" />
         </LinearLayout>
-        <ImageView android:id="@+id/mic" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="8dp"
-        android:background="@drawable/lock_mic_bg" android:padding="10dp" android:src="@drawable/ic_w_mic" android:tint="#E8EAEE"
-        android:contentDescription="@string/lock_voice" />
     </LinearLayout>
     <!-- Mondays: what to prepare in the next four weeks (owner's pick ก, 2026-11-03, mock six-pains screen 3). The one thing next is a row of the list below with its two buttons under it (owner's pick ก, 2026-11-03, mock six-pains-fix). Filled by LockCardNotifier. -->
     <LinearLayout android:id="@+id/aheadbox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"

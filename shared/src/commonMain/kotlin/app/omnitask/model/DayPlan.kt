@@ -4,6 +4,7 @@ import app.omnitask.notify.CalendarEvent
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.daysUntil
 import app.omnitask.time.*
 
 /** Today's tasks and calendar events, laid out by part of the day for the Focus timeline. */
@@ -70,6 +71,21 @@ object DayPlan {
      */
     fun lateCount(plan: List<Section>, today: LocalDate): Int =
         plan.filter { it.part == Part.LATE }.sumOf { s -> s.items.count { it is Item.TaskItem && it.task.isOpen && !Resting.of(it.task, today) } }
+
+    /** An overdue task and how many days it is behind: [days] counts from its due date, or its planned day when it has no deadline. */
+    data class LateTask(val task: Task, val days: Int)
+
+    /**
+     * The tasks [lateCount] counts, oldest first (the overdue widget's list). The same filter as [lateCount], so the
+     * list and the number always agree; ties keep the plan's order.
+     */
+    fun lateTasks(plan: List<Section>, today: LocalDate): List<LateTask> =
+        plan.filter { it.part == Part.LATE }
+            .flatMap { s -> s.items.filterIsInstance<Item.TaskItem>() }
+            .map { it.task }
+            .filter { it.isOpen && !Resting.of(it, today) }
+            .map { t -> LateTask(t, ((t.due?.takeIf { it < today } ?: t.scheduled)?.daysUntil(today) ?: 0).coerceAtLeast(0)) }
+            .sortedByDescending { it.days }
 
     /** Events on [plan]'s day, all-day ones included: the Focus card's events number, as many as the timeline shows. */
     fun eventCount(plan: List<Section>): Int = plan.sumOf { s -> s.items.count { it is Item.EventItem } }
