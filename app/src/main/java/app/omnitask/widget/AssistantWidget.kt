@@ -1,6 +1,9 @@
 package app.omnitask.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.os.Bundle
+import androidx.glance.LocalGlanceId
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -11,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -19,20 +21,16 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
-import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
@@ -69,7 +67,8 @@ import app.omnitask.time.*
  * the guide's bubbles as buttons ([SecretaryCard.bubbles]); a tap answers on the widget itself, by the chat's rules
  * ([SecretaryCard.answer]), with work as rows to tick. "‹ คำถามอื่น" goes back to the buttons, "เปิดในแอป" opens the
  * chat with the same question asked, and "ถามเลขา..." opens the chat to type (a widget cannot take typing). It never
- * scrolls (in a launcher stack a swipe changes the widget), so rows that do not fit become one "more" line.
+ * scrolls (in a launcher stack a swipe changes the widget), so rows that do not fit become one "more" line. It is
+ * drawn by a composition kept in the app, and its questions come through [MonthTapActivity] ([LiveWidgets]).
  */
 class AssistantWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -101,7 +100,7 @@ class AssistantWidget : GlanceAppWidget() {
             val state = currentState<Preferences>()
             val stamp = state[STAMP] ?: 0L
             var source by remember { mutableStateOf(first) }
-            // A tick, an edit in the app or a calendar change sets a new stamp (see [refresh]): read everything again.
+            // A tick, an edit in the app or a calendar change sets a new stamp (see [LiveWidgets.refresh]): read everything again.
             LaunchedEffect(stamp) { if (stamp != source.stamp) source = load(context, stamp) }
             val bubbles = SecretaryCard.bubbles(source.guide)
             val asked = state[ASKED]?.let { label -> bubbles.firstOrNull { it.label == label } }
@@ -119,9 +118,8 @@ class AssistantWidget : GlanceAppWidget() {
     companion object {
         /** The label of the bubble answered on the widget; absent shows the buttons. */
         internal val ASKED = stringPreferencesKey("asked")
-        /** Changes when the vault or the calendar did, so the answer is worked out again. */
-        internal val STAMP = longPreferencesKey("stamp")
-        internal val LABEL = ActionParameters.Key<String>("label")
+        /** Changes when the vault or the calendar did, so the answer is worked out again (set by [LiveWidgets.refresh]). */
+        internal val STAMP = LiveWidgets.STAMP
 
         private const val HEADER = 28f
         private const val CHIP_ROW = 42f
@@ -132,15 +130,16 @@ class AssistantWidget : GlanceAppWidget() {
         /** Glance keeps at most 10 children in a Column. */
         private const val MAX_ROWS = 8
 
-        /** Redraws every secretary widget with fresh data. */
-        suspend fun refresh(context: Context) {
-            val stamp = System.currentTimeMillis()
-            GlanceAppWidgetManager(context).getGlanceIds(AssistantWidget::class.java).forEach { id ->
-                runCatching {
-                    updateAppWidgetState(context, id) { it[STAMP] = stamp }
-                    AssistantWidget().update(context, id)
-                }
-            }
+        /** Answers [label] on the widget, or shows the buttons again for an empty one (a tap, through [MonthTapActivity]). */
+        internal suspend fun ask(context: Context, id: GlanceId, label: String) = LiveWidgets.show(context, ::AssistantWidget, id) {
+            if (label.isEmpty()) it.remove(ASKED) else it[ASKED] = label
+        }
+
+        /** A tap that answers [label] on the widget, or shows the buttons again for an empty one (see [ask]). */
+        @Composable
+        private fun askAction(context: Context, label: String): androidx.glance.action.Action {
+            val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
+            return MonthTapService.tapAction(context, widgetId, "ask/" + android.net.Uri.encode(label)) { putExtra(MonthTapService.EXTRA_ASK, label) }
         }
 
         /** Thai vowel and tone marks above or below a letter take no width of their own. */
@@ -196,7 +195,7 @@ class AssistantWidget : GlanceAppWidget() {
         private fun Chip(context: Context, b: SecretaryGuide.Bubble) {
             // A bubble for Claude, or one only the app answers, opens the chat with it asked.
             val action = if (b.action is SecretaryGuide.Action.Claude || (b.action as? SecretaryGuide.Action.App)?.builtin == SecretaryGuide.Builtin.MORE) openAsked(context, b.label)
-            else actionRunCallback<AskAction>(actionParametersOf(LABEL to b.label))
+            else askAction(context, b.label)
             Box(GlanceModifier.height(CHIP_ROW.dp).padding(end = 6.dp), contentAlignment = Alignment.Center) {
                 Box(
                     GlanceModifier.height(34.dp).cornerRadius(17.dp).background(cp { it.raised }).clickable(action).padding(start = 12.dp, end = 12.dp),
@@ -236,7 +235,7 @@ class AssistantWidget : GlanceAppWidget() {
                 }
             }
             Row(GlanceModifier.fillMaxWidth().height(BUTTONS.dp), verticalAlignment = Alignment.Bottom) {
-                Pill(tr("‹ คำถามอื่น", "‹ Other questions"), actionRunCallback<AskAction>(actionParametersOf(LABEL to "")), GlanceModifier.defaultWeight())
+                Pill(tr("‹ คำถามอื่น", "‹ Other questions"), askAction(context, ""), GlanceModifier.defaultWeight())
                 Spacer(GlanceModifier.width(6.dp))
                 Pill(tr("เปิดในแอป", "Open in app"), openAsked(context, label), GlanceModifier.defaultWeight())
             }
@@ -273,15 +272,20 @@ class AssistantWidget : GlanceAppWidget() {
     }
 }
 
-/** Shows the answer to a bubble on the widget, or the buttons again for an empty label. */
-class AskAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val label = parameters[AssistantWidget.LABEL].orEmpty()
-        updateAppWidgetState(context, glanceId) { if (label.isEmpty()) it.remove(AssistantWidget.ASKED) else it[AssistantWidget.ASKED] = label }
-        AssistantWidget().update(context, glanceId)
-    }
-}
-
 class AssistantWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = AssistantWidget()
+
+    // The launcher asks for the widget (the widget just placed, its schedule, a new size): drawn in the app, not by
+    // Glance's background job, which the phone holds while the app is frozen, so a new widget kept Glance's loading
+    // circle (owner, 2026-12-21; see LiveWidgets).
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        LiveWidgets.answer(this, context, ::AssistantWidget, appWidgetIds)
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) =
+        LiveWidgets.answer(this, context, ::AssistantWidget, intArrayOf(appWidgetId), newOptions)
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        LiveWidgets.forget(appWidgetIds)
+        super.onDeleted(context, appWidgetIds)
+    }
 }
