@@ -47,6 +47,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.channels.Channel
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.State
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
@@ -261,7 +265,7 @@ private val TASK_PAGES: List<Mode?> = listOf(Mode.CALENDAR, null, Mode.KANBAN, M
  */
 private const val FIRST_VIEW_PAGE = 1
 
-/** How wide each screen edge is, inside the system's back-gesture zone, where a drag moves the pages over a view that pages by itself. */
+/** How wide the band is, just inside the system's back-gesture strip at each side, where a drag moves the pages over a view that pages by itself. */
 private val EDGE = 24.dp
 
 /** How far an edge drag must go to turn the page; the calendar's own swipe uses 64dp. */
@@ -273,9 +277,8 @@ private fun pagesItself(m: Mode?, span: CalendarSpan) = m == Mode.KANBAN || m ==
 /**
  * The pages themselves. A swipe to a page and a pick in the View button both end in the view model's layout, so what
  * reads it (the date from the widget, the way back to a search) still works: the layout moves the pager, the pager
- * moves the layout. Kanban's columns scroll sideways inside a page and hand the swipe over at their edge; the day and
- * week calendar and the timeline take every sideways drag themselves, so on those a drag that starts at a screen edge
- * ([edgeSwipe]) moves the pages instead.
+ * moves the layout. Kanban, the day and week calendar and the timeline take sideways drags themselves, so on those a
+ * drag that starts at a screen edge ([edgeSwipe]) moves the pages instead.
  */
 @Composable
 private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit) {
@@ -317,8 +320,9 @@ private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOp
     val gestures = WindowInsets.systemGestures
     val insetL = with(density) { gestures.getLeft(density, dir).toDp() }
     val insetR = with(density) { gestures.getRight(density, dir).toDp() }
-    val current = TASK_PAGES.getOrNull(pager.currentPage - FIRST_VIEW_PAGE)
-    val edges = pager.currentPage >= FIRST_VIEW_PAGE && pagesItself(current, state.calendarSpan)
+    // From the settled page, which holds still during a drag (the page nearest the finger flips half way across).
+    val settled = TASK_PAGES.getOrNull(pager.settledPage - FIRST_VIEW_PAGE)
+    val edges = rememberUpdatedState(pager.settledPage >= FIRST_VIEW_PAGE && pagesItself(settled, state.calendarSpan))
     HorizontalPager(pager, Modifier.fillMaxSize().edgeSwipe(edges, insetL, insetR, EDGE, EDGE_TURN, pager, scope)) { page ->
         if (page < FIRST_VIEW_PAGE) {
             SecretaryPeek()
@@ -338,52 +342,58 @@ private fun SecretaryPeek() {
 }
 
 /**
- * When [on], a sideways drag that starts in the [edge] band just inside the system gesture strips ([insetL], [insetR])
- * is taken from the view under it (seen before the view, and consumed once it passes touch slop): the pages follow the
- * finger, and on release turn one page when it went past [turn], or settle back. A tap there is never consumed, so the
+ * When [on] at the touch, a sideways drag that starts in the [edge] band just inside the system gesture strips
+ * ([insetL], [insetR]) is taken from the view under it (seen before the view, and consumed once it passes touch slop):
+ * the pages follow the finger inside a real user scroll (so the settled page holds still and a running page animation
+ * stops), and on release turn one page when it went past [turn], or settle back. A tap there is never consumed, so the
  * view still gets it; a second finger (a pinch on the timeline) gives the gesture back.
  */
-private fun Modifier.edgeSwipe(on: Boolean, insetL: Dp, insetR: Dp, edge: Dp, turn: Dp, pager: PagerState, scope: CoroutineScope): Modifier =
-    if (!on) this else pointerInput(insetL, insetR, edge, turn) {
-        val l0 = insetL.toPx()
-        val l1 = l0 + edge.toPx()
-        val r1 = size.width - insetR.toPx()
-        val r0 = r1 - edge.toPx()
-        val turnPx = turn.toPx()
+private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge: Dp, turn: Dp, pager: PagerState, scope: CoroutineScope): Modifier =
+    pointerInput(insetL, insetR, edge, turn) {
         awaitEachGesture {
             val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
+            if (!on.value) return@awaitEachGesture
+            val l0 = insetL.toPx()
+            val l1 = l0 + edge.toPx()
+            val r1 = size.width - insetR.toPx()
+            val r0 = r1 - edge.toPx()
             val x0 = down.position.x
             if (!(x0 in l0..l1 || x0 in r0..r1)) return@awaitEachGesture
-            val from = pager.currentPage
+            val from = pager.settledPage
             var dx = 0f
             var dy = 0f
-            var taken = false
+            var drag: Channel<Float>? = null
+            var to = from
             while (true) {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
                 if (e.changes.count { it.pressed } > 1) break
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
                 if (!c.pressed) {
-                    if (taken) {
+                    if (drag != null) {
                         c.consume()
-                        val to = if (kotlin.math.abs(dx) > turnPx) (from + if (dx > 0) -1 else 1).coerceIn(0, pager.pageCount - 1) else from
-                        scope.launch { pager.animateScrollToPage(to) }
+                        if (kotlin.math.abs(dx) > turn.toPx()) to = (from + if (dx > 0) -1 else 1).coerceIn(0, pager.pageCount - 1)
                     }
-                    return@awaitEachGesture
+                    break
                 }
                 val step = c.position.x - c.previousPosition.x
                 dx += step
                 dy += c.position.y - c.previousPosition.y
-                if (!taken && kotlin.math.abs(dx) > viewConfiguration.touchSlop) {
+                if (drag == null && kotlin.math.abs(dx) > viewConfiguration.touchSlop) {
                     if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
-                    taken = true
+                    val ch = Channel<Float>(Channel.UNLIMITED)
+                    drag = ch
+                    scope.launch { pager.scroll(MutatePriority.UserInput) { for (d in ch) scrollBy(d) } }
                 }
-                if (taken) {
+                if (drag != null) {
                     c.consume()
-                    pager.dispatchRawDelta(-step)
+                    drag.trySend(-step)
                 }
             }
-            // Given back part way (a second finger, a lost pointer): never leave the pages between two.
-            if (taken) scope.launch { pager.animateScrollToPage(from) }
+            // Released, or given back part way (a second finger, a lost pointer): end the drag, then settle on a page.
+            drag?.let { ch ->
+                ch.close()
+                scope.launch { pager.animateScrollToPage(to) }
+            }
         }
     }
 
