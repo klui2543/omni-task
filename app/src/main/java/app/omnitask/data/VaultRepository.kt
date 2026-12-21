@@ -115,7 +115,8 @@ class VaultRepository(private val context: Context) {
             (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Note(o.getString("uri"), o.getString("path"), o.optString("stamp").ifEmpty { null }) { o.getString("text") } } }
         }
         val paths = json.getJSONArray("paths").let { a -> (0 until a.length()).map { a.getString(it) } }
-        val empty = json.optJSONObject("empty")
+        // Copies before version 2 could list notes as empty that were skipped or would not open: not trusted.
+        val empty = json.optJSONObject("empty")?.takeIf { json.optInt("v") >= 2 }
         synchronized(known) {
             empty?.keys()?.forEach { uri -> if (uri !in known) known[uri] = empty.getString(uri) to "" }
             notes.forEach { n -> if (n.stamp != null && n.uri !in known) known[n.uri] = n.stamp to n.text }
@@ -138,7 +139,7 @@ class VaultRepository(private val context: Context) {
             // Only a note actually read at this time and size (not skipped, not unopenable) goes down as empty.
             else if (n.stamp != null && synchronized(known) { known[n.uri] } == n.stamp to "") empty.put(n.uri, n.stamp)
         }
-        val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths)).put("empty", empty)
+        val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths)).put("empty", empty).put("v", 2)
         val file = android.util.AtomicFile(cacheFile())
         val out = file.startWrite()
         try {
@@ -176,7 +177,7 @@ class VaultRepository(private val context: Context) {
      */
     fun loadNote(task: Task): List<Task>? {
         val rel = drivePath(task.fileUri)
-        val text = (if (rel != null) DriveLink.use(context) { it.read(rel) } else readText(Uri.parse(task.fileUri))) ?: return null
+        val text = (if (rel != null) DriveLink.use(context) { it.read(rel) } else context.contentResolver.openInputStream(Uri.parse(task.fileUri))?.use { it.readBytes().toString(Charsets.UTF_8) }) ?: return null
         val found = VaultText.parseFile(task.fileUri, task.filePath, text)
         return Recurrence.withTodayCopies(task.list?.let { name -> found.map { it.copy(list = name) } } ?: found, LocalDate.now())
     }

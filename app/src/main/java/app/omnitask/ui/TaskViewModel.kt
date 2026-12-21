@@ -1724,18 +1724,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
             // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
             // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
+            // A task ticked or edited while the vault was being read: the read may predate it, so the tasks on screen
+            // (which have the edit) stay, nothing below uses the old tasks, and the vault is read once more.
+            val fresh = result.getOrNull()?.takeIf { edits == editsBefore }
             _state.update {
-                // A task ticked or edited while the vault was being read: the read may predate it, so the tasks on
-                // screen (which have the edit) stay until the vault is read once more below.
-                val snap = result.getOrNull()?.takeIf { edits == editsBefore }
+                val snap = fresh
                 (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
                     bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
                     today = LocalDate.now(),
                 )
             }
             if (result.isSuccess && edits != editsBefore) launch { reload() }
-            if (result.isSuccess) keepFrequent()
-            result.getOrNull()?.let { snap ->
+            if (fresh != null) keepFrequent()
+            fresh?.let { snap ->
                 withContext(Dispatchers.IO) {
                     // Every load refreshes the reminders and the widgets, so edits made anywhere reach both.
                     // Tasks in parked branches stay quiet.
@@ -1765,21 +1766,21 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val profile = withContext(Dispatchers.IO) { runCatching { Profile.parse(repo.readPath(vault, Profile.PATH) ?: repo.readPath(vault, Profile.LEGACY_PATH)) }.getOrDefault(_state.value.profile) }
             // The punch clock reminders plan in the background, where the vault is not read: they use these words.
             PunchStore.keepShiftWords(app, profile.shiftWords)
-            result.getOrNull()?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
+            fresh?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
             // Never chosen: the projects every first tag named so far are kept as the choice, so none disappears.
             if (_state.value.projectTags == null) {
-                result.getOrNull()?.tasks?.filter { it.list == null }?.let { saveProjectTags(Projects.seed(it)) }
+                fresh?.tasks?.filter { it.list == null }?.let { saveProjectTags(Projects.seed(it)) }
             } else {
                 // A task the secretary just wrote with a new project's tag: the secretary proposes it, and it becomes a
                 // project only when the owner takes it (owner, 2026-10-28, way ก); before, it was made one at once.
-                result.getOrNull()?.tasks?.let { tasks ->
+                fresh?.tasks?.let { tasks ->
                     val made = _state.value.projectTags.orEmpty()
                     val off = prefs.getStringSet(KEY_OFF_PROJECTS, null).orEmpty()
-                    val fresh = Projects.newOnes(tasks, made, off, LocalDate.now()).filterNot(Folders::isLabel)
+                    val newOnes = Projects.newOnes(tasks, made, off, LocalDate.now()).filterNot(Folders::isLabel)
                     val inUse = tasks.filter { it.list == null && it.status != Status.CANCELLED }
                         .flatMap { t -> t.tags.map { it.substringBefore('/').lowercase() } }.toSet()
                     // Kept until answered, while some task still carries the tag and it is not a project or dropped.
-                    val next = (_state.value.proposedProjects + fresh).distinctBy { it.lowercase() }.filter { n ->
+                    val next = (_state.value.proposedProjects + newOnes).distinctBy { it.lowercase() }.filter { n ->
                         n.lowercase() in inUse && made.none { it.equals(n, ignoreCase = true) } && off.none { it.equals(n, ignoreCase = true) }
                     }
                     if (next != _state.value.proposedProjects) saveProposals(next)
@@ -1811,7 +1812,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     vaultName = vaultName,
                     profile = profile,
                     timeWords = timeWords,
-                    insight = Insight.next(result.getOrNull()?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
+                    insight = Insight.next(fresh?.tasks ?: it.tasks, doneLog(), profile, LocalDate.now(), declined(), behaviorNow()),
                     drive = driveUi(it.drive, result.getOrNull()?.drive),
                     message = result.exceptionOrNull()?.let { e -> tr("อ่านตู้โน้ตไม่ได้: ${e.message}", "Cannot read the vault: ${e.message}") }
                         ?: result.getOrNull()?.drive?.lost?.takeIf { l -> l.isNotEmpty() }?.let { l ->
@@ -4817,6 +4818,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(message = text) }
             }
             done(result.isSuccess)
+            // A load that started during the write read the old lines: it is thrown away and this one follows.
+            edits++
             reload()
         }
     }
@@ -5112,6 +5115,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             filePath = task.filePath, fileUri = task.fileUri, lineIndex = task.lineIndex, notes = task.notes, parent = task.parent, list = task.list,
         )
         fun List<Task>.swap() = map { if (it.key == task.key) edited else it }
+        // From here the screen is ahead of the vault: a full load already running must not put the old line back.
+        edits++
         _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap()) }
     }
 
