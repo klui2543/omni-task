@@ -79,6 +79,7 @@ import app.omnitask.model.Status
 import app.omnitask.model.StuckLog
 import app.omnitask.model.ReviewWrite
 import app.omnitask.model.SecretaryDesk
+import app.omnitask.model.SecretaryCard
 import app.omnitask.model.SecretaryPretext
 import app.omnitask.model.SecretaryBook
 import app.omnitask.model.SecretaryGuide
@@ -812,10 +813,27 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens the chat with a greeting and the first buttons, unless it has been used in the last hour. */
     fun deskOpen() {
         val last = desk.lastOrNull()
-        if (last != null && System.currentTimeMillis() - deskOpenedAt < 60 * 60 * 1000L) return
-        deskOpenedAt = System.currentTimeMillis()
-        deskOffered = emptySet()
-        desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+        if (last == null || System.currentTimeMillis() - deskOpenedAt >= 60 * 60 * 1000L) {
+            deskOpenedAt = System.currentTimeMillis()
+            deskOffered = emptySet()
+            desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+        }
+        widgetAsk?.let { label ->
+            widgetAsk = null
+            viewModelScope.launch {
+                val b = loadGuide().bubbles.firstOrNull { it.label == label } ?: SecretaryCard.bubbles(guide).firstOrNull { it.label == label }
+                if (b != null) deskAsk(SecretaryDesk.Chip.of(b.label, b.action))
+            }
+        }
+    }
+
+    /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */
+    private var widgetAsk: String? = null
+
+    fun deskFromWidget(label: String) {
+        widgetAsk = label
+        // The chat may be open already (its opening effect will not run again): ask now when the tasks are in.
+        if (_state.value.tasks.isNotEmpty()) deskOpen()
     }
     private var deskOpenedAt = 0L
 

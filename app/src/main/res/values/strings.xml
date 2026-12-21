@@ -3,6 +3,7 @@
     <string name="widget_quick_add">เพิ่มงานด่วน</string>
     <string name="widget_today">วันนี้ (ติ๊กได้)</string>
     <string name="widget_overdue">เลยกำหนด</string>
+    <string name="widget_assistant">เลขา</string>
     <string name="widget_next">ทำต่อเลย</string>
     <string name="widget_matrix">Eisenhower</string>
     <string name="widget_waiting">คนรอและงานอนาคต</string>

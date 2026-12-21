@@ -318,7 +318,8 @@ object SecretaryDesk {
         !ctx.othersEvent(e) && e.begin.date <= d && (e.end.date > d || e.begin.date == d)
     }.sortedWith(compareBy({ !it.allDay }, { it.begin }))
 
-    private fun dated(ctx: Ctx, d: LocalDate) = ctx.tasks.filter { it.isOpen && it.parent == null && (it.due ?: it.scheduled) == d }
+    /** Open top-level work dated (due, else scheduled) for [d]. */
+    fun dated(ctx: Ctx, d: LocalDate) = ctx.tasks.filter { it.isOpen && it.parent == null && (it.due ?: it.scheduled) == d }
 
     /** A task that asks little: no open subtasks and a short title, or one tagged light. */
     private fun isLight(t: Task, all: List<Task>): Boolean =
