@@ -168,7 +168,7 @@ class WidgetShotsTest {
     fun aTapRedrawsTheKeptTodayAndSecretaryWidgets() = runBlocking<Unit> {
         val cases = listOf<Triple<String, () -> androidx.glance.appwidget.GlanceAppWidget, (androidx.datastore.preferences.core.MutablePreferences) -> Unit>>(
             Triple("today", ::TodayWidget) { p -> p[TodayWidget.PAGE] = 1; p[TodayWidget.TOUCHED] = System.currentTimeMillis() },
-            Triple("secretary", ::AssistantWidget) { p -> p[AssistantWidget.ASKED] = "พรุ่งนี้มีอะไร" },
+            Triple("secretary", ::AssistantWidget) { p -> p[AssistantWidget.STAMP] = System.currentTimeMillis() },
         )
         for ((name, make, change) in cases) {
             val id = Class.forName("androidx.glance.appwidget.AppWidgetUtilsKt").getMethod("createFakeAppWidgetId").invoke(null) as GlanceId
