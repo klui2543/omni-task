@@ -153,7 +153,7 @@ internal object LiveWidgets {
         scope.launch {
             try {
                 val stamp = System.currentTimeMillis()
-                val waits = widgetIds.mapNotNull { widgetId ->
+                val waits = widgetIds.toList().mapNotNull { widgetId ->
                     val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
                     runCatching { updateAppWidgetState(app, id) { it[STAMP] = stamp } }.onFailure { WidgetLog.add("stamp failed widget=$widgetId $it") }
                     if (again(app, widgetId, options)) return@mapNotNull null
