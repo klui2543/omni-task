@@ -389,7 +389,7 @@ class PunchClockTest {
         val (again, later) = afterSync(kept, "2026-12-21T12:40")
         assertEquals(listOf("OUT 2026-12-21T16:30"), later)
         assertEquals(listOf("OUT 2026-12-21T16:30"), afterSync(again, "2026-12-21T16:30").second)
-        // The look ahead does not list the punch in as ahead: logged out too, Monday's row is gone.
+        // CONTROL: passes before the fix too (both times are past at 16:31); kept to show the row goes once both are logged.
         val out = again.logged("punch-out-2026-12-21T02:30")
         assertTrue(PunchClock.preview(on, lateNight, profile, facts, out, t("2026-12-21T16:31")).rows.none { it.block.start.date == day("2026-12-21") })
     }

@@ -156,7 +156,7 @@ object PunchClock {
         if (b.id(kind) in state.done) return true
         if (kind == Kind.OUT) return false
         val prefix = "punch-${Kind.IN.name.lowercase()}-"
-        return state.done.any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it <= b.end } == true }
+        return state.done.any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it < b.end } == true }
     }
 
     /** A lead or snooze the owner set: one from 1 to [MAX_MINUTES], or [default] for anything else (0, below 0, blank). */

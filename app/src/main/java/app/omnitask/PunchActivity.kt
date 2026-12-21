@@ -137,7 +137,7 @@ class PunchActivity : ComponentActivity() {
         super.onResume()
         // Logged on the notification while this screen was not in front.
         val id = shown?.first ?: return
-        if (id in PunchStore.state(this).done) close()
+        if (PunchAlarm.isLogged(PunchStore.state(this), id, shown?.second?.encode())) close()
     }
 
     /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile or it cannot come up. */
@@ -146,7 +146,7 @@ class PunchActivity : ComponentActivity() {
         val state = PunchStore.state(this)
         val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
         when {
-            id in state.done || snoozedAhead -> close()
+            PunchAlarm.isLogged(state, id, shown?.second?.encode()) || snoozedAhead -> close()
             // Notifications or the punch channel turned off or down: no alarm vibration, as in [PunchAlarm.show].
             PunchAlarm.canShow(this) -> PunchAlarm.ring(this, id, shown?.second?.encode())
         }
@@ -160,7 +160,7 @@ class PunchActivity : ComponentActivity() {
             Log.w(TAG, "punch screen for $id came without its round")
             return false
         }
-        if (id in PunchStore.state(this).done) return false
+        if (PunchAlarm.isLogged(PunchStore.state(this), id, block.encode())) return false
         shown = id to block
         return true
     }

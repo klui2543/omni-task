@@ -76,10 +76,21 @@ object PunchAlarm {
     /** The notification tag of alarm [id]: [TEST_TAG] for a try, none for a real one. */
     private fun tag(id: String): String? = if (isTest(id)) TEST_TAG else null
 
+    /**
+     * Whether alarm [id] of round text [round] counts as logged: [PunchClock.isLogged] when the round reads (a round that
+     * grew when a shift synced late is logged by an earlier punch in too), else only its own id in [PunchClock.State.done].
+     * A try ([isTest]) is never in the kept state, so only its own id counts.
+     */
+    fun isLogged(state: PunchClock.State, id: String, round: String?): Boolean {
+        if (isTest(id)) return id in state.done
+        val block = PunchClock.Block.decode(round) ?: return id in state.done
+        return PunchClock.isLogged(block, kindOf(id), state)
+    }
+
     /** Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile. */
     fun show(context: Context, id: String, encoded: String?) {
         val test = isTest(id)
-        if (!test && id in PunchStore.state(context).done) return quiet(id)
+        if (!test && isLogged(PunchStore.state(context), id, encoded)) return quiet(id)
         val block = PunchClock.Block.decode(encoded)
         if (block == null) Log.w(TAG, "punch alarm $id came without its round; showing the title only")
         val now = LocalDateTime.now()
@@ -280,7 +291,7 @@ object PunchAlarm {
             // A try is in no plan and in no kept state: only its notification going ends it here.
             if (isTest(id)) return@filter gone
             val snoozedAhead = state.snoozed[id]?.let { it > now } == true
-            !live(id) || id in state.done || snoozedAhead || gone
+            !live(id) || isLogged(state, id, r.round) || snoozedAhead || gone
         }.keys.forEach { id ->
             Log.w(TAG, "punch alarm $id: quieted, it is over or its notification is gone")
             quiet(id)
