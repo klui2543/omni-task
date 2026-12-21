@@ -26,16 +26,21 @@ class PunchTryTest {
 
     private fun run(cmd: String) = shell.executeShellCommand(cmd).close()
 
+    private var before: NotifySettings? = null
+
     @After
     fun after() {
         PunchAlarm.TEST_IDS.forEach { PunchAlarm.cancel(context, it) }
+        before?.let { Scheduler.saveSettings(context, it) }
         run("input keyevent KEYCODE_WAKEUP")
+        run("wm dismiss-keyguard")
     }
 
     private fun tryNow(screenOff: Boolean) {
         if (Build.VERSION.SDK_INT >= 33) shell.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         PunchAlarm.ensureChannel(context)
-        val settings = Scheduler.loadSettings(context).copy(punchOn = true)
+        before = Scheduler.loadSettings(context)
+        val settings = before!!.copy(punchOn = true)
         Scheduler.saveSettings(context, settings)
         Scheduler.punchTest(context, settings)
         if (screenOff) run("input keyevent KEYCODE_SLEEP")

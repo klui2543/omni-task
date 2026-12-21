@@ -91,7 +91,6 @@ class PunchActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         Appearance.load(this)
-        PunchLog.add(this, intent?.getStringExtra(Scheduler.EXTRA_ID).orEmpty(), PunchLog.Step.SCREEN_OPENED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -100,6 +99,9 @@ class PunchActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Kept once per opening, not again when a fold or dark mode recreates it; the state kept says whether the
+        // screen was locked, which tells a full screen that came up by itself from one opened by a tap.
+        if (savedInstanceState == null) intent?.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchLog.add(this, it, PunchLog.Step.SCREEN_OPENED) }
         val bars = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         // Recreated (fold, dark mode) from an intent whose reminder was logged meanwhile: another
@@ -124,6 +126,7 @@ class PunchActivity : ComponentActivity() {
         // the newer one and vibrate afresh. The activity's intent always names the reminder shown, so a recreation
         // shows that one; an intent that cannot be shown leaves both as they are.
         if (read(intent)) {
+            intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchLog.add(this, it, PunchLog.Step.SCREEN_OPENED) }
             setIntent(intent)
             vibrate()
         }

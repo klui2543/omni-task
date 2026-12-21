@@ -426,7 +426,6 @@ private fun PunchPreviewList(p: PunchClock.Preview) {
     }
 }
 
-/** The mock's "ลองเตือนตอนนี้": outlined in the accent, full width. */
 /**
  * What happened to the last punch reminder or try ([PunchLog.summary], owner's pick ข, 2026-12-21): its outcome, then
  * when it was set for and came, and the phone's state that decides whether it comes up. Read again every 2 seconds while
@@ -453,6 +452,7 @@ private fun PunchLastBox() {
     }
 }
 
+/** The mock's "ลองเตือนตอนนี้": outlined in the accent, full width. */
 @Composable
 private fun TryButton(text: String, onClick: () -> Unit) {
     Box(

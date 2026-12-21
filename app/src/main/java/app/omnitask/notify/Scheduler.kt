@@ -275,6 +275,7 @@ object Scheduler {
      * calendars: not on the main thread.
      */
     fun punchTest(context: Context, settings: NotifySettings) {
+        PunchLog.add(context, "punch-test", PunchLog.Step.TRY_PRESSED)
         try {
             punchTestOrThrow(context, settings)
         } catch (e: Exception) {

@@ -35,12 +35,12 @@ object PunchLog {
         SKIPPED_LOGGED,
         /** Notifications not allowed: nothing shown. */
         NO_PERMISSION,
-        /** Posted and listed as up. */
+        /** Handed to the phone to show (whether the phone then shows it is not known here). */
         POSTED,
-        /** Posted, yet not listed as up: the phone took it away or hid it. */
-        NOT_UP,
-        /** The full screen opened. */
+        /** The full screen opened or was handed a reminder; [Entry.state] says whether the screen was locked then. */
         SCREEN_OPENED,
+        /** "ลองเตือนตอนนี้" pressed, before the calendars are read for the try. */
+        TRY_PRESSED,
     }
 
     /** One step at [at] of reminder [id], with the phone's state then ([state]) and a [note]. */
@@ -69,13 +69,20 @@ object PunchLog {
 
     private fun yn(b: Boolean?) = when (b) { true -> "y"; false -> "n"; null -> "?" }
 
+    /** Keeps one step. Never throws: the recorder must not be able to stop a reminder; a failure goes to the log. */
     @Synchronized
-    fun add(context: Context, id: String, step: Step, note: String = "") {
+    fun add(context: Context, id: String, step: Step, note: String = "") = try {
+        addOrThrow(context, id, step, note)
+    } catch (e: Exception) {
+        Log.e(TAG, "could not keep $id $step", e)
+    }
+
+    private fun addOrThrow(context: Context, id: String, step: Step, note: String) {
         val state = runCatching { phoneState(context) }.getOrElse { "state error: ${it.message}" }
         val e = Entry(LocalDateTime.now(), id, step, state, note)
         Log.i(TAG, "${e.id} ${e.step} ${e.note} [${e.state}]")
         val lines = (prefs(context).getString(KEY, null)?.lines().orEmpty().filter { it.isNotBlank() } + encode(e)).takeLast(KEEP)
-        prefs(context).edit().putString(KEY, lines.joinToString("\n")).commit()
+        prefs(context).edit().putString(KEY, lines.joinToString("\n")).apply()
     }
 
     /** The steps kept, oldest first; a line that cannot be read is left out. */
@@ -90,31 +97,34 @@ object PunchLog {
     data class Summary(val title: String, val lines: List<String>, val bad: Boolean)
 
     fun summary(entries: List<Entry>): Summary? {
-        val start = entries.indexOfLast { it.step == Step.TRY_SET || it.step == Step.FIRED || it.step == Step.TRY_FAILED }
+        val start = entries.indexOfLast { it.step in STARTS }
         if (start < 0) return null
-        // A try's own steps follow its TRY_SET: take its FIRED and what came after as the same reminder.
-        val first = entries[start].let { e ->
-            if (e.step == Step.FIRED) entries.subList(0, start).indexOfLast { it.step == Step.TRY_SET && it.id == e.id }
-                .takeIf { it >= 0 && entries.subList(it + 1, start).none { x -> x.step == Step.FIRED || x.step == Step.TRY_SET } } ?: start
-            else start
-        }
-        val steps = entries.subList(first, entries.size).filter { it.id == entries[start].id || it.step == Step.SCREEN_OPENED }
+        val id = entries[start].id
+        // A try's steps since its press go together (pressed, set, came, shown); a real reminder starts at its FIRED.
+        val first = if (!PunchAlarm.isTest(id) && entries[start].step == Step.FIRED) start
+        else entries.subList(0, start + 1).indexOfLast { it.step == Step.TRY_PRESSED }.takeIf { it >= 0 }
+            ?: entries.subList(0, start + 1).indexOfLast { it.step == Step.TRY_SET && it.id == id }.takeIf { it >= 0 }
+            ?: start
+        val steps = entries.subList(first, entries.size).filter { it.id == id || it.step == Step.TRY_PRESSED || it.step == Step.TRY_FAILED }
         val has = steps.map { it.step }.toSet()
+        val opened = steps.lastOrNull { it.step == Step.SCREEN_OPENED }
         val set = steps.firstOrNull { it.step == Step.TRY_SET }
         val fired = steps.lastOrNull { it.step == Step.FIRED }
         val last = steps.last()
-        fun hms(t: LocalDateTime) = t.time.toString().take(8)
+        fun two(n: Int) = n.toString().padStart(2, '0')
+        fun hms(t: LocalDateTime) = "${two(t.hour)}:${two(t.minute)}:${two(t.second)}"
         val outcome = when {
-            Step.SCREEN_OPENED in has -> tr("ขึ้นเต็มจอ", "came up full screen")
-            Step.POSTED in has -> tr("เด้งแล้ว แต่ไม่เต็มจอ", "showed, not full screen")
-            Step.NOT_UP in has -> tr("ระบบเอาแจ้งเตือนออก", "the phone took it away")
+            opened != null && opened.state.contains("locked=y") -> tr("ขึ้นเต็มจอบนหน้าล็อก", "came up full screen on the lock screen")
+            opened != null -> tr("เปิดจอเตือนแล้ว", "the reminder screen opened")
+            Step.POSTED in has -> tr("ส่งแจ้งเตือนแล้ว จอเต็มไม่ขึ้น", "notification sent, no full screen")
             Step.NO_PERMISSION in has -> tr("ไม่ได้รับอนุญาตแจ้งเตือน", "notifications not allowed")
             Step.SKIPPED_LOGGED in has -> tr("ลงเวลาไปแล้ว ไม่ต้องเตือน", "already logged")
             Step.TRY_FAILED in has -> tr("ตั้งเตือนไม่ได้", "could not be set")
             Step.FIRED in has -> tr("ปลุกมาแล้ว แต่ไม่ได้เด้ง", "came, but did not show")
-            else -> tr("ตั้งแล้ว ตัวปลุกยังไม่มา", "set, the alarm has not come")
+            Step.TRY_SET in has -> tr("ตั้งแล้ว ตัวปลุกยังไม่มา", "set, the alarm has not come")
+            else -> tr("กดแล้ว ยังตั้งเตือนไม่เสร็จ", "pressed, not set yet")
         }
-        val test = PunchAlarm.isTest(entries[start].id) || entries[start].step == Step.TRY_FAILED
+        val test = PunchAlarm.isTest(id) || entries[start].step == Step.TRY_FAILED || entries[start].step == Step.TRY_PRESSED
         val title = tr(if (test) "ลองเตือนล่าสุด" else "เตือนล่าสุด", if (test) "Last try" else "Last reminder") + " ${hms(steps.first().at).take(5)} $outcome"
         val lines = buildList {
             val setFor = set?.note?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
@@ -140,8 +150,11 @@ object PunchLog {
             })
             add(tr("เตือนตรงเวลา: ", "Exact alarms: ") + onOff("exact"))
         }
-        return Summary(title, lines, bad = Step.SCREEN_OPENED !in has)
+        val unlockedPosted = Step.POSTED in has && fired?.state?.contains("locked=n") == true
+        return Summary(title, lines, bad = opened == null && !unlockedPosted)
     }
+
+    private val STARTS = setOf(Step.TRY_PRESSED, Step.TRY_SET, Step.TRY_FAILED, Step.FIRED)
 
     private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ')
 

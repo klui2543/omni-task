@@ -32,3 +32,4 @@
 วิดเจ็ตเมทริกซ์ | app/src/main/AndroidManifest.xml | android:name=".widget.MatrixWidgetReceiver"
 วิดเจ็ตรออยู่ | app/src/main/AndroidManifest.xml | android:name=".widget.WaitingWidgetReceiver"
 วิดเจ็ตเพิ่มงานเร็ว | app/src/main/AndroidManifest.xml | android:name=".widget.QuickAddWidgetReceiver"
+กล่องบันทึกเตือนทาบบัตรล่าสุด | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | PunchLastBox()

@@ -49,10 +49,11 @@ class PunchLogTest {
             e(8, 15, 12, "punch-test-in", Step.POSTED),
             e(8, 15, 13, "punch-test-in", Step.SCREEN_OPENED),
             e(16, 30, 1, "punch-out-x", Step.FIRED),
-            e(16, 30, 1, "punch-out-x", Step.NOT_UP),
+            e(16, 30, 1, "punch-out-x", Step.POSTED),
         ))!!
         assertTrue(s.title, s.title.startsWith("เตือนล่าสุด 16:30"))
-        assertTrue(s.title, s.title.endsWith("ระบบเอาแจ้งเตือนออก"))
+        assertTrue(s.title, s.title.endsWith("ส่งแจ้งเตือนแล้ว จอเต็มไม่ขึ้น"))
+        assertTrue(s.bad)
     }
 
     @Test
@@ -64,7 +65,7 @@ class PunchLogTest {
             e(8, 15, 13, "punch-test-in", Step.SCREEN_OPENED),
         ))!!
         assertFalse(s.bad)
-        assertTrue(s.title, s.title.endsWith("ขึ้นเต็มจอ"))
+        assertTrue(s.title, s.title.endsWith("ขึ้นเต็มจอบนหน้าล็อก"))
     }
 
     @Test
@@ -78,5 +79,39 @@ class PunchLogTest {
     fun aStepRoundTripsThroughItsLine() {
         val x = e(8, 15, 0, "punch-in-a", Step.POSTED, "a\tb")
         assertEquals(x.copy(note = "a b"), PunchLog.decode(PunchLog.encode(x)))
+    }
+
+    @Test
+    fun aPressNotSetYetSaysSo() {
+        val s = PunchLog.summary(listOf(e(8, 0, 0, "punch-test", Step.TRY_PRESSED)))!!
+        assertTrue(s.title, s.title.endsWith("กดแล้ว ยังตั้งเตือนไม่เสร็จ"))
+    }
+
+    @Test
+    fun aTryIsToldFromItsPressAndARealOneBetweenIsLeftOut() {
+        val s = PunchLog.summary(listOf(
+            e(8, 0, 0, "punch-test", Step.TRY_PRESSED),
+            e(8, 0, 1, "punch-test-in", Step.TRY_SET, "2026-12-21T08:00:11"),
+            e(8, 0, 5, "punch-in-a", Step.FIRED, "1"),
+            e(8, 0, 12, "punch-test-in", Step.FIRED, "1"),
+        ))!!
+        assertTrue(s.title, s.title.startsWith("ลองเตือนล่าสุด 08:00"))
+        assertEquals("เวลาตั้ง 08:00:11 ถึงจริง 08:00:12", s.lines[0])
+    }
+
+    @Test
+    fun postedWithThePhoneUnlockedIsNotBad() {
+        val open = "locked=n;screenOn=y;notifications=y;channel=4;fullScreen=y;exact=y"
+        val s = PunchLog.summary(listOf(
+            e(9, 0, 0, "punch-in-a", Step.FIRED, state = open),
+            e(9, 0, 0, "punch-in-a", Step.POSTED, state = open),
+        ))!!
+        assertFalse(s.bad)
+    }
+
+    @Test
+    fun wholeMinutesKeepTheirSeconds() {
+        val s = PunchLog.summary(listOf(e(8, 15, 0, "punch-test-in", Step.TRY_SET, "2026-12-21T08:15")))!!
+        assertEquals("เวลาตั้ง 08:15:00 ถึงจริง ยังไม่ถึง", s.lines[0])
     }
 }

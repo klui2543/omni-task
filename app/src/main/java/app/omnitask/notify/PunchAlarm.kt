@@ -140,8 +140,7 @@ object PunchAlarm {
         // notification that is added.
         nm.cancel(tag(id), id.hashCode())
         nm.notify(tag(id), id.hashCode(), n)
-        val up = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == tag(id) && it.id == id.hashCode() }
-        PunchLog.add(context, id, if (up) PunchLog.Step.POSTED else PunchLog.Step.NOT_UP)
+        PunchLog.add(context, id, PunchLog.Step.POSTED)
         // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
         // full screen, it cannot come up on the screen.
         if (canShow(context)) {
