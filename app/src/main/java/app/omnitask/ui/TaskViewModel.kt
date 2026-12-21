@@ -1718,6 +1718,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
+            // A write still going (its edit already on screen) finishes first, so this read cannot predate it unseen.
+            writeLock.withLock { }
             val editsBefore = edits
             val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault, keep = true) } }
             // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.

@@ -38,6 +38,7 @@
 # Klui เลือก 21 ธ.ค. "1st choice": ‹ › บนวิดเจ็ตเปิดแอปที่วันหรือเดือนถัดไป แทนเปลี่ยนหน้าในวิดเจ็ต
 วิดเจ็ตหลายวัน: ‹ › เปิดแอปที่วันถัดไป | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("›", openCalendar(
 วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนถัดไป | app/src/main/java/app/omnitask/widget/MonthWidget.kt | shiftMonth(context, data, 1)
+วิดเจ็ตเดือน: ‹ เปิดแอปที่เดือนก่อน | app/src/main/java/app/omnitask/widget/MonthWidget.kt | shiftMonth(context, data, -1)
 วิดเจ็ตเดือน: ‹ › เปิดแอปที่เดือนนั้น | app/src/main/java/app/omnitask/widget/MonthWidget.kt | openCalendar(context, data.month.withDayOfMonth(1).plusMonths(
 วิดเจ็ตหลายวัน: ‹ เปิดแอปที่วันก่อน | app/src/main/java/app/omnitask/widget/Widgets.kt | PageButton("‹", openCalendar(
 วิดเจ็ต: ติ๊กงานบนวิดเจ็ต | app/src/main/java/app/omnitask/widget/Widgets.kt | class TickAction : ActionCallback
