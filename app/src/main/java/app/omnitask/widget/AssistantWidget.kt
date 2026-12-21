@@ -21,12 +21,10 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -252,7 +250,7 @@ class AssistantWidget : GlanceAppWidget() {
         @Composable
         private fun WorkRow(context: Context, r: SecretaryCard.Row.Work) {
             Row(GlanceModifier.fillMaxWidth().height(WORK.dp).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
-                Box(GlanceModifier.size(36.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to r.task.raw))), contentAlignment = Alignment.Center) {
+                Box(GlanceModifier.size(36.dp).clickable(tickAction(context, r.task.raw)), contentAlignment = Alignment.Center) {
                     Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(cp { it.accent }))
                 }
                 Label(r.task.title, cp { it.text }, 13.sp, modifier = GlanceModifier.defaultWeight())

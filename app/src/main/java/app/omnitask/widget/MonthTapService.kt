@@ -18,7 +18,10 @@ import app.omnitask.data.CalendarReader
 import app.omnitask.model.Lang
 import app.omnitask.model.load
 import app.omnitask.model.tr
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,13 +133,16 @@ class MonthTapService : Service() {
          * ([EXTRA_PAGE]), a question or "‹ คำถามอื่น" on the secretary widget ([EXTRA_ASK]). A tap's own work runs off
          * the main thread.
          */
-        internal fun tapNow(app: android.content.Context, intent: Intent) {
+        internal fun tapNow(app: android.content.Context, intent: Intent): Job {
             val widgetId = intent.getIntExtra(EXTRA_WIDGET, -1)
             val day = intent.getStringExtra(EXTRA_TAP_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             val delta = if (intent.hasExtra(EXTRA_DELTA)) intent.getIntExtra(EXTRA_DELTA, 0) else null
             val page = if (intent.hasExtra(EXTRA_PAGE)) intent.getIntExtra(EXTRA_PAGE, 0) else null
             val ask = intent.getStringExtra(EXTRA_ASK)
-            LiveWidgets.scope.launch {
+            val tick = intent.getStringExtra(EXTRA_TICK)
+            // Waits from before the change, so the picture that shows it is the one waited for.
+            val drawn = LiveWidgets.nextPicture(widgetId)
+            return LiveWidgets.scope.launch {
                 try {
                     val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
                     when {
@@ -144,12 +150,31 @@ class MonthTapService : Service() {
                         delta != null -> MonthWidget.act(app, id) { nav, now -> if (delta == 0) nav.home(now) else nav.shift(delta, now) }
                         page != null -> TodayWidget.go(app, id, page)
                         ask != null -> AssistantWidget.ask(app, id, ask)
+                        tick != null -> tickTask(app, tick)
                     }
+                    // A widget the app does not keep (the overdue widget) is drawn by Glance's own job, which has no
+                    // picture to wait for here: it is given a moment while the app is still in front.
+                    val shown = LiveWidgets.kept(widgetId) && withTimeoutOrNull(KEPT_MS) { drawn.await() } != null
+                    if (!shown) {
+                        LiveWidgets.stopWaiting(widgetId, drawn)
+                        if (!LiveWidgets.kept(widgetId)) delay(GLANCE_MS)
+                    }
+                    WidgetLog.add("tap shown widget=$widgetId picture=$shown")
+                } catch (e: CancellationException) {
+                    LiveWidgets.stopWaiting(widgetId, drawn)
+                    throw e
                 } catch (e: Exception) {
+                    LiveWidgets.stopWaiting(widgetId, drawn)
                     WidgetLog.add("tap failed $e")
                 }
             }
         }
+
+        /** How long a tap waits for its kept widget's new picture. */
+        private const val KEPT_MS = 4_000L
+
+        /** How long a tap on a widget Glance draws keeps the app in front after its work is done. */
+        private const val GLANCE_MS = 1_500L
 
         /** How long the service stays after the last start; a reload's own work keeps it longer. */
         private const val LINGER_MS = 3_000L
@@ -164,6 +189,8 @@ class MonthTapService : Service() {
         internal const val EXTRA_PAGE = "page"
         /** The secretary widget's question to answer on it; empty shows the buttons again. */
         internal const val EXTRA_ASK = "ask"
+        /** The raw line of a task ticked on a widget's ring. */
+        internal const val EXTRA_TICK = "tick"
 
         /**
          * A tap on a kept widget ([LiveWidgets]) that [MonthTapActivity] takes: the phone starts an activity at once,

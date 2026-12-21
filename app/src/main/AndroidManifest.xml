@@ -109,12 +109,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Taps on the month, Today and secretary widgets: an activity with no window, in a task of its own, so the phone wakes the app at once
-             and the app's own task does not come up (see MonthTapActivity). -->
+        <!-- Taps on the widgets (‹ ›, a day, a question, a tick): an activity never seen, in a task of its own, so the phone wakes the app at once
+             and keeps it awake until the widget is drawn, and the app's own task does not come up (see MonthTapActivity). -->
         <activity
             android:name=".widget.MonthTapActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.NoDisplay"
+            android:theme="@style/WidgetTap"
             android:taskAffinity="app.omnitask.widgettap"
             android:excludeFromRecents="true"
             android:noHistory="true" />
