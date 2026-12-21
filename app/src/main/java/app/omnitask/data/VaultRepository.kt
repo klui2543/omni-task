@@ -59,7 +59,12 @@ class VaultRepository(private val context: Context) {
         val kept: List<LostEdit> = emptyList(),
     )
 
-    fun load(treeUri: Uri, maxAgeMs: Long = 0): Snapshot {
+    /**
+     * [load] with [keep]: the notes that hold tasks or a list are also written to a copy in the app's own storage,
+     * which [cached] reads at the next start so the tasks show at once while the vault is read again (owner,
+     * 2026-12-21: "the app load data very slow").
+     */
+    fun load(treeUri: Uri, maxAgeMs: Long = 0, keep: Boolean = false): Snapshot {
         val drive = DriveLink.isOn(context)
         // With Drive connected, the phone's own copy of the Omni folder is left alone: Drive has the live one.
         val all = listMarkdown(treeUri).let { files -> if (drive) files.filter { omniPath(it.path) == null } else files }
@@ -72,13 +77,48 @@ class VaultRepository(private val context: Context) {
             listing.texts.filterKeys { it.endsWith(".md", ignoreCase = true) }.map { (path, text) -> Note(DRIVE_URI + path, "${VaultText.OMNI_DIR}/$path") { text } }
         }
         val (conflicts, files) = (local + remote).partition { VaultText.isConflictCopy(it.path) }
+        val snap = read(files, conflicts.map { it.path }, status)
+        if (keep) runCatching { writeCache(files, snap) }.onFailure { android.util.Log.w("VaultRepository", "tasks copy not written", it) }
+        return snap
+    }
+
+    /** The tasks of the last [load] with keep, read from the app's own copy without the vault, or null when there is none. */
+    fun cached(): Snapshot? = runCatching {
+        val file = cacheFile()
+        if (!file.exists()) return null
+        val json = org.json.JSONObject(file.readText())
+        val notes = json.getJSONArray("notes").let { a ->
+            (0 until a.length()).map { i -> a.getJSONObject(i).let { o -> Note(o.getString("uri"), o.getString("path")) { o.getString("text") } } }
+        }
+        val paths = json.getJSONArray("paths").let { a -> (0 until a.length()).map { a.getString(it) } }
+        read(notes, emptyList(), null).let { Snapshot(it.tasks, paths, it.lists, emptyList(), null) }
+    }.onFailure { android.util.Log.w("VaultRepository", "cached tasks unreadable", it) }.getOrNull()
+
+    private fun cacheFile() = java.io.File(context.filesDir, "vault-cache.json")
+
+    /** Writes the notes [snap] found tasks or a list in, with every note's path, for [cached]. */
+    private fun writeCache(files: List<Note>, snap: Snapshot) {
+        val used = (snap.tasks.map { it.filePath } + snap.lists.map { it.path }).toSet()
+        val notes = org.json.JSONArray()
+        files.filter { it.path in used }.forEach { n ->
+            notes.put(org.json.JSONObject().put("uri", n.uri).put("path", n.path).put("text", n.text))
+        }
+        val json = org.json.JSONObject().put("notes", notes).put("paths", org.json.JSONArray(snap.notePaths))
+        val out = cacheFile()
+        val tmp = java.io.File(out.path + ".tmp")
+        tmp.writeText(json.toString())
+        tmp.renameTo(out)
+    }
+
+    /** The tasks and lists in [files], as [load] gives them. */
+    private fun read(files: List<Note>, conflicts: List<String>, status: DriveStatus?): Snapshot {
         val lists = ArrayList<OmniList>()
         val tasks = files.flatMap { file ->
             // The archive keeps finished work for Obsidian; the app leaves it unread so Done stays short.
             if (Archive.isArchive(file.path)) return@flatMap emptyList<Task>()
             // A file kept after it was handed to Claude repeats the tasks of Claude log; it is not a source of tasks.
             if (SecretaryBook.isSentCopy(file.path)) return@flatMap emptyList<Task>()
-            val text = file.text()
+            val text = file.text
             // Lines in a list note (Bucket list, Watch list...) are marked with the list's name.
             val list = OmniList.parse(file.path, text)?.also { lists += it }
             VaultText.parseFile(file.uri, file.path, text).let { found -> if (list == null) found else found.map { it.copy(list = list.name) } }
@@ -86,7 +126,7 @@ class VaultRepository(private val context: Context) {
         // A repeating task left open past its date also shows today's round (see Recurrence.todayCopy).
         return Snapshot(
             Recurrence.withTodayCopies(tasks, LocalDate.now()), files.map { it.path }, lists.sortedBy { it.name.lowercase() },
-            conflicts.map { it.path }, status,
+            conflicts, status,
         )
     }
 
@@ -102,7 +142,10 @@ class VaultRepository(private val context: Context) {
     }
 
     /** A note to read: where it is and how to get its text. */
-    private class Note(val uri: String, val path: String, val text: () -> String)
+    private class Note(val uri: String, val path: String, read: () -> String) {
+        /** Read once: [load] parses it, and the copy for [cached] writes the same text. */
+        val text: String by lazy(read)
+    }
 
     /**
      * The path inside the Omni folder of a vault path, when Drive is connected and the path is in that folder; null

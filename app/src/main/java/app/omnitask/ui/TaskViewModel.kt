@@ -1670,10 +1670,25 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** [s] with the tasks, lists and note paths of [snap]; parked branches' tasks go aside. */
+    private fun showSnapshot(s: UiState, snap: VaultRepository.Snapshot) = s.copy(
+        tasks = snap.tasks.filter { t -> t.list == null && !Branches.isParked(t, s.branchStates) },
+        parked = snap.tasks.filter { t -> t.list == null && Branches.isParked(t, s.branchStates) },
+        listItems = snap.tasks.filter { t -> t.list != null },
+        lists = snap.lists,
+        notePaths = snap.notePaths,
+    )
+
     fun reload() {
         val vault = _state.value.vault ?: return
         _state.update { it.copy(loading = true) }
         viewModelScope.launch {
+            // Opened with nothing read yet (a fresh start): the tasks of the last load show at once from the app's own
+            // copy, while the vault, the settings and the calendar are read again below (owner, 2026-12-21: "the app
+            // load data very slow"; the vault read took seconds on the owner's phone and the pages stood empty).
+            if (!_state.value.tasksRead) {
+                withContext(Dispatchers.IO) { repo.cached() }?.let { snap -> if (!_state.value.tasksRead) _state.update { showSnapshot(it, snap) } }
+            }
             // Settings saved from another phone (or before the app was cleared) come in first.
             val imported = withContext(Dispatchers.IO) {
                 runCatching {
@@ -1694,22 +1709,15 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val swept = withContext(Dispatchers.IO) { runCatching { sweepIfDue(vault) }.getOrDefault(emptyList()) }
             // The owner's project names and moves, read before the tasks so an old name counts as the new one.
             loadProjectNames(vault)
-            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault) } }
+            val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault, keep = true) } }
             // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
             val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
             // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
             // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
             _state.update {
                 val snap = result.getOrNull()
-                it.copy(
-                    tasks = snap?.tasks?.filter { t -> t.list == null && !Branches.isParked(t, it.branchStates) } ?: it.tasks,
-                    parked = snap?.tasks?.filter { t -> t.list == null && Branches.isParked(t, it.branchStates) } ?: it.parked,
-                    listItems = snap?.tasks?.filter { t -> t.list != null } ?: it.listItems,
-                    lists = snap?.lists ?: it.lists,
-                    notePaths = snap?.notePaths ?: it.notePaths,
-                    conflicts = snap?.conflicts ?: it.conflicts,
+                (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
                     bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
-                    tasksRead = it.tasksRead || snap != null,
                     today = LocalDate.now(),
                 )
             }
