@@ -266,6 +266,19 @@ object Scheduler {
     }
 
     /**
+     * The pieces of work [block] is made of, for the box on the full-screen reminder ([PunchClock.work]), read the plan's
+     * way ([readPunch]) up to the day the round ends. Empty when the calendars cannot be read: the job alone would
+     * be wrong for a round with a shift. Reads the calendars: not on the main thread.
+     */
+    fun punchWork(context: Context, block: PunchClock.Block): List<PunchClock.Source> {
+        val now = LocalDateTime.now()
+        val ahead = maxOf(PUNCH_READ_DAYS, block.end.date.toEpochDays() - now.date.toEpochDays() + 1L)
+        val input = readPunch(context, now, ahead)
+        if (!input.read) return emptyList()
+        return PunchClock.work(block, input.events, input.profile, input.facts, PunchStore.state(context).ends)
+    }
+
+    /**
      * "ลองเตือนตอนนี้": the next real reminder ([PunchClock.sample]) rings as a test [PunchAlarm.TEST_SECONDS] from now,
      * as an exact one-off of its own ([PunchAlarm.testId]) that no plan replaces and that writes nothing kept
      * ([PunchAlarm.isTest]). A try waiting of the other kind is cancelled, so one comes at a time. Reads the
