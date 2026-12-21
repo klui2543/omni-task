@@ -109,7 +109,7 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Taps on the month widget: an activity with no window, in a task of its own, so the phone wakes the app at once
+        <!-- Taps on the month, Today and secretary widgets: an activity with no window, in a task of its own, so the phone wakes the app at once
              and the app's own task does not come up (see MonthTapActivity). -->
         <activity
             android:name=".widget.MonthTapActivity"

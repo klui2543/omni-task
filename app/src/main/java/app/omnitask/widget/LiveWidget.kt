@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -84,6 +85,7 @@ internal object LiveWidgets {
      */
     suspend fun show(context: Context, make: () -> GlanceAppWidget, id: GlanceId, change: ((MutablePreferences) -> Unit)? = null) {
         val app = context.applicationContext
+        WidgetLog.attach(app)
         val widgetId = key(app, id)
         lastTapAt = SystemClock.elapsedRealtime()
         synchronized(running) { tapped[widgetId] = System.currentTimeMillis() }
@@ -93,7 +95,7 @@ internal object LiveWidgets {
         Stalls.watch(app)
         // A change in the saved state reaches a running composition only as an event to its session; without one to
         // send it to, the composition starts again and reads the state afresh.
-        if (change != null && session == null) synchronized(running) { running.remove(widgetId) }?.cancel()
+        if (change != null && session == null) stop(widgetId)
         val job = keep(app, make, id, widgetId, null) { views -> publish(app, widgetId, views) }
         if (session != null) scope.launch { runCatching { GlanceSessions.updateGlance(session) }.onFailure { WidgetLog.add("event failed $it") } }
         else WidgetLog.add("no session, job active=${job.isActive}")
@@ -118,7 +120,11 @@ internal object LiveWidgets {
             runCatching {
                 val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
                 updateAppWidgetState(app, id) { it[STAMP] = stamp }
-                if (!poke(app, id)) keep(app, make, id, widgetId, null) { views -> publish(app, widgetId, views) }
+                // Without a session to tell, a running composition would not see the stamp: it starts again instead.
+                if (!poke(app, id)) {
+                    stop(widgetId)
+                    keep(app, make, id, widgetId, null) { views -> publish(app, widgetId, views) }
+                }
             }.onFailure { WidgetLog.add("refresh failed ${make().javaClass.simpleName} $it") }
         }
     }
@@ -134,31 +140,50 @@ internal object LiveWidgets {
     }
 
     /**
-     * Answers the launcher (an update, a new size, a widget just placed) for [widgetIds]: a kept composition gives its
-     * picture again, and one is started for a widget without one. The receiver holds the app awake until each started
-     * one has drawn its first picture, so the phone does not freeze the app in between.
+     * Answers the launcher (its schedule, a new size, a widget just placed) for [widgetIds], with [options] for a new
+     * size. Each widget gets a new [STAMP] first, so a kept composition reads the vault and the calendar again (the
+     * launcher's half-hourly update is also what turns a new day over); it gives its last picture at once and draws
+     * afresh, and a widget without one gets one started. The receiver holds the app awake until each widget has drawn,
+     * so the phone does not freeze the app in between.
      */
     fun answer(receiver: BroadcastReceiver, context: Context, make: () -> GlanceAppWidget, widgetIds: IntArray, options: Bundle? = null) {
         val app = context.applicationContext
-        val started = widgetIds.filter { !again(app, it, options) }
-        if (started.isEmpty()) return
+        WidgetLog.attach(app)
         val pending = receiver.goAsync()
         scope.launch {
             try {
-                val waits = started.map { widgetId ->
+                val stamp = System.currentTimeMillis()
+                val waits = widgetIds.mapNotNull { widgetId ->
                     val id = GlanceAppWidgetManager(app).getGlanceIdBy(widgetId)
+                    runCatching { updateAppWidgetState(app, id) { it[STAMP] = stamp } }.onFailure { WidgetLog.add("stamp failed widget=$widgetId $it") }
+                    if (again(app, widgetId, options)) return@mapNotNull null
                     val first = synchronized(running) { firstPicture.getOrPut(widgetId) { CompletableDeferred() } }
-                    keep(app, make, id, widgetId, null) { views -> publish(app, widgetId, views) }
+                    val session = GlanceSessions.session(widgetId)
+                    // A composition still on its first picture: it hears of the new size or stamp as an event.
+                    if (session != null) {
+                        if (options != null) GlanceSessions.updateAppWidgetOptions(session, options) else GlanceSessions.updateGlance(session)
+                    } else {
+                        stop(widgetId)
+                        keep(app, make, id, widgetId, null) { views -> publish(app, widgetId, views) }
+                    }
                     first
                 }
                 val drawn = withTimeoutOrNull(FIRST_PICTURE_MS) { waits.forEach { it.await() } } != null
-                WidgetLog.add("launcher asked ${make().javaClass.simpleName} ${started.joinToString()} drawn=$drawn")
+                WidgetLog.add("launcher asked ${make().javaClass.simpleName} ${widgetIds.joinToString()} started=${waits.size} drawn=$drawn")
             } catch (e: Exception) {
                 WidgetLog.add("answer failed $e")
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    /**
+     * Ends [widgetId]'s kept composition and waits for it, so the next one registers its session after the old one
+     * has let go of it (Glance drops the registration of a widget id when a session for it ends).
+     */
+    private suspend fun stop(widgetId: Int) {
+        synchronized(running) { running.remove(widgetId) }?.cancelAndJoin()
     }
 
     /** Ends the kept composition of a widget the owner took off the home screen. */
