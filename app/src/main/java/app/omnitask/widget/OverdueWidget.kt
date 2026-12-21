@@ -11,12 +11,10 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -38,7 +36,7 @@ import app.omnitask.model.tr
 
 /**
  * The overdue list on the home screen (owner picked W1, 2026-12-21): the work [DayPlan.lateTasks] returns, the same set
- * the Today widget and the Focus card count, oldest first. The circle ticks a task through [TickAction] (the Today
+ * the Today widget and the Focus card count, oldest first. The circle ticks a task through [tickAction] (the Today
  * widget's way), the title opens the app, and rows are 40 dp tall (44 with their gap) so a thumb hits them. It never scrolls (in a launcher stack
  * a swipe changes the widget), so what does not fit is one line that opens the app.
  */
@@ -110,7 +108,7 @@ private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
             Box(
-                GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to late.task.raw))),
+                GlanceModifier.size(40.dp).clickable(tickAction(context, late.task.raw)),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(tone))

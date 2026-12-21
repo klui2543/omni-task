@@ -33,3 +33,7 @@
 วิดเจ็ตรออยู่ | app/src/main/AndroidManifest.xml | android:name=".widget.WaitingWidgetReceiver"
 วิดเจ็ตเพิ่มงานเร็ว | app/src/main/AndroidManifest.xml | android:name=".widget.QuickAddWidgetReceiver"
 กล่องบันทึกเตือนทาบบัตรล่าสุด | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | PunchLastBox()
+
+# วิดเจ็ต: การแตะบนเครื่อง OPPO (Klui เลือก 21 ธ.ค. "ให้หน้าล่องหนรอจนวาดเสร็จ")
+วิดเจ็ต: ติ๊กงานผ่านหน้าล่องหน | app/src/main/java/app/omnitask/widget/Widgets.kt | internal fun tickAction(
+วิดเจ็ต: หน้าล่องหนรอจนวาดเสร็จ | app/src/main/java/app/omnitask/widget/LiveWidget.kt | fun nextPicture(
