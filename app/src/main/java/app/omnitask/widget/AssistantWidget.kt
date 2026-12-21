@@ -75,7 +75,7 @@ class AssistantWidget : GlanceAppWidget() {
             val state = currentState<Preferences>()
             val stamp = state[STAMP] ?: 0L
             var source by remember { mutableStateOf(first) }
-            // A tick, an edit in the app or a calendar change sets a new stamp (see [LiveWidgets.refresh]): read everything again.
+            // A tick, an edit in the app or a calendar change sets a new stamp (see [LiveWidgets.refresh]): read the guide again.
             LaunchedEffect(stamp) { if (stamp != source.stamp) source = load(context, stamp) }
             val bubbles = SecretaryCard.bubbles(source.guide)
             val size = LocalSize.current
@@ -90,7 +90,7 @@ class AssistantWidget : GlanceAppWidget() {
     companion object {
         /** Kept from when the widget answered on itself; cleared, never read for drawing. */
         internal val ASKED = stringPreferencesKey("asked")
-        /** Changes when the vault or the calendar did, so the answer is worked out again (set by [LiveWidgets.refresh]). */
+        /** Changes when the vault or the calendar did, so the guide is read again (set by [LiveWidgets.refresh]). */
         internal val STAMP = LiveWidgets.STAMP
 
         private const val HEADER = 28f
