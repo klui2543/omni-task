@@ -98,6 +98,7 @@ import app.omnitask.model.SecretaryAi
 import app.omnitask.model.SecretaryAsk
 import app.omnitask.model.tr
 import app.omnitask.notify.NotifySettings
+import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.widget.CalendarPrint
 import app.omnitask.widget.OmniWidgets
@@ -1526,19 +1527,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         _state.value.daysOff
     }
 
-    /**
-     * What the planner knows beyond the events (owner, 2026-10-29): the day job Monday to Friday 08:30 to 16:30, the
-     * days it is off, the calendars whose every event is a shift ("SiRxShift"), and the calendars labelled as someone
-     * else's, whose events take none of the owner's time (as in the secretary's free days).
-     */
-    private fun planFacts(s: UiState = _state.value) = RealDay.Facts(
-        job = RealDay.Job.WEEKDAYS,
-        daysOff = s.daysOff,
-        shiftCalendars = s.calendars.filter { RealDay.isShiftCalendar(it.name, s.profile) }.map { it.id }.toSet(),
-        holidayCalendars = s.calendars.filter { it.holiday }.map { it.id }.toSet(),
-        othersCalendars = s.calendars.filter { CalendarStyles.label(it.id) != null }.map { it.id }.toSet(),
-        calendarNames = s.calendars.associate { it.id to it.name },
-    )
+    /** What the planner knows beyond the events ([realDayFacts], shared with the punch clock reminders). */
+    private fun planFacts(s: UiState = _state.value) = realDayFacts(s.calendars, s.profile, s.daysOff)
 
     /** The pinned countdown events over the year ahead, by their ids on this phone. */
     private fun loadPinned(app: Application, pins: List<Countdown.Pin>): List<CalendarEvent> = runCatching {
@@ -1675,6 +1665,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val own = withContext(Dispatchers.IO) { if (LookAheadMode.on) OwnTimeLog.load(app) else emptyMap() }
             val timeWords = withContext(Dispatchers.IO) { runCatching { TimeWords.parse(repo.readPath(vault, TimeWords.PATH)) }.getOrDefault(_state.value.timeWords) }
             val profile = withContext(Dispatchers.IO) { runCatching { Profile.parse(repo.readPath(vault, Profile.PATH) ?: repo.readPath(vault, Profile.LEGACY_PATH)) }.getOrDefault(_state.value.profile) }
+            // The punch clock reminders plan in the background, where the vault is not read: they use these words.
+            PunchStore.keepShiftWords(app, profile.shiftWords)
             result.getOrNull()?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
             // Never chosen: the projects every first tag named so far are kept as the choice, so none disappears.
             if (_state.value.projectTags == null) {
