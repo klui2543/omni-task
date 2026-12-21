@@ -327,8 +327,11 @@ fun OmniTaskApp(vm: TaskViewModel) {
                         }
                         Screen.PROJECTS -> PullToReload(state.loading, vm::pullRefresh) { ProjectsScreen(state, vm, open) }
                         // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.
-                        Screen.AI -> if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
+                        // A swipe left leaves it for the calendar, the way a swipe right from the calendar opened it.
+                        Screen.AI -> SwipeBackPage({ vm.setTasksLayout(Mode.CALENDAR, keep = false); screen = Screen.TASKS }) {
+                            if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
                             else AssistantScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
+                        }
                         // The Settings tab: the settings, with the assistant, notifications, urgency and the vault around them.
                         Screen.MORE -> SettingsScreen(
                             profile = state.profile, onSleepTimes = vm::setSleepTimes, onLanguageChange = vm::reload,
