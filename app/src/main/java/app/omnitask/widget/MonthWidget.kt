@@ -620,6 +620,9 @@ private const val HEADER_NAV = 48f
 /** The least room the list under the grid needs: a day's heading, one row, and the foot band that holds the "more" line. */
 private const val MIN_LIST = 58f + NAV_BAND
 
+/** The shortest day box the grid takes to keep the list under it (six-week months land here on a widget sized for five). */
+private const val MIN_CELL_WITH_LIST = 30f
+
 @Composable
 private fun MonthContent(context: Context, data: MonthData) {
     val widgetId = MonthLive.key(context, LocalGlanceId.current)
@@ -631,7 +634,9 @@ private fun MonthContent(context: Context, data: MonthData) {
     val room = size.height.value - 16f - 56f - TAG_INSET
     val want = if (data.style == CellStyle.BARS) 58f else 52f
     val withList = ((room - MIN_LIST) / rows).coerceAtMost(want)
-    val showAgenda = withList >= 40f
+    // Today's row and the ‹ › at the bottom right stay in every month (owner's pick, 2026-12-21): a six-week month gets
+    // shorter day boxes instead of losing them. Only a widget too small for even short boxes drops the list.
+    val showAgenda = withList >= MIN_CELL_WITH_LIST
     // Without a list the grid takes the room, but never lets cells sit under the ‹ › buttons: when less than their
     // band is left under it they move into the header (which grows to 48 dp for them) instead.
     val bigCell = (room / rows).coerceIn(24f, 64f)
