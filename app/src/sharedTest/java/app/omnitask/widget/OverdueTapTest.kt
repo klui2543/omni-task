@@ -2,14 +2,16 @@ package app.omnitask.widget
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -125,7 +127,9 @@ class OverdueTapTest {
         vm.put { it.copy(tasks = listOf(at(3, air), at(4, car)), tasksRead = false, loading = true) }
         rule.runOnIdle { vm.requestTask(TaskAsk("note#4", car)) }
         rule.waitForIdle()
-        rule.onAllNodesWithText("ต่อประกันรถ").onLast().performClick()
+        // The title in the sheet (the note's name and line stand under it), not the same task on the page behind.
+        rule.onNode(hasText("ต่อประกันรถ") and hasClickAction() and hasAnySibling(hasText("บรรทัด 5", substring = true)))
+            .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         // The title's own box, not the subtask box under it.
         rule.onNode(hasSetTextAction() and hasText("ต่อประกันรถ")).performTextInput("ด่วน ")
