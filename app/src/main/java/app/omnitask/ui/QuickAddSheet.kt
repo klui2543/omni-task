@@ -74,6 +74,13 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
     val text = field.text
     fun setText(value: String) { field = TextFieldValue(value, TextRange(value.length)) }
     val draft = QuickAdd.parse(text, state.today)
+    // A shared link goes on the calendar only when the owner gave it a day (2026-12-22): a page title that reads as one
+    // ("Sale 12/12") does not count, so the day is the chip's or one typed.
+    var autoTitle by remember { mutableStateOf(initial) }
+    var dayPicked by remember { mutableStateOf(false) }
+    // Words typed after the title are the owner's, even when the title itself reads as a day.
+    val typedDay = if (autoTitle.isNotBlank() && text.startsWith(autoTitle)) QuickAdd.parse(text.removePrefix(autoTitle), state.today).due else null
+    val chosenDay = if (link == null || dayPicked) draft.due else typedDay ?: draft.due.takeIf { it != QuickAdd.parse(autoTitle, state.today).due }
     fun hm(t: kotlinx.datetime.LocalTime) = "%02d:%02d".format(t.hour, t.minute)
     val context = LocalContext.current
     // "ลงปฏิทิน" beside "เพิ่มงาน": the same sentence goes to a calendar as an event. Both sit where the thumb
@@ -159,7 +166,7 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
             // Saved, then the copy of Omni the share opened is closed and the owner is back in the app they shared from
             // (owner, 2026-12-02, way ก); it closes only after the note is written, so the write is never cut off.
             val activity = context.findActivity()
-            vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags)) { message, saved ->
+            vm.addBookmark(draft.title, link, Folders.ofTags(draft.tags), chosenDay) { message, saved ->
                 android.widget.Toast.makeText(context.applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
                 // Not saved: Omni stays open, so the owner sees why and can share again.
                 if (saved) activity?.finishAndRemoveTask()
@@ -176,7 +183,7 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
     LaunchedEffect(link) {
         if (link != null && initial.isBlank()) {
             val title = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.omnitask.model.Shared.fetchTitle(link) }
-            if (title != null && field.text.isBlank()) setText(title)
+            if (title != null && field.text.isBlank()) { autoTitle = title; setText(title) }
         }
     }
     // The folder chip's picker: a folder goes into the sentence as its tag, a list sends the item there.
@@ -266,10 +273,10 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
                 fun day(d: LocalDate) = when (d) { state.today -> tr("วันนี้", "Today"); state.today.plusDays(1) -> tr("พรุ่งนี้", "Tomorrow"); else -> d.format(SHORT_DATE) }
                 AddChip(
                     { Icon(Ic.calendar, null, tint = it, modifier = Modifier.size(15.dp)) },
-                    draft.due?.takeIf { list == null }?.let { d -> day(d) + (draft.endDue?.let { tr(" ถึง ", " to ") + day(it) } ?: "") }, tr("วันที่", "Date"), enabled = list == null,
+                    chosenDay?.takeIf { list == null }?.let { d -> day(d) + (draft.endDue?.let { tr(" ถึง ", " to ") + day(it) } ?: "") }, tr("วันที่", "Date"), enabled = list == null,
                     // A reminder needs its day, so taking the day out takes the time with it.
-                    onClear = { setText(QuickAddChips.withoutTime(QuickAddChips.withoutDue(text, state.today), state.today)) },
-                ) { pickSystemDate(context, draft.due ?: state.today) { setText(QuickAddChips.withDue(text, it, state.today, Lang.english)) } }
+                    onClear = { dayPicked = false; setText(QuickAddChips.withoutTime(QuickAddChips.withoutDue(text, state.today), state.today)) },
+                ) { pickSystemDate(context, draft.due ?: state.today) { dayPicked = true; setText(QuickAddChips.withDue(text, it, state.today, Lang.english)) } }
                 AddChip(
                     { Icon(Ic.clock, null, tint = it, modifier = Modifier.size(15.dp)) },
                     draft.time?.takeIf { list == null }?.let { t -> draft.endTime?.let { hm(t) + tr(" ถึง ", " to ") + hm(it) } ?: (tr("เวลา ", "Time ") + hm(t)) }, tr("เวลา", "Time"), enabled = list == null,

@@ -88,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.omnitask.model.Projects
 import app.omnitask.model.Quadrant
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.GroupBy
 import app.omnitask.model.Status
 import app.omnitask.model.TaskQuery
@@ -364,7 +365,11 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     // How days show their work, set on the frames and emoji page; read again when that page closes.
     val style = remember(state.month) { MonthMarksStore.cellStyle(context) }
     val emojiSize = remember(state.month) { MonthMarksStore.emojiSize(context) }
-    val work = MonthData.work(days, first, ::tasksOn, ::eventsOn, state.today, colorOf = { CalendarStyles.color(it)?.toArgb() })
+    // A saved link with a day is on the calendar that day (owner, 2026-12-22); one with no day stays in the bookmarks.
+    fun linksOn(d: LocalDate) = Bookmarks.onDay(state.bookmarks, d)
+    val tasksAndEvents = MonthData.work(days, first, ::tasksOn, ::eventsOn, state.today, colorOf = { CalendarStyles.color(it)?.toArgb() })
+    val linkMarks = days.associateWith { d -> linksOn(d).filter { !it.isSeen }.map { MonthData.Mark(it.title, false) } }.filterValues { it.isNotEmpty() }
+    val work = tasksAndEvents + linkMarks.mapValues { (d, m) -> tasksAndEvents[d].orEmpty() + m }
     // The frames as the widget draws them: those set by hand and those the emoji rules make from the emoji and the task titles.
     val framed = remember(marks, state.tasks) {
         marks.shown(state.tasks.filter { it.isOpen }.mapNotNull { t -> (t.due ?: t.scheduled)?.let { it to t.title } }.groupBy({ it.first }, { it.second }))
@@ -413,7 +418,8 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                     val ev: List<CalendarEvent> = eventsOn(sel)
                     // Today also lists the work past its deadline after its own, as the widget and Focus do.
                     val ts = tasksOn(sel) + if (sel == state.today) pool.filter { it.isOpen && it.due?.let { d -> d < state.today } == true }.sortedBy { it.due } else emptyList()
-                    val count = ev.size + ts.size
+                    val ls = linksOn(sel)
+                    val count = ev.size + ts.size + ls.size
                     // Rows from another day must not count.
                     LaunchedEffect(sel, count) { rowBottoms.keys.retainAll { it < count } }
                     SideEffect { dayCount = count }
@@ -450,7 +456,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                         }
                     }
                     holidays[sel]?.let { Text(it, Modifier.padding(start = 16.dp, bottom = 4.dp), color = C.red, fontSize = TS.caption) }
-                    if (ev.isEmpty() && ts.isEmpty()) Text(tr("ว่างทั้งวัน", "Free all day"), Modifier.padding(16.dp), color = C.muted)
+                    if (count == 0) Text(tr("ว่างทั้งวัน", "Free all day"), Modifier.padding(16.dp), color = C.muted)
                     ev.forEachIndexed { i, e ->
                         Row(
                             Modifier.fillMaxWidth().row(i).combinedClickable(onClick = { eventActions.open(e) }, onLongClick = { eventActions.inspect(e) })
@@ -465,6 +471,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                         }
                     }
                     ts.forEachIndexed { i, t -> Box(Modifier.row(ev.size + i)) { TaskRow(t, state.today, { vm.toggleDone(t) }, { onOpen(t) }, compact = true) } }
+                    ls.forEachIndexed { i, l -> Box(Modifier.row(ev.size + ts.size + i)) { LinkRow(l, { vm.toggleBookmark(l) }) } }
                     Box(Modifier.height(6.dp))
                 }
             }

@@ -150,7 +150,8 @@ object AlarmPlan {
             if (!at.isAfter(now)) at = at.plusWeeks(1)
             add(PlannedAlarm(AlarmKind.WEEKLY, at, "weekly"))
         }
-        add(PlannedAlarm(AlarmKind.RESCAN, now.plusHours(RESCAN_HOURS), "rescan"))
+        // Also just after midnight: the punch card names days from today ("พรุ่งนี้").
+        add(PlannedAlarm(AlarmKind.RESCAN, minOf(now.plusHours(RESCAN_HOURS), now.toLocalDate().plusDays(1).atTime(0, 1)), "rescan"))
     }
 
     /**

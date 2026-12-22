@@ -61,7 +61,7 @@ class OverdueWidget : GlanceAppWidget() {
                 GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(cp { it.card }).padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
             ) {
                 Row(GlanceModifier.fillMaxWidth().height(HEADER.dp).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
-                    Label(tr("⚠ เลยกำหนด", "⚠ Overdue"), cp { it.red }, 15.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp))
+                    Label(tr("เลยกำหนด", "Overdue"), cp { it.red }, 15.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp))
                     Spacer(GlanceModifier.defaultWeight())
                     // The count is a red pill with white text (the mock the owner picked).
                     if (late.isNotEmpty()) Box(

@@ -1,7 +1,9 @@
 package app.omnitask.model
 
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -49,18 +51,109 @@ class BookmarksTest {
         assertTrue("Bookmark 2.md" in Bookmarks.header(1))
     }
 
-    /** The picker reads the files by number, as they are written, until one is missing (no folder listing is needed). */
-    @Test fun allUsesReadsFilesInOrderUntilOneIsMissing() {
-        val files = mapOf(
-            1 to "# Bookmark 1\n\n- a | x.org | #My-space/ai-r2r | 2026-12-01 | https://x.org/a\n",
-            2 to "# Bookmark 2\n\n- b | y.org | #My-space/Run | 2026-12-02 | https://y.org/b\n",
-        )
-        val asked = ArrayList<Int>()
-        val uses = Bookmarks.allUses { n -> asked += n; files[n] }
-        assertEquals(listOf("My-space/ai-r2r", "My-space/Run"), uses.map { it.folder })
-        assertEquals(listOf(1, 2, 3), asked)
-        assertEquals(emptyList(), Bookmarks.allUses { null })
+    private val file1 = "# Bookmark 1\n\nคำอธิบาย\n\n- a | x.org | #My-space/ai-r2r | 2026-12-01 | https://x.org/a\n- b | y.org | - | 2026-12-02 | https://y.org/b?q=1\n"
+    private val d22 = LocalDate(2026, 12, 22)
+    private val d24 = LocalDate(2026, 12, 24)
+
+    /** The files are read by number, as they are written, until one is missing (no folder listing is needed). */
+    @Test fun allReadsFilesInOrderUntilOneIsMissing() {
+        val files = mapOf(Bookmarks.path(1) to file1, Bookmarks.path(2) to "# Bookmark 2\n\n- c | z.org | #My-space/Run | 2026-12-02 | https://z.org\n")
+        val asked = ArrayList<String>()
+        val links = Bookmarks.all { p -> asked += p; files[p] }
+        assertEquals(listOf("a", "b", "c"), links.map { it.title })
+        assertEquals(listOf("My-space/ai-r2r", "My-space/Run"), Bookmarks.usesOf(links).map { it.folder })
+        assertEquals(listOf(Bookmarks.path(1), Bookmarks.path(2), Bookmarks.path(3), Bookmarks.FIRST_OLD_PATH), asked)
+        assertEquals(emptyList(), Bookmarks.all { null })
         // A failed read is not an empty file: it reaches the caller.
-        assertTrue(runCatching { Bookmarks.allUses { error("no network") } }.isFailure)
+        assertTrue(runCatching { Bookmarks.all { error("no network") } }.isFailure)
+    }
+
+    @Test fun theOldFirstNameIsReadToo_aLinkInBothIsListedOnce() {
+        assertEquals(listOf("a", "b"), Bookmarks.all { p -> file1.takeIf { p == Bookmarks.FIRST_OLD_PATH } }.map { it.title })
+        val both = Bookmarks.all { p -> file1.takeIf { p == Bookmarks.path(1) || p == Bookmarks.FIRST_OLD_PATH } }
+        assertEquals(listOf(Bookmarks.path(1), Bookmarks.path(1)), both.map { it.file })
+    }
+
+    @Test fun dayAndSeenComeAfterTheAddressAndReadBack() {
+        val raw = Bookmarks.line("a", "https://x.org/a", "งาน", "2026-12-01", d24)
+        assertEquals("- a | x.org | #งาน | 2026-12-01 | https://x.org/a | 📅 2026-12-24", raw)
+        val l = Bookmarks.parse(raw)!!
+        assertEquals(d24, l.due); assertFalse(l.isSeen); assertEquals("https://x.org/a", l.url)
+        val seen = Bookmarks.marked(l, seen = d22)
+        assertEquals("$raw | ✅ 2026-12-22", seen.raw)
+        assertEquals(seen, Bookmarks.parse(seen.raw))
+        // Unticked, and the day taken off: the line is what sharing wrote.
+        assertEquals("- a | x.org | #งาน | 2026-12-01 | https://x.org/a", Bookmarks.marked(seen, due = null, seen = null).raw)
+        assertEquals(1, Bookmarks.uses(seen.raw).size)
+    }
+
+    @Test fun aLineThatIsNotALinkIsLeftAlone() {
+        assertEquals(null, Bookmarks.parse("- จดเอง"))
+        assertEquals(null, Bookmarks.parse("คำอธิบาย | a | b | c | d"))
+        assertEquals(null, Bookmarks.parse("- a | x.org | - | 2026-12-01 | https://x.org | โน้ตของฉัน"))
+    }
+
+    @Test fun tickingChangesOnlyItsOwnLine() {
+        val b = Bookmarks.links(file1, "f")[1]
+        val out = Bookmarks.edit(file1, b, Bookmarks.marked(b, seen = d22))!!
+        assertEquals(file1.replace("https://y.org/b?q=1", "https://y.org/b?q=1 | ✅ 2026-12-22"), out)
+        // Back again: byte for byte what it was.
+        val ticked = Bookmarks.links(out, "f")[1]
+        assertEquals(file1, Bookmarks.edit(out, ticked, Bookmarks.marked(ticked, seen = null)))
+    }
+
+    @Test fun aLineThatMovedIsFoundAndAChangedOneIsNotOverwritten() {
+        val b = Bookmarks.links(file1, "f")[1]
+        val to = Bookmarks.marked(b, seen = d22)
+        val moved = "ใหม่\n$file1"
+        assertEquals(moved.replace(b.raw, to.raw), Bookmarks.edit(moved, b, to))
+        assertEquals(null, Bookmarks.edit(file1.replace("- b |", "- b แก้ชื่อ |"), b, to))
+        assertEquals(null, Bookmarks.edit(null, b, to))
+    }
+
+    @Test fun windowsLineEndsStay() {
+        val crlf = file1.replace("\n", "\r\n")
+        val b = Bookmarks.links(crlf, "f")[1]
+        val out = Bookmarks.edit(crlf, b, Bookmarks.marked(b, seen = d22))!!
+        assertEquals(crlf.replace("https://y.org/b?q=1", "https://y.org/b?q=1 | ✅ 2026-12-22"), out)
+    }
+
+    @Test fun foldersCountWhatIsNotSeenAndOnlyDatedLinksAreOnADay() {
+        val links = Bookmarks.links(
+            "- a | x | #งาน/บทความ | 2026-12-01 | https://a\n- b | x | #งาน/บทความ | 2026-12-02 | https://b | ✅ 2026-12-03\n" +
+                "- c | x | #งาน | 2026-12-03 | https://c | 📅 2026-12-24\n- d | x | - | 2026-12-04 | https://d",
+        )
+        assertEquals(listOf("งาน", "งาน/บทความ"), Bookmarks.folders(links))
+        assertEquals(2, Bookmarks.unseen(links, "งาน"))
+        assertEquals(1, Bookmarks.unseen(links, "งาน/บทความ"))
+        assertEquals(listOf("a", "b"), Bookmarks.inFolder(links, "งาน/บทความ").map { it.title })
+        assertEquals(listOf("d"), Bookmarks.inFolder(links, null).map { it.title })
+        assertEquals(listOf("c"), Bookmarks.onDay(links, d24).map { it.title })
+        assertEquals(emptyList(), Bookmarks.onDay(links, d22))
+        assertEquals(listOf("c"), Bookmarks.search(links, "https://C").map { it.title })
+    }
+
+    @Test fun fileTwoIsReadWhenTheFirstStillHasItsOldName() {
+        val files = mapOf(Bookmarks.FIRST_OLD_PATH to file1, Bookmarks.path(2) to "- c | z.org | - | 2026-12-02 | https://z.org\n")
+        assertEquals(listOf("c", "a", "b"), Bookmarks.all { files[it] }.map { it.title })
+    }
+
+    @Test fun aBarInAFolderNameDoesNotBreakTheLine() {
+        assertEquals("a-b", Bookmarks.parse(Bookmarks.line("t", "https://x.org", "a|b", "2026-12-01"))!!.folder)
+    }
+
+    @Test
+    fun anEditChangesOnlyWhatWasRewritten() {
+        val link = Bookmarks.parse("- ข้าวผัด | youtube.com | #อาหาร | 2026-12-22 | https://youtube.com/a | ✅ 2026-12-22", "f", 3)!!
+        val renamed = Bookmarks.edited(link, "ข้าว | ผัดกุ้ง", link.url, link.folder, null)!!
+        assertEquals("- ข้าว ผัดกุ้ง | youtube.com | #อาหาร | 2026-12-22 | https://youtube.com/a | ✅ 2026-12-22", renamed.raw)
+        assertEquals(3, renamed.index)
+        val moved = Bookmarks.edited(link, link.title, "https://www.example.org/b", null, null)!!
+        assertEquals("- ข้าวผัด | example.org | - | 2026-12-22 | https://www.example.org/b | ✅ 2026-12-22", moved.raw)
+        assertEquals(link.raw, Bookmarks.edited(link, link.title, link.url, link.folder, null)!!.raw)
+        val typed = Bookmarks.parse("- โน้ต | x | - | 2026-12-22 | www.x.com")!!
+        assertEquals("- โน้ตใหม่ | x | - | 2026-12-22 | www.x.com", Bookmarks.edited(typed, "โน้ตใหม่", typed.url, null, null)!!.raw)
+        assertNull(Bookmarks.edited(link, link.title, "not a link", link.folder, null))
+        assertNull(Bookmarks.edited(link, link.title, "https://a.com/x y", link.folder, null))
     }
 }

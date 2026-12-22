@@ -59,3 +59,8 @@
 เตือนทาบบัตร: แถบแดงในแอปเมื่อสิทธิ์เต็มจอหาย | app/src/main/java/app/omnitask/ui/PunchPermStrip.kt | fun PunchPermStrip(
 เตือนทาบบัตร: แถบแดงอยู่ในหน้าแอป | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | PunchPermStrip()
 เตือนทาบบัตร: จดสถานะสิทธิ์เต็มจอทุกครั้งที่เปิดแอป | app/src/main/java/app/omnitask/MainActivity.kt | PunchLog.appStarted(
+# Klui เลือก 22 ธ.ค. "Ok": บุ๊กมาร์กเปิดจากปุ่มโฟลเดอร์ในลูกบอลของโหมดเรียบ ติ๊กดูแล้วได้ ขึ้นปฏิทินเมื่อตั้งวัน
+บุ๊กมาร์ก: ปุ่มโฟลเดอร์ในลูกบอล | app/src/main/java/app/omnitask/ui/SlimTray.kt | Places.TrayAction.BOOKMARKS ->
+บุ๊กมาร์ก: หน้าโฟลเดอร์ลิงก์ | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | fun BookmarksSheet(
+บุ๊กมาร์ก: ติ๊กว่าดูแล้ว | app/src/main/java/app/omnitask/ui/TaskViewModel.kt | fun toggleBookmark(
+บุ๊กมาร์ก: ลิงก์ที่ตั้งวันขึ้นปฏิทิน | app/src/main/java/app/omnitask/ui/ViewModes.kt | Bookmarks.onDay(
