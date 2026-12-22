@@ -222,6 +222,7 @@ object Scheduler {
     private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings): List<PlannedAlarm> {
         if (!settings.punchOn) {
             PunchAlarm.quietOrphans(context, emptySet())
+            PunchToWatch.plan(context, emptyList(), read = true, now)
             PunchCountdown.update(context, null, now)
             return emptyList()
         }
@@ -236,6 +237,7 @@ object Scheduler {
         val alarms = PunchClock.plan(settings, events, profile, facts, planning.ringBy, now, PunchStore.snoozeMinutes(context))
         // Without the calendars the plan has the day job only, so a shift reminder ringing is not taken for over.
         PunchAlarm.quietOrphans(context, if (read) alarms.map { it.id }.toSet() else null)
+        PunchToWatch.plan(context, alarms, read, now)
         val next = PunchClock.next(settings, events, profile, facts, planning.ringBy, now)
         val after = next?.let { PunchClock.after(it, settings, events, profile, facts, planning.ringBy, now, CARD_READ_DAYS - 1) }
         PunchCountdown.update(context, next, now, after)
@@ -340,6 +342,7 @@ object Scheduler {
         PunchAlarm.TEST_IDS.filter { it != id }.forEach { am.cancel(pendingIntent(context, PlannedAlarm(AlarmKind.PUNCH, now, it))) }
         val at = now.plusSeconds(PunchAlarm.TEST_SECONDS)
         scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, at, id, PunchClock.title(sample.kind), sample.block.encode()))
+        PunchToWatch.tryAt(context, id, at, sample)
         PunchLog.add(context, id, PunchLog.Step.TRY_SET, at.toString())
     }
 

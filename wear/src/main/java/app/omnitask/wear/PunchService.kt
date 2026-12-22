@@ -1,0 +1,156 @@
+package app.omnitask.wear
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import app.omnitask.model.PunchClock
+import app.omnitask.model.PunchWatch
+import app.omnitask.model.tr
+import app.omnitask.time.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.datetime.LocalDateTime
+
+/**
+ * Rings the punch clock reminder on the watch: buzzes with no sound, as the phone does, and opens [PunchRingActivity]
+ * over the watch face, until a button is tapped here or on the phone, or [PunchWatch.RING_MINUTES] pass.
+ */
+class PunchService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var wake: PowerManager.WakeLock? = null
+    private var lastStart = 0
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        PunchBell.words()
+        live = this
+        lastStart = startId
+        val id = intent?.data?.schemeSpecificPart
+        if (id != null) {
+            val until = LocalDateTime.now().plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())
+            PunchBell.tap(this, id, until.takeIf { intent.action == ACTION_SNOOZE })
+            check()
+            return START_NOT_STICKY
+        }
+        val now = LocalDateTime.now()
+        val due = PunchBell.watch(this).due(now)
+        val fresh = due.filter { d -> state.value.none { it.id == d.id } }
+        state.value += fresh
+        // Every start from the receiver must go foreground, even one with nothing left to ring.
+        ServiceCompat.startForeground(this, NOTIFICATION, notification(state.value.firstOrNull()), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        // Marked as rung whatever comes of it, so the alarm set next is a later one.
+        PunchBell.update(this) { it.rangAt(due.map { d -> d.id }, now) }
+        if (state.value.isEmpty()) end()
+        else if (due.isNotEmpty()) ring()
+        return START_NOT_STICKY
+    }
+
+    private fun ring() {
+        quiet()
+        wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:punch").apply { acquire(RING_MS + 60_000L) }
+        Buzz.start(this, this, pastScreenOff = true)
+        handler.postDelayed(::end, RING_MS)
+    }
+
+    /** Drops what is over; the ringing ends with the last one. */
+    private fun check() {
+        val watch = PunchBell.watch(this)
+        val now = LocalDateTime.now()
+        val before = state.value
+        val left = before.filterNot { watch.over(it.id, now) }
+        state.value = left
+        if (left.isEmpty()) end()
+        else if (left != before) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(left.first()))
+    }
+
+    private fun notification(item: PunchWatch.Item?): Notification {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
+                // The service buzzes itself; the channel stays silent so the two don't double.
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+        val b = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+        if (item == null) return b.setContentTitle(tr("ทาบบัตร", "Punch clock")).build()
+        val screen = PendingIntent.getActivity(
+            this, 4, Intent(this, PunchRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return b.setContentTitle(PunchClock.title(item.kind))
+            .setContentText(PunchClock.mainLine(item.kind, item.block, LocalDateTime.now()))
+            .setFullScreenIntent(screen, true)
+            .setContentIntent(screen)
+            .addAction(0, tr("ลงเวลาแล้ว", "Logged"), action(ACTION_DONE, item.id))
+            .addAction(0, PunchClock.snoozeLabel(PunchBell.watch(this).plan.snoozeMinutes), action(ACTION_SNOOZE, item.id))
+            .build()
+    }
+
+    private fun action(name: String, id: String): PendingIntent =
+        PendingIntent.getService(this, 0, intent(this, name, id), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun quiet() {
+        handler.removeCallbacksAndMessages(null)
+        Buzz.stop(this, this)
+        wake?.takeIf { it.isHeld }?.release()
+        wake = null
+    }
+
+    private fun end() {
+        quiet()
+        state.value = emptyList()
+        // A ring already on its way here keeps the service, which Android would otherwise end the app for.
+        if (stopSelfResult(lastStart)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        quiet()
+        state.value = emptyList()
+        live = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_DONE = "app.omnitask.wear.PUNCH_DONE"
+        const val ACTION_SNOOZE = "app.omnitask.wear.PUNCH_SNOOZE"
+        private const val CHANNEL = "punch"
+        private const val NOTIFICATION = 2
+
+        // A little short, so the ring is over, and its screen can open anew, when the phone's next comes ten minutes on.
+        private const val RING_MS = PunchWatch.RING_MINUTES * 60_000L - 10_000L
+
+        private val state = MutableStateFlow<List<PunchWatch.Item>>(emptyList())
+
+        /** The reminders ringing now; the ring screen shows the first and closes when there is none. */
+        val ringing: StateFlow<List<PunchWatch.Item>> = state
+
+        private var live: PunchService? = null
+
+        /** The phone sent something: whatever rings here may be over. */
+        fun recheck() {
+            Handler(Looper.getMainLooper()).post { live?.check() }
+        }
+
+        /** A button for reminder [id]; the id is in the data, so two reminders' buttons stay apart. */
+        fun intent(context: Context, action: String, id: String): Intent =
+            Intent(context, PunchService::class.java).setAction(action).setData(Uri.fromParts("omnitask", id, null))
+    }
+}

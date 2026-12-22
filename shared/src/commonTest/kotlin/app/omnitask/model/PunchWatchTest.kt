@@ -1,0 +1,149 @@
+package app.omnitask.model
+
+import app.omnitask.model.PunchClock.Kind
+import app.omnitask.model.PunchWatch.Plan
+import app.omnitask.model.PunchWatch.Tap
+import app.omnitask.model.PunchWatch.Watch
+import app.omnitask.time.*
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The phone's reminders on the watch (specs/watch-punch/eval.md). */
+class PunchWatchTest {
+    private fun t(s: String) = LocalDateTime.parse("2026-12-23T$s")
+    private val job = PunchClock.Block(t("08:30"), t("16:30"), hasJob = true)
+    private val shift = PunchClock.Block(LocalDateTime.parse("2026-12-24T16:30"), LocalDateTime.parse("2026-12-24T20:30"), endsWithShift = true)
+    private val inId = job.id(Kind.IN)
+    private val none = PunchClock.State()
+
+    private fun phone(state: PunchClock.State, now: LocalDateTime, inAt: LocalDateTime = t("07:30"), last: Plan = Plan(), read: Boolean = true): Plan {
+        val alarms = listOf(PunchClock.Alarm(Kind.IN, job, inAt), PunchClock.Alarm(Kind.OUT, job, t("16:30")))
+        return Plan.of(alarms.filter { !PunchClock.isLogged(it.block, it.kind, state) }, state, 10, last, read, now)
+    }
+
+    /** As the data layer does: only text goes across. */
+    private fun Watch.gets(p: Plan) = received(Plan.parse(p.render()))
+    private val planned = Watch().gets(phone(none, t("06:00")))
+    private val ringing = planned.rangAt(listOf(inId), t("07:30:01"))
+
+    @Test
+    fun ringsOnceForEachTimeWithNoPhone() {
+        assertEquals(t("07:30"), planned.next(t("06:00")))
+        assertEquals(emptyList(), planned.due(t("07:29:59")))
+        assertEquals(listOf(inId), planned.due(t("07:30")).map { it.id })
+        assertFalse(ringing.over(inId, t("07:35")))
+        assertEquals(t("16:30"), ringing.next(t("07:35")), "the same time does not ring again; the punch out does")
+    }
+
+    @Test
+    fun keepsRingingWhenThePhoneRingsToo() {
+        val state = none.showedAt(inId, t("07:30:02"))
+        val w = ringing.gets(phone(state, t("07:30:03"), inAt = t("07:40:02")))
+        assertFalse(w.over(inId, t("07:30:04")))
+        assertEquals(t("07:40:02"), w.next(t("07:30:04")), "the phone rings again in ten minutes, and so does the watch")
+    }
+
+    @Test
+    fun ringsWhenThePhonesNewPlanBeatsTheWatchesOwnAlarm() {
+        val state = none.showedAt(inId, t("07:30"))
+        val w = planned.gets(phone(state, t("07:30:01"), inAt = t("07:40")))
+        assertEquals(listOf(inId), w.due(t("07:30:02")).map { it.id })
+    }
+
+    @Test
+    fun loggedOnThePhoneStopsTheWatch() {
+        val sent = phone(none, t("06:00")).with(none.showedAt(inId, t("07:30")).logged(inId))
+        val w = ringing.gets(sent)
+        assertTrue(w.over(inId, t("07:31")))
+        assertEquals(t("16:30"), w.next(t("07:31")))
+    }
+
+    @Test
+    fun snoozedOnThePhoneStopsTheWatchUntilThen() {
+        val sent = phone(none, t("06:00")).with(none.showedAt(inId, t("07:30")).snooze(inId, t("07:45")))
+        val w = ringing.gets(sent)
+        assertTrue(w.over(inId, t("07:31")))
+        assertEquals(t("07:45"), w.next(t("07:31")))
+    }
+
+    @Test
+    fun loggedOnTheWatchStaysQuietWhileThePhoneDoesNotKnow() {
+        val w = ringing.tapped(Tap(inId, t("07:31")))
+        assertTrue(w.over(inId, t("07:31")))
+        val old = w.gets(phone(none.showedAt(inId, t("07:40")), t("07:40"), inAt = t("07:50")))
+        assertEquals(t("16:30"), old.next(t("07:41")))
+        assertEquals(listOf(inId), PunchWatch.news(old.taps, none, null, t("09:00")).map { it.id })
+        val learned = old.gets(phone(none.logged(inId), t("09:00")))
+        assertEquals(emptyList(), learned.taps)
+    }
+
+    @Test
+    fun snoozedOnTheWatchRingsAgainThen() {
+        val w = ringing.tapped(Tap(inId, t("07:31"), t("07:41")))
+        assertTrue(w.over(inId, t("07:31")))
+        assertEquals(t("07:41"), w.next(t("07:32")))
+        // The phone rang at 07:30 and has not heard of the snooze.
+        val old = w.gets(phone(none.showedAt(inId, t("07:30")), t("07:32"), inAt = t("07:40")))
+        assertEquals(t("07:41"), old.next(t("07:33")))
+        assertFalse(old.rangAt(listOf(inId), t("07:41")).over(inId, t("07:42")), "the snooze tapped before this ring does not end it")
+    }
+
+    @Test
+    fun theLaterSnoozeHoldsOnBoth() {
+        val tap = Tap(inId, t("07:31"), t("07:41"))
+        val phone = none.showedAt(inId, t("07:30")).snooze(inId, t("07:55"))
+        val w = ringing.tapped(tap).gets(phone(none, t("06:00")).with(phone))
+        assertEquals(t("07:55"), w.next(t("07:36")))
+        assertEquals(emptyList(), PunchWatch.news(w.taps, phone, null, t("07:36")))
+    }
+
+    @Test
+    fun anOldTapSentAgainChangesNothing() {
+        val snooze = Tap(inId, t("07:31"), t("07:41"))
+        assertEquals(listOf(snooze), PunchWatch.news(listOf(snooze), none, null, t("07:32")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(snooze), none, null, t("07:50")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(snooze), none.snooze(inId, t("08:00")), null, t("07:35")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(snooze, Tap(inId, t("07:31"))), none.logged(inId), null, t("07:35")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(Tap("nonsense", t("07:31"))), none, null, t("07:35")))
+    }
+
+    @Test
+    fun aPlanThatCouldNotReadTheCalendarsKeepsTheShifts() {
+        val last = Plan(listOf(PunchWatch.Item(shift.id(Kind.IN), shift.start.minusHours(1), shift.end, null, shift)))
+        val now = t("06:00")
+        assertTrue(shift.id(Kind.IN) in phone(none, now, last = last, read = false).items.map { it.id })
+        assertFalse(shift.id(Kind.IN) in phone(none, now, last = last, read = true).items.map { it.id })
+        assertFalse(shift.id(Kind.IN) in phone(none.logged(shift.id(Kind.IN)), now, last = last, read = false).items.map { it.id })
+    }
+
+    @Test
+    fun aTryRingsEachTimeAndATapOnAnEarlierOneLeavesItAlone() {
+        fun trial(at: LocalDateTime) = PunchWatch.Item("punch-test-in", at, at.plusMinutes(10), null, job)
+        val first = Watch().received(Plan(listOf(trial(t("12:00"))))).rangAt(listOf("punch-test-in"), t("12:00"))
+        val tap = Tap("punch-test-in", t("12:00:05"))
+        val second = first.tapped(tap).received(Plan(listOf(trial(t("12:01")))))
+        assertTrue(first.tapped(tap).over("punch-test-in", t("12:00:06")))
+        assertEquals(t("12:01"), second.next(t("12:00:50")))
+        assertEquals(listOf(tap), PunchWatch.news(listOf(tap), none, trial(t("12:00")), t("12:00:06")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(tap), none, trial(t("12:01")), t("12:00:50")))
+        assertEquals(Kind.IN, trial(t("12:00")).kind)
+    }
+
+    @Test
+    fun stopsForGoodWhenTheRoundIsOver() {
+        assertNull(Watch(Plan(planned.plan.items.filter { it.id == inId })).next(t("16:30")))
+        assertTrue(ringing.over(inId, t("16:30")))
+    }
+
+    @Test
+    fun whatTheWatchKeepsReadsBack() {
+        val w = ringing.tapped(Tap(inId, t("07:31"), t("07:41"))).tapped(Tap(job.id(Kind.OUT), t("16:31")))
+        assertEquals(w, Watch.parse(w.render()))
+        assertEquals(Watch(), Watch.parse(null))
+        assertEquals(planned, Watch.parse(planned.render() + "\nalarm broken\ntap x\nrang y z"))
+    }
+}
