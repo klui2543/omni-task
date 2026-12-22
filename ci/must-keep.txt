@@ -64,3 +64,9 @@
 บุ๊กมาร์ก: หน้าโฟลเดอร์ลิงก์ | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | fun BookmarksSheet(
 บุ๊กมาร์ก: ติ๊กว่าดูแล้ว | app/src/main/java/app/omnitask/ui/TaskViewModel.kt | fun toggleBookmark(
 บุ๊กมาร์ก: ลิงก์ที่ตั้งวันขึ้นปฏิทิน | app/src/main/java/app/omnitask/ui/ViewModes.kt | Bookmarks.onDay(
+# Klui เลือก 22 ธ.ค. "หน้ารายการทั้งหมด": แตะหัววิดเจ็ตเลยกำหนดเปิดหน้ารายการ แตะชื่องานเปิดงานนั้น
+วิดเจ็ตเลยกำหนด: แตะหัวเปิดหน้ารายการ | app/src/main/java/app/omnitask/widget/OverdueWidget.kt | open(context, MainActivity.ACTION_OVERDUE)
+วิดเจ็ตเลยกำหนด: แตะชื่องานเปิดงานนั้น | app/src/main/java/app/omnitask/widget/OverdueWidget.kt | actionStartActivity(taskIntent(context, late.task))
+# Klui 22 ธ.ค. "Why no pencil in the calendar view? Do it"
+บุ๊กมาร์ก: ปุ่มดินสอเปิดหน้าแก้ | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | fun BookmarkEditSheet(
+บุ๊กมาร์ก: ปุ่มดินสอในแถวลิงก์ของปฏิทิน | app/src/main/java/app/omnitask/ui/ViewModes.kt | BookmarkEditSheet(editingLink

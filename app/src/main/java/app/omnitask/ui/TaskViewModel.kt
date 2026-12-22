@@ -33,6 +33,7 @@ import app.omnitask.drive.sameName
 import app.omnitask.model.Countdown
 import app.omnitask.model.DateBucket
 import app.omnitask.model.Focus
+import app.omnitask.model.GroupBy
 import app.omnitask.model.NextThing
 import app.omnitask.model.Folders
 import app.omnitask.model.GroupMove
@@ -91,6 +92,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import app.omnitask.model.TaskKind
 import app.omnitask.model.CustomKind
+import app.omnitask.model.TaskAsk
 import app.omnitask.model.TaskQuery
 import app.omnitask.notify.CalendarEvent
 import app.omnitask.model.Task
@@ -235,6 +237,10 @@ data class UiState(
     val calendarDay: LocalDate? = null,
     /** Whether the calendar should bring [calendarDay]'s list into view: when the widget opened the day, not when a page closed. */
     val calendarReveal: Boolean = false,
+    /** The overdue widget's head asked for the task list; the Tasks tab takes it and clears it. */
+    val overdueAsk: Boolean = false,
+    /** A row of the overdue widget asked for this task's details. */
+    val taskAsk: TaskAsk? = null,
     /** The Tasks tab's view (null: the list) and the calendar's span, kept while the app is open, not saved. */
     val tasksLayout: Mode? = null,
     /** Whether the Timeline shows Google Calendar events; kept on this phone. */
@@ -2126,7 +2132,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** Writes the Tasks tab's view and filters down, so the tab opens as it was left. */
     private fun keepTasksView() {
         val s = _state.value
-        prefs.edit().putString(KEY_TASKS_QUERY, s.query.encodeView()).putString(KEY_TASKS_LAYOUT, keptLayout?.name ?: "").apply()
+        prefs.edit().putString(KEY_TASKS_QUERY, keptView(s.query)).putString(KEY_TASKS_LAYOUT, keptLayout?.name ?: "").apply()
+    }
+
+    /** The filters the overdue widget's list stepped over, and the query it shows instead (both as [TaskQuery.encodeView]). */
+    private var steppedOver: Pair<String, String>? = null
+
+    /** [query] as it is written down: while it is still the widget's list, the owner's own filters stay the kept ones. */
+    private fun keptView(query: TaskQuery): String {
+        val now = query.encodeView()
+        val over = steppedOver ?: return now
+        if (now == over.second) return over.first
+        steppedOver = null
+        return now
     }
 
     /** The view the owner chose last; a calendar opened only to show a date (keep = false) does not replace it. */
@@ -3832,6 +3850,22 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     fun requestCalendar(day: LocalDate?, reveal: Boolean = false) = _state.update { it.copy(calendarDay = day, calendarReveal = reveal) }
 
+    fun requestOverdue(on: Boolean) = _state.update { it.copy(overdueAsk = on) }
+
+    fun requestTask(ask: TaskAsk?) = _state.update { it.copy(taskAsk = ask) }
+
+    /**
+     * The whole task list with the overdue group open at the top, for the overdue widget (owner, 2026-12-22). The view
+     * and the filters kept for next time stay as they were: only what shows now changes.
+     */
+    fun showOverdueList() {
+        setTasksLayout(null, keep = false)
+        val own = _state.value.query
+        val all = own.cleared().copy(groupBy = GroupBy.DATE)
+        steppedOver = keptView(own) to all.encodeView()
+        _state.update { it.copy(query = all, foldedGroups = it.foldedGroups - (GroupBy.DATE.name + ":" + DateBucket.OVERDUE.label)) }
+    }
+
     fun setTimelineEvents(on: Boolean) {
         _state.update { it.copy(timelineEvents = on) }
         prefs.edit().putBoolean(KEY_TIMELINE_EVENTS, on).apply()
@@ -5193,10 +5227,18 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val edited = parsed.copy(
             filePath = task.filePath, fileUri = task.fileUri, lineIndex = task.lineIndex, notes = task.notes, parent = task.parent, list = task.list,
         )
-        fun List<Task>.swap() = map { if (it.key == task.key) edited else it }
+        // A read since then may have moved the line and put another task in its place: the line itself says which it is.
+        val all = _state.value.let { it.tasks + it.parked + it.listItems }
+        val moved = if (all.any { it.key == task.key && it.raw == task.raw }) null else all.filter { it.fileUri == task.fileUri && it.raw == task.raw }.singleOrNull()
+        val shown = if (moved == null) edited else edited.copy(lineIndex = moved.lineIndex)
+        val at = moved?.key ?: task.key
+        // Neither the line nor its title is there: another task's place, left alone until the note is read back.
+        fun List<Task>.swap() = map { if (it.key == at && (it.raw == task.raw || it.title == task.title)) shown else it }
         // From here the screen is ahead of the vault: a full load already running must not put the old line back.
         edits++
-        _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap()) }
+        _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap(),
+            // The task a widget opened is followed by its line, so an edit made in its sheet goes with it.
+            taskAsk = it.taskAsk?.let { a -> if (a.shown != null && a.raw == task.raw) a.copy(key = at, raw = raw) else a }) }
     }
 
     private fun edit(task: Task, onSaved: (() -> Unit)? = null, onFailed: (() -> Unit)? = null, transform: (String) -> String) {

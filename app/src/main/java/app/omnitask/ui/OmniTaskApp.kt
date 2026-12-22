@@ -72,6 +72,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.omnitask.model.TaskAsk
 import app.omnitask.model.Lang
 import app.omnitask.model.UrgentRule
 import app.omnitask.model.tr
@@ -135,6 +137,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     var adding by remember { mutableStateOf<QuickAddRequest?>(null) }
+    // A new sheet for each task a widget opens, so a question left open in the sheet before never acts on this task.
+    var sheetTurn by remember { mutableIntStateOf(0) }
     var bookmarksOpen by rememberSaveable { mutableStateOf(false) }
 
     // Holding + records tasks by voice; the mic is asked for the first time.
@@ -187,6 +191,53 @@ fun OmniTaskApp(vm: TaskViewModel) {
         if (state.calendarDay != null) {
             leavePages()
             screen = Screen.TASKS
+        }
+    }
+
+    // The overdue widget's head asked for the list: go to the Tasks tab, which shows it and clears the request.
+    LaunchedEffect(state.overdueAsk) {
+        if (state.overdueAsk) {
+            leavePages()
+            editingKey = null
+            bookmarksOpen = false
+            screen = Screen.TASKS
+        }
+    }
+
+    // A row of the overdue widget asked for its task. It opens from the kept copy at once, and is looked up again when
+    // the notes are read: a line added on another device since would leave the sheet on the task that took its place.
+    LaunchedEffect(state.taskAsk, state.allTasks, state.parked, state.tasksRead, state.loading) {
+        // The state as it is now, not as it was drawn: a title being typed is written as the sheet moves, just before this.
+        val now = vm.state.value
+        val ask = now.taskAsk ?: return@LaunchedEffect
+        val settled = now.tasksRead && !now.loading
+        val found = ask.find(now.allTasks + now.parked)
+        fun gone() = tr("ไม่พบงานนี้แล้ว อาจเสร็จหรือถูกย้ายไป", "This task is no longer there. It may be done or moved.")
+        when {
+            ask.shown == null -> {
+                if (found != null) {
+                    leavePages()
+                    bookmarksOpen = false
+                    sheetTurn++
+                    editingKey = found.key
+                    vm.requestTask(if (settled) null else TaskAsk(found.key, found.raw, shown = found.key))
+                } else if (settled) {
+                    vm.showMessage(gone())
+                    vm.requestTask(null)
+                }
+            }
+            // Closed, or another task opened from it, meanwhile: nothing left to follow.
+            editingKey != ask.shown -> vm.requestTask(null)
+            found != null -> {
+                editingKey = found.key
+                vm.requestTask(if (settled) null else TaskAsk(found.key, found.raw, shown = found.key))
+            }
+            // Gone from the notes: closed, rather than left on the task that now stands on its line.
+            else -> {
+                editingKey = null
+                vm.showMessage(gone())
+                vm.requestTask(null)
+            }
         }
     }
 
@@ -284,7 +335,10 @@ fun OmniTaskApp(vm: TaskViewModel) {
         )
     }
 
-    val editing = state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
+    // A task just opened from a widget is followed by its line, not its place, from the very frame the notes are read:
+    // for one frame the place could hold another task, and a title being typed would be written on the wrong one.
+    val asked = state.taskAsk?.takeIf { it.shown != null && it.shown == editingKey }
+    val editing = if (asked != null) asked.find(state.allTasks + state.parked) else state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
 
     val fullPage = remember { mutableIntStateOf(0) }
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
@@ -379,7 +433,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         if (wide && twoPane && editing != null) {
             Box(Modifier.width(400.dp).fillMaxHeight().background(C.card).statusBarsPadding()) {
                 CompositionLocalProvider(LocalPane provides true) {
-                    EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open)
+                    key(sheetTurn) { EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open) }
                 }
             }
         }
@@ -433,7 +487,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     }
 
     if (editing != null && !(wide && twoPane)) {
-        EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open)
+        key(sheetTurn) { EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open) }
     }
     // Waits for the tasks to load, so opening from the notification never shows an empty deck first.
     if (state.askStuck && state.tasks.isNotEmpty()) StuckDeck(state, vm, onOpen = open) { vm.requestStuck(false) }

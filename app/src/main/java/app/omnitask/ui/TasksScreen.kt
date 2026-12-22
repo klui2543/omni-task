@@ -25,7 +25,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,6 +138,7 @@ fun TasksScreen(
     }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var searching by remember { mutableStateOf(q.text.isNotEmpty()) }
+    val listState = rememberLazyListState()
     // Opening search puts the cursor in the field, so finding a task is one tap and then typing.
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
@@ -142,6 +146,29 @@ fun TasksScreen(
     val showingResults = searching && q.text.isNotBlank()
     // After an event in the results was tapped: the search to go back to, the event, and the view that was open.
     var backTo by remember { mutableStateOf<Triple<String, CalendarEvent, Mode?>?>(null) }
+    var onTop by remember { mutableStateOf(false) }
+    // The overdue widget asked for the list. After the effect above, so a tab just opened ends on the list, not on the calendar.
+    LaunchedEffect(state.overdueAsk) {
+        if (state.overdueAsk) {
+            searching = false
+            backTo = null
+            sheet = null
+            vm.showOverdueList()
+            listState.requestScrollToItem(0)
+            onTop = true
+            vm.requestOverdue(false)
+        }
+    }
+    // The notes are read again as the app comes back: an overdue group new since then (the app stood open overnight)
+    // goes in above the first group, and the list would stay on that one. Until read, and unless scrolled, stay on top.
+    LaunchedEffect(onTop) {
+        if (onTop) listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) onTop = false }
+    }
+    LaunchedEffect(onTop, state.tasks, state.today, state.loading) {
+        if (!onTop) return@LaunchedEffect
+        listState.requestScrollToItem(0)
+        if (!state.loading) onTop = false
+    }
     val openEvent: (CalendarEvent) -> Unit = { e ->
         backTo = Triple(q.text, e, layout)
         searching = false
@@ -233,7 +260,7 @@ fun TasksScreen(
 
     val mode = layout
     if (mode == null && !searching && pager == null) {
-        TaskList(state, vm, onOpen, header)
+        TaskList(listState, state, vm, onOpen, header)
     } else {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -244,9 +271,9 @@ fun TasksScreen(
                     if (showingResults) {
                         SearchResults(state, vm, q.text, onOpen, openEvent)
                     } else if (pager != null) {
-                        if (pagesReady) TaskPages(pager, state, vm, onOpen, onSecretary)
+                        if (pagesReady) TaskPages(pager, listState, state, vm, onOpen, onSecretary)
                     } else if (mode == null) {
-                        TaskList(state, vm, onOpen, null)
+                        TaskList(listState, state, vm, onOpen, null)
                     } else {
                         // Every view honours the same filters as the list. Kanban shows all statuses as its columns,
                         // so the status filter only narrows the other views, and only when it differs from the default.
@@ -311,7 +338,7 @@ private fun pagesItself(m: Mode?, span: CalendarSpan) = m == Mode.KANBAN || m ==
  * drag that starts at a screen edge ([edgeSwipe]) moves the pages instead.
  */
 @Composable
-private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit) {
+private fun TaskPages(pager: PagerState, listState: LazyListState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit) {
     val q = state.query
     val scope = rememberCoroutineScope()
     // True while the layout is moving the pager, so those settles are not mistaken for the user's own swipe.
@@ -359,7 +386,7 @@ private fun TaskPages(pager: PagerState, state: UiState, vm: TaskViewModel, onOp
             return@HorizontalPager
         }
         val m = TASK_PAGES[page - FIRST_VIEW_PAGE]
-        if (m == null) TaskList(state, vm, onOpen, null) else ViewBody(m, state, pool, narrowed, vm, onOpen)
+        if (m == null) TaskList(listState, state, vm, onOpen, null) else ViewBody(m, state, pool, narrowed, vm, onOpen)
     }
 }
 
@@ -428,7 +455,7 @@ private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge:
     }
 
 @Composable
-private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, header: (@Composable () -> Unit)?) {
+private fun TaskList(listState: LazyListState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, header: (@Composable () -> Unit)?) {
     val q = state.query
     // The date grouping lays the calendar's events among the tasks of each day, like the home widget (owner,
     // 2026-12-21: "ข1"); with a filter or search on, or another grouping, it is the tasks alone as before.
@@ -440,6 +467,7 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 760.dp).fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = if (header != null) 14.dp else 4.dp, bottom = NavClearance + FabClearance),
             verticalArrangement = Arrangement.spacedBy(if (NewLook.on) 18.dp else 10.dp),
         ) {

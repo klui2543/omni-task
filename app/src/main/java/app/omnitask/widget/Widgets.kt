@@ -115,6 +115,15 @@ internal fun open(context: Context, action: String? = null) = actionStartActivit
         .setData(android.net.Uri.parse("omnitask://widget/${action ?: "open"}")),
 )
 
+/** Opens the app on [task]'s details. Its own data, so each row's PendingIntent stays separate. */
+internal fun taskIntent(context: Context, task: Task): Intent =
+    Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(MainActivity.EXTRA_ACTION, MainActivity.ACTION_TASK)
+        .putExtra(MainActivity.EXTRA_TASK_KEY, task.key)
+        .putExtra(MainActivity.EXTRA_TASK_RAW, task.raw)
+        .setData(android.net.Uri.parse("omnitask://widget/task/" + android.net.Uri.encode(task.key)))
+
 /**
  * A colour from the app's palette for widgets: the chosen palette, and with "follow the system" a pair the
  * launcher switches between in light and dark mode.

@@ -365,6 +365,9 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     // How days show their work, set on the frames and emoji page; read again when that page closes.
     val style = remember(state.month) { MonthMarksStore.cellStyle(context) }
     val emojiSize = remember(state.month) { MonthMarksStore.emojiSize(context) }
+    // The link whose pencil was tapped; its edit page is the bookmarks' own.
+    var editingLink by rememberSaveable { mutableStateOf<String?>(null) }
+    BookmarkEditSheet(editingLink, state, vm) { editingLink = null }
     // A saved link with a day is on the calendar that day (owner, 2026-12-22); one with no day stays in the bookmarks.
     fun linksOn(d: LocalDate) = Bookmarks.onDay(state.bookmarks, d)
     val tasksAndEvents = MonthData.work(days, first, ::tasksOn, ::eventsOn, state.today, colorOf = { CalendarStyles.color(it)?.toArgb() })
@@ -471,7 +474,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                         }
                     }
                     ts.forEachIndexed { i, t -> Box(Modifier.row(ev.size + i)) { TaskRow(t, state.today, { vm.toggleDone(t) }, { onOpen(t) }, compact = true) } }
-                    ls.forEachIndexed { i, l -> Box(Modifier.row(ev.size + ts.size + i)) { LinkRow(l, { vm.toggleBookmark(l) }) } }
+                    ls.forEachIndexed { i, l -> Box(Modifier.row(ev.size + ts.size + i)) { LinkRow(l, { vm.toggleBookmark(l) }, onEdit = { editingLink = l.key }) } }
                     Box(Modifier.height(6.dp))
                 }
             }

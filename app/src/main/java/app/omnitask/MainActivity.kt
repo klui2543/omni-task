@@ -27,6 +27,7 @@ import app.omnitask.model.Behavior
 import app.omnitask.model.Lang
 import app.omnitask.model.load
 import app.omnitask.model.Shared
+import app.omnitask.model.TaskAsk
 import app.omnitask.ui.OmniTaskApp
 import app.omnitask.ui.OmniTheme
 import app.omnitask.ui.MonthRequest
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
                         // Only its buttons close it, so a stray tap does not lose the report before it is copied.
                         CrashDialog(report, closeOutside = false) {
                             CrashLog.clear(this@MainActivity)
+                            tapWaits = true
                             recreate()
                         }
                     }
@@ -79,7 +81,8 @@ class MainActivity : ComponentActivity() {
             }
             OmniTheme { OmniTaskApp(viewModel) }
         }
-        handle(intent)
+        handle(intent, again = savedInstanceState != null && !tapWaits)
+        tapWaits = false
         CrashLog.read(this)?.let { viewModel.showCrash(it) }
     }
 
@@ -93,7 +96,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Widgets and notifications open the app with an action: type a task, say it, go to the assistant, or note stuck tasks. */
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, again: Boolean = false) {
         // Opened from a task reminder: noted in the behavior log, so the assistant learns which reminders work.
         intent?.getStringExtra(EXTRA_REMINDED)?.let { raw ->
             TaskLine.parse(raw)?.let { BehaviorLog.record(this, Behavior.of(Behavior.OPEN, it, LocalDateTime.now(), BehaviorLog.SRC)) }
@@ -105,6 +108,9 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             return
         }
+        // The app made again after the system closed it ([again]), or opened from Recents: Android hands over the old
+        // tap, which is done with.
+        val replayed = again || (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         when (intent?.getStringExtra(EXTRA_ACTION)) {
             ACTION_ADD -> viewModel.requestQuickAdd(QuickAddRequest())
             ACTION_VOICE -> viewModel.requestQuickAdd(QuickAddRequest(voice = true))
@@ -125,12 +131,21 @@ class MainActivity : ComponentActivity() {
                     intent.getBooleanExtra(EXTRA_PICK, false),
                 ),
             )
+            ACTION_OVERDUE -> if (!replayed) viewModel.requestOverdue(true)
+            ACTION_TASK -> {
+                val key = intent.getStringExtra(EXTRA_TASK_KEY)
+                val raw = intent.getStringExtra(EXTRA_TASK_RAW)
+                if (!replayed && key != null && raw != null) viewModel.requestTask(TaskAsk(key, raw))
+            }
             else -> return
         }
         intent.removeExtra(EXTRA_ACTION)
     }
 
     companion object {
+        /** The app is made again after its crash report closed: the tap that opened it has not been handled yet. */
+        private var tapWaits = false
+
         const val EXTRA_ACTION = "app.omnitask.ACTION"
         const val EXTRA_REMINDED = "app.omnitask.REMINDED"
         const val ACTION_ADD = "add"
@@ -144,6 +159,12 @@ class MainActivity : ComponentActivity() {
         const val ACTION_MONTH = "month"
         /** From the month widget: the Tasks tab's calendar at [EXTRA_DAY], that day's work listed. */
         const val ACTION_CALENDAR = "calendar"
+        /** From the overdue widget's head: the Tasks tab's list, the overdue group on top. */
+        const val ACTION_OVERDUE = "overdue"
+        /** From a row of the overdue widget: that task's details, by [EXTRA_TASK_KEY] and [EXTRA_TASK_RAW]. */
+        const val ACTION_TASK = "task"
+        const val EXTRA_TASK_KEY = "app.omnitask.TASK_KEY"
+        const val EXTRA_TASK_RAW = "app.omnitask.TASK_RAW"
         const val EXTRA_DAY = "app.omnitask.DAY"
         /** With [ACTION_CALENDAR]: false opens the month view as it is, without scrolling down to the day's list. */
         const val EXTRA_REVEAL = "app.omnitask.REVEAL"

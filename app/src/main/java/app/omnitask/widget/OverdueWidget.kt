@@ -17,6 +17,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -32,6 +33,7 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.unit.ColorProvider
+import app.omnitask.MainActivity
 import app.omnitask.R
 import app.omnitask.model.DayPlan
 import app.omnitask.model.tr
@@ -39,8 +41,8 @@ import app.omnitask.model.tr
 /**
  * The overdue list on the home screen (owner picked W1, 2026-12-21): the work [DayPlan.lateTasks] returns, the same set
  * the Today widget and the Focus card count, oldest first. The circle ticks a task through [TickAction] (the Today
- * widget's way), the title opens the app, and rows are 40 dp tall (44 with their gap) so a thumb hits them. It never scrolls (in a launcher stack
- * a swipe changes the widget), so what does not fit is one line that opens the app.
+ * widget's way), the title opens that task, the head opens the app's task list with overdue on top, and rows are 40 dp tall (44 with their gap) so a thumb hits them. It never scrolls (in a launcher stack
+ * a swipe changes the widget), so what does not fit is one line that opens that list too.
  */
 class OverdueWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -60,7 +62,7 @@ class OverdueWidget : GlanceAppWidget() {
             Column(
                 GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(cp { it.card }).padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
             ) {
-                Row(GlanceModifier.fillMaxWidth().height(HEADER.dp).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
+                Row(GlanceModifier.fillMaxWidth().height(HEADER.dp).clickable(open(context, MainActivity.ACTION_OVERDUE)), verticalAlignment = Alignment.CenterVertically) {
                     Label(tr("เลยกำหนด", "Overdue"), cp { it.red }, 15.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp))
                     Spacer(GlanceModifier.defaultWeight())
                     // The count is a red pill with white text (the mock the owner picked).
@@ -71,14 +73,14 @@ class OverdueWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.width(4.dp))
                 }
                 if (late.isEmpty()) {
-                    Box(GlanceModifier.fillMaxSize().clickable(open(context)), contentAlignment = Alignment.Center) {
+                    Box(GlanceModifier.fillMaxSize().clickable(open(context, MainActivity.ACTION_OVERDUE)), contentAlignment = Alignment.Center) {
                         Label(tr("ไม่มีงานเลยกำหนด", "Nothing overdue"), cp { it.faint }, 13.sp)
                     }
                 } else {
                     Column(GlanceModifier.fillMaxWidth()) {
                         late.take(shown).forEach { OverdueRow(context, it) }
                         if (late.size > shown) {
-                            Box(GlanceModifier.fillMaxWidth().height(MORE.dp).padding(start = 4.dp).clickable(open(context)), contentAlignment = Alignment.CenterStart) {
+                            Box(GlanceModifier.fillMaxWidth().height(MORE.dp).padding(start = 4.dp).clickable(open(context, MainActivity.ACTION_OVERDUE)), contentAlignment = Alignment.CenterStart) {
                                 Label(tr("อีก ${late.size - shown} งาน แตะเพื่อเปิดในแอป", "${late.size - shown} more, tap to open the app"), cp { it.accentText }, 12.sp)
                             }
                         }
@@ -100,13 +102,13 @@ class OverdueWidget : GlanceAppWidget() {
     }
 }
 
-/** One overdue task on a raised rounded row: a 3 dp bar, the ring to tick it, the title (opens the app), how late on the right. */
+/** One overdue task on a raised rounded row: a 3 dp bar, the ring to tick it, the title (opens the task), how late on the right. */
 @Composable
 private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
     // One day late is amber, longer is red (owner's mock); the bar, the ring and the "late" text share the colour.
     val tone = if (late.days <= 1) cp { it.amber } else cp { it.red }
     Box(GlanceModifier.fillMaxWidth().height(44.dp).padding(bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }).clickable(open(context)), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }).clickable(actionStartActivity(taskIntent(context, late.task))), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
             Box(
