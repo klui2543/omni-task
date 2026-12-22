@@ -313,10 +313,15 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     var shown by rememberSaveable { mutableStateOf(state.today.yearMonth.toString()) }
     val month = YearMonth.parse(shown)
     LaunchedEffect(month) { vm.loadMonth(month.firstDay()) }
+    // For the owner's phone: when the month calendar is on screen, to read next to the frames page's lines.
+    LaunchedEffect(Unit) { app.omnitask.widget.WidgetLog.add("month calendar drawn: ${month} selected $sel") }
     val listState = rememberLazyListState()
     val trayHooks = LocalTrayHooks.current
     if (trayHooks != null) {
-        val pencilNow by rememberUpdatedState({ vm.requestMonth(MonthRequest(sel, pick = true)) })
+        val pencilNow by rememberUpdatedState({
+            app.omnitask.widget.WidgetLog.add("month page: pencil tapped, day $sel")
+            vm.requestMonth(MonthRequest(sel, pick = true))
+        })
         DisposableEffect(trayHooks) {
             trayHooks.pencil = { pencilNow() }
             onDispose { trayHooks.pencil = null }

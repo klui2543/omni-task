@@ -85,7 +85,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import app.omnitask.widget.WidgetLog
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -284,10 +286,14 @@ fun OmniTaskApp(vm: TaskViewModel) {
         }
     }
 
-    // The frames and emoji page, from the month widget or the calendar's pencil; closing it lands on the calendar.
-    state.month?.let { r ->
-        MonthScreen(r, state) { day -> vm.requestCalendar(day); vm.requestMonth(null) }
-        return
+    // The frames and emoji page, from the month widget or the calendar's pencil, is drawn over the tabs at the end of
+    // this function, which stay where they are: leaving them made the Tasks tab start again from nothing when the page
+    // closed, and in the owner's clip (2026-12-22) the calendar did not come back. It goes before the pages below.
+    val monthAsk = state.month
+    WidgetLog.attach(LocalContext.current)
+    LaunchedEffect(monthAsk) {
+        WidgetLog.add("month page: request is now ${monthAsk?.let { "${it.day} pick=${it.pick}" } ?: "none"}")
+        if (monthAsk != null) { notifyOpen = false; settingsOpen = false }
     }
 
     if (notifyOpen) {
@@ -538,6 +544,19 @@ fun OmniTaskApp(vm: TaskViewModel) {
     }
     if (bookmarksOpen) BookmarksSheet(state, vm) { bookmarksOpen = false }
     VoiceSheet(voice, vm)
+    // Over everything, with a solid back that takes every touch, so nothing under it hears a tap meant for the page.
+    monthAsk?.let { r ->
+        Box(
+            Modifier.fillMaxSize().background(C.bg).pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            },
+        ) {
+            MonthScreen(r, state) { day ->
+                WidgetLog.add("month page: closed at $day")
+                vm.requestCalendar(day); vm.requestMonth(null)
+            }
+        }
+    }
 }
 
 /**
