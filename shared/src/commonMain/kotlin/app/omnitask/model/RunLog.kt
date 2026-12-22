@@ -44,18 +44,23 @@ object RunLog {
     fun path(month: String) = "$DIR/นาฬิกา $month.md"
 
     /**
-     * The same run from two apps is one: of runs that overlap the longest stands, or one at least half as long
-     * that tells more. A short piece a phone noticed by itself never takes the place of the whole run.
+     * The same run from two apps is one: of runs that overlap the longest stands, or one about as long (four fifths)
+     * that tells more. A session with no distance, heart rate or cadence stands only where no other run does, however long.
      */
     fun distinct(runs: List<WatchRun>): List<WatchRun> {
-        val left = runs.sortedWith(compareByDescending<WatchRun> { it.seconds }.thenBy { it.start }).toMutableList()
+        fun told(r: WatchRun) = listOfNotNull(r.meters, r.avgHr, r.cadence).size
+        fun meet(a: WatchRun, b: WatchRun) = a === b || a.start < b.end && b.start < a.end
         val kept = ArrayList<WatchRun>()
+        val longestFirst = runs.sortedWith(compareByDescending<WatchRun> { it.seconds }.thenBy { it.start })
+        val (telling, bare) = longestFirst.partition { told(it) > 0 }
+        val left = telling.toMutableList()
         while (left.isNotEmpty()) {
             val longest = left.first()
-            val same = left.filter { it === longest || it.start < longest.end && longest.start < it.end }
-            kept += same.filter { it.seconds * 2 >= longest.seconds }.maxBy { listOfNotNull(it.meters, it.avgHr, it.cadence).size }
+            val same = left.filter { meet(it, longest) }
+            kept += same.filter { it.seconds * 5 >= longest.seconds * 4 }.maxBy { told(it) }
             left.removeAll(same)
         }
+        for (r in bare) if (kept.none { meet(it, r) }) kept += r
         return kept.sortedBy { it.start }
     }
 

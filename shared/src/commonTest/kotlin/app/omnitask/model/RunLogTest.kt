@@ -75,6 +75,8 @@ class RunLogTest {
         val whole = run.copy(cadence = null)
         val piece = WatchRun(at(20, 5, 40), at(20, 5, 52), 720, 1500.0, 130, 140, 160)
         assertEquals(listOf(whole), RunLog.distinct(listOf(piece, whole)))
+        val half = WatchRun(at(20, 5, 58), at(20, 6, 30), 1900, 4100.0, 140, 150, 160)
+        assertEquals(listOf(whole), RunLog.distinct(listOf(half, whole)))
     }
 
     @Test
@@ -82,6 +84,10 @@ class RunLogTest {
         val watch = WatchRun(at(20, 5, 30), at(20, 6, 10), 2400, 5100.0, 131, 146, 160)
         val bare = WatchRun(at(20, 5, 20), at(20, 6, 15), 3300)
         assertEquals(listOf(watch), RunLog.distinct(listOf(bare, watch)))
+        // However long it is, and over two runs at once.
+        val second = watch.copy(start = at(20, 6, 20), end = at(20, 6, 50), seconds = 1800)
+        val long = WatchRun(at(20, 5, 0), at(20, 7, 30), 9000)
+        assertEquals(listOf(watch, second), RunLog.distinct(listOf(long, second, watch)))
     }
 
     @Test
