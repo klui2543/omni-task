@@ -30,12 +30,14 @@ import kotlinx.datetime.LocalDateTime
 class PunchService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         PunchBell.words()
         live = this
+        lastStart = startId
         val id = intent?.data?.schemeSpecificPart
         if (id != null) {
             val until = LocalDateTime.now().plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())
@@ -59,7 +61,7 @@ class PunchService : Service() {
     private fun ring() {
         quiet()
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:punch").apply { acquire(RING_MS + 60_000L) }
-        Buzz.start(this, this)
+        Buzz.start(this, this, pastScreenOff = true)
         handler.postDelayed(::end, RING_MS)
     }
 
@@ -115,8 +117,8 @@ class PunchService : Service() {
     private fun end() {
         quiet()
         state.value = emptyList()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // A ring already on its way here keeps the service, which Android would otherwise end the app for.
+        if (stopSelfResult(lastStart)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     override fun onDestroy() {
@@ -131,7 +133,9 @@ class PunchService : Service() {
         const val ACTION_SNOOZE = "app.omnitask.wear.PUNCH_SNOOZE"
         private const val CHANNEL = "punch"
         private const val NOTIFICATION = 2
-        private const val RING_MS = PunchWatch.RING_MINUTES * 60_000L
+
+        // A little short, so the ring is over, and its screen can open anew, when the phone's next comes ten minutes on.
+        private const val RING_MS = PunchWatch.RING_MINUTES * 60_000L - 10_000L
 
         private val state = MutableStateFlow<List<PunchWatch.Item>>(emptyList())
 

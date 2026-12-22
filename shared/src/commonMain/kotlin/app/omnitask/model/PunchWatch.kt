@@ -118,9 +118,11 @@ object PunchWatch {
         private fun nextOf(i: Item): LocalDateTime? {
             val tap = tapOn(i)
             if (tap != null && tap.until == null) return null
+            // Snoozed on the phone to a later time than here: the phone's holds, as [news] has it there.
+            val until = tap?.until?.takeUnless { i.shown == null && i.at > it }
             val last = rang[i.id]
-            return listOfNotNull(i.shown, i.at, tap?.until)
-                .filter { tap?.until == null || it >= tap.until }
+            return listOfNotNull(i.shown, i.at, until)
+                .filter { until == null || it >= until }
                 .filter { last == null || it > last.plusSeconds(SKEW_SECONDS) }
                 .minOrNull()?.takeIf { it < i.until }
         }

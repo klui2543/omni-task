@@ -93,6 +93,15 @@ class PunchWatchTest {
     }
 
     @Test
+    fun theLaterSnoozeHoldsOnBoth() {
+        val tap = Tap(inId, t("07:31"), t("07:41"))
+        val phone = none.showedAt(inId, t("07:30")).snooze(inId, t("07:55"))
+        val w = ringing.tapped(tap).gets(phone(none, t("06:00")).with(phone))
+        assertEquals(t("07:55"), w.next(t("07:36")))
+        assertEquals(emptyList(), PunchWatch.news(w.taps, phone, null, t("07:36")))
+    }
+
+    @Test
     fun anOldTapSentAgainChangesNothing() {
         val snooze = Tap(inId, t("07:31"), t("07:41"))
         assertEquals(listOf(snooze), PunchWatch.news(listOf(snooze), none, null, t("07:32")))

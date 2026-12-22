@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -13,7 +14,8 @@ import android.os.VibratorManager
 
 /**
  * The watch's one vibrator, shared by the wake alarm and the punch reminder: it stops when the last of them
- * is off. Android stops an app's vibration when the screen is put to sleep (a palm on the watch), so it starts again then.
+ * is off. Android stops an app's vibration when the screen is put to sleep (a palm on the watch), so it starts again then
+ * for an owner that asks for it.
  */
 object Buzz {
     val ALARM: AudioAttributes = AudioAttributes.Builder()
@@ -23,6 +25,7 @@ object Buzz {
 
     private val on = HashSet<Any>()
     private var vibrator: Vibrator? = null
+    private var listening = false
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -31,8 +34,11 @@ object Buzz {
     }
 
     @Synchronized
-    fun start(context: Context, owner: Any) {
-        if (on.isEmpty()) context.applicationContext.registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    fun start(context: Context, owner: Any, pastScreenOff: Boolean = false) {
+        if (pastScreenOff && !listening) {
+            context.applicationContext.registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            listening = true
+        }
         on += owner
         again(context)
     }
@@ -40,7 +46,10 @@ object Buzz {
     @Synchronized
     private fun again(context: Context) {
         if (on.isEmpty()) return
-        val v = context.applicationContext.getSystemService(VibratorManager::class.java).defaultVibrator
+        val app = context.applicationContext
+        // Wear OS 3 (API 30) has no VibratorManager.
+        @Suppress("DEPRECATION")
+        val v = if (Build.VERSION.SDK_INT >= 31) app.getSystemService(VibratorManager::class.java).defaultVibrator else app.getSystemService(Vibrator::class.java)
         vibrator = v
         @Suppress("DEPRECATION")
         v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 900, 400), 0), ALARM)
@@ -49,7 +58,8 @@ object Buzz {
     @Synchronized
     fun stop(context: Context, owner: Any) {
         if (!on.remove(owner) || on.isNotEmpty()) return
-        context.applicationContext.unregisterReceiver(screenOff)
+        if (listening) context.applicationContext.unregisterReceiver(screenOff)
+        listening = false
         vibrator?.cancel()
         vibrator = null
     }
