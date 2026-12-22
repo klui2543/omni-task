@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,18 +65,24 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     var pasted by remember { mutableStateOf("") }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Bookmarks.Link?>(null) }
+    // The link on the edit page, by its place, so folding the phone keeps the page and what was typed.
+    var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = remember(editingKey) { links.firstOrNull { it.key == editingKey } }
     fun go(p: String) { at = p; naming = false; query = "" }
     fun unseenText(p: String) = Bookmarks.unseen(links, p).let { tr("$it ยังไม่ดู", "$it not seen") }
     val row: @Composable (Bookmarks.Link) -> Unit = { l ->
-        LinkRow(l, { vm.toggleBookmark(l) }, onDay = { pickSystemDate(context, l.due ?: state.today) { d -> vm.setBookmarkDay(l, d) } }, onNoDay = { vm.setBookmarkDay(l, null) }, onEdit = { editing = l })
+        LinkRow(l, { vm.toggleBookmark(l) }, onDay = { pickSystemDate(context, l.due ?: state.today) { d -> vm.setBookmarkDay(l, d) } }, onNoDay = { vm.setBookmarkDay(l, null) }, onEdit = { editingKey = l.key })
+    }
+
+    // A page of its own, so it opens at its top; closing it comes back to the list.
+    if (editing != null) {
+        SheetFrame({ editingKey = null }) {
+            EditForm(editing, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(editing, title, url, folder, due) }) { editingKey = null }
+        }
+        return
     }
 
     SheetFrame(onDismiss) {
-        editing?.let { l ->
-            EditForm(l, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(l, title, url, folder, due) }) { editing = null }
-            return@SheetFrame
-        }
         PickerField(query, tr("ค้นหาโฟลเดอร์หรือลิงก์", "Search folders or links")) { query = it }
         PickerField(
             pasted, tr("วางลิงก์ใหม่", "Paste a new link"), Modifier.padding(top = 8.dp), doneLabel = tr("เพิ่ม", "Add"),
@@ -150,11 +155,12 @@ private fun EditForm(
     link: Bookmarks.Link, folders: List<String>, today: LocalDate, onSave: (String, String, String?, LocalDate?) -> Boolean, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    var title by remember(link) { mutableStateOf(link.title) }
-    var url by remember(link) { mutableStateOf(link.url) }
-    var folder by remember(link) { mutableStateOf(link.folder) }
-    var due by remember(link) { mutableStateOf(link.due) }
-    BackHandler(onBack = onClose)
+    var title by rememberSaveable(link.key) { mutableStateOf(link.title) }
+    var url by rememberSaveable(link.key) { mutableStateOf(link.url) }
+    var folder by rememberSaveable(link.key) { mutableStateOf(link.folder) }
+    var dueText by rememberSaveable(link.key) { mutableStateOf(link.due?.toString()) }
+    val due = remember(dueText) { dueText?.let(LocalDate::parse) }
+    var picking by rememberSaveable(link.key) { mutableStateOf(false) }
     Text(tr("แก้บุ๊กมาร์ก", "Edit bookmark"), color = C.text, fontSize = TS.body, fontWeight = FontWeight.SemiBold)
     Hint(tr("ชื่อ", "Title"))
     PickerField(title, tr("ชื่อ", "Title")) { title = it }
@@ -162,18 +168,24 @@ private fun EditForm(
     PickerField(url, "https://") { url = it }
     Hint(tr("โฟลเดอร์", "Folder"))
     val chosen = folder?.let(ProjectNames::canonical)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip(tr("ไม่มี", "None"), folder == null, { folder = null })
+    // One field with the folder it is in; the list opens on a tap.
+    Text(
+        chosen ?: tr("ไม่มี", "None"),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.sunken).border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).clickable { picking = !picking }.padding(14.dp),
+        color = C.text, fontSize = TS.body,
+    )
+    if (picking) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip(tr("ไม่มี", "None"), folder == null, { folder = null; picking = false })
         // A folder name is written with "-" for spaces, so that is how a picked one is compared and kept.
         folders.forEach { p ->
             val on = chosen != null && p.replace(' ', '-') == chosen.replace(' ', '-')
-            Chip(p, on, { if (!on) folder = p.replace(' ', '-') })
+            Chip(p, on, { if (!on) folder = p.replace(' ', '-'); picking = false })
         }
     }
     Hint(tr("วันที่จะดู", "Day to look at it"))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip(due?.format(SHORT_DATE) ?: tr("ยังไม่ใส่", "Not set"), due != null, { pickSystemDate(context, due ?: today) { due = it } })
-        if (due != null) Chip(tr("เอาวันออก", "Take the day off"), false, { due = null })
+        Chip(due?.format(SHORT_DATE) ?: tr("ยังไม่ใส่", "Not set"), due != null, { pickSystemDate(context, due ?: today) { dueText = it.toString() } })
+        if (due != null) Chip(tr("เอาวันออก", "Take the day off"), false, { dueText = null })
     }
     Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End) {
         Text(tr("ยกเลิก", "Cancel"), Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClose).padding(horizontal = 16.dp, vertical = 10.dp), color = C.muted, fontSize = TS.body)

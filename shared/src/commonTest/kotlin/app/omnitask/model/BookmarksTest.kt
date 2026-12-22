@@ -151,6 +151,8 @@ class BookmarksTest {
         val moved = Bookmarks.edited(link, link.title, "https://www.example.org/b", null, null)!!
         assertEquals("- ข้าวผัด | example.org | - | 2026-12-22 | https://www.example.org/b | ✅ 2026-12-22", moved.raw)
         assertEquals(link.raw, Bookmarks.edited(link, link.title, link.url, link.folder, null)!!.raw)
+        val typed = Bookmarks.parse("- โน้ต | x | - | 2026-12-22 | www.x.com")!!
+        assertEquals("- โน้ตใหม่ | x | - | 2026-12-22 | www.x.com", Bookmarks.edited(typed, "โน้ตใหม่", typed.url, null, null)!!.raw)
         assertNull(Bookmarks.edited(link, link.title, "not a link", link.folder, null))
         assertNull(Bookmarks.edited(link, link.title, "https://a.com/x y", link.folder, null))
     }
