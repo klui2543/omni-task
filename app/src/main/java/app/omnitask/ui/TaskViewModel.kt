@@ -3912,7 +3912,10 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             linkEdits++
             result.exceptionOrNull()?.let { e ->
                 show(to, from)
-                _state.update { it.copy(message = tr("แก้ลิงก์ไม่ได้: ${e.message}", "Cannot change the link: ${e.message}")) }
+                // A toast, not only the app's bar: that sits behind the bookmarks page.
+                val text = tr("แก้ลิงก์ไม่ได้: ${e.message}", "Cannot change the link: ${e.message}")
+                android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_LONG).show()
+                _state.update { it.copy(message = text) }
                 refreshBookmarks(vault)
             }
         }
@@ -3928,12 +3931,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A link pasted on the bookmarks page: its page title is looked up when nothing but the address was typed. False when there is no address in [text]. */
-    fun pasteBookmark(text: String, folder: String?): Boolean {
+    fun pasteBookmark(text: String, folder: String?, onDone: (String, Boolean) -> Unit): Boolean {
         val item = Shared.read(null, text)
         val link = item.link ?: return false
         viewModelScope.launch {
             val title = item.title.ifBlank { withContext(Dispatchers.IO) { Shared.fetchTitle(link) }.orEmpty() }
-            addBookmark(title, link, folder)
+            addBookmark(title, link, folder, onDone = onDone)
         }
         return true
     }
@@ -3955,7 +3958,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
         val line = Bookmarks.line(title, link, folder, LocalDate.now().toString(), due)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            // Under the same lock as a tick, so neither write reads the file before the other has finished.
+            val result = writeLock.withLock { withContext(Dispatchers.IO) {
                 runCatching {
                     var n = 1
                     var into: String? = null
@@ -3969,7 +3973,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     checkNotNull(into)
                 }
-            }
+            } }
             // The new link and its folder show at once, without waiting for the next load.
             result.getOrNull()?.let { at ->
                 linkEdits++

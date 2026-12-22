@@ -52,8 +52,11 @@ import app.omnitask.time.*
 fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val links = state.bookmarks
-    val folders = remember(links) { Bookmarks.folders(links) }
-    val frequent = remember(state.tasks, state.pickedFolders, state.today, links) { frequentFolders(state).map { it.first }.filter { it in folders } }
+    // The app's folders, the same ones the folder picker offers, and any a link alone sits in.
+    val folders = remember(links, state.tasks, state.parked, state.branchStates) {
+        (allFolders(state) + Bookmarks.folders(links)).flatMap { p -> p.split('/').let { parts -> parts.indices.map { parts.take(it + 1).joinToString("/") } } }.distinct().sorted()
+    }
+    val frequent = remember(state.tasks, state.pickedFolders, state.today, links) { frequentFolders(state).map { it.first } }
     // The folder you stand in, "" for the top; a new folder is one you stand in before it holds a link.
     var at by rememberSaveable { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
@@ -71,8 +74,13 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
         PickerField(
             pasted, tr("วางลิงก์ใหม่", "Paste a new link"), Modifier.padding(top = 8.dp), doneLabel = tr("เพิ่ม", "Add"),
             onDone = {
-                if (vm.pasteBookmark(pasted, at.ifEmpty { null })) pasted = ""
-                else if (pasted.isNotBlank()) Toast.makeText(context, tr("ไม่เจอลิงก์ในข้อความ ต้องขึ้นต้นด้วย http", "No link found: it must start with http"), Toast.LENGTH_SHORT).show()
+                // The box is emptied only once the link is written; the answer is a toast, the app's bar being behind this page.
+                val typed = pasted
+                val started = vm.pasteBookmark(typed, at.ifEmpty { null }) { message, saved ->
+                    if (saved && pasted == typed) pasted = ""
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+                if (!started && (pasted.isNotBlank()) Toast.makeText(context, tr("ไม่เจอลิงก์ในข้อความ ต้องขึ้นต้นด้วย http", "No link found: it must start with http"), Toast.LENGTH_SHORT).show()
             },
         ) { pasted = it }
 
@@ -114,7 +122,9 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
         }
         if (naming) PickerField(newName, tr("ชื่อโฟลเดอร์ใหม่", "New folder name"), Modifier.padding(top = 8.dp), onDone = {
             val name = Folders.clean(newName)
-            if (name.isNotEmpty()) go(if (at.isEmpty()) name else "$at/$name")
+            // A name typed in another case than a folder already there takes its spelling, as in the folder picker.
+            val made = if (at.isEmpty()) name else "$at/$name"
+            if (name.isNotEmpty()) go(folders.firstOrNull { it.equals(made, ignoreCase = true) } ?: made)
         }) { newName = it }
         else NewRow(if (at.isEmpty()) tr("โฟลเดอร์ใหม่", "New folder") else tr("โฟลเดอร์ใหม่ใน ", "New folder in ") + at.substringAfterLast('/')) { naming = true; newName = "" }
 

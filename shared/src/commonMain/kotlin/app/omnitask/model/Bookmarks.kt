@@ -42,7 +42,7 @@ object Bookmarks {
         val clean = title.replace('|', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { site(link) }
             // A title like "[D] ..." would make "- [D] ..." a task checkbox line: its brackets become round ones.
             .replace(Regex("^\\[(.)\\]"), "($1)")
-        val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.trim().replace(' ', '-') } ?: "-"
+        val tag = folder?.takeIf { it.isNotBlank() }?.let { "#" + it.replace('|', ' ').trim().replace(' ', '-') } ?: "-"
         return "- $clean | ${site(link)} | $tag | $date | ${link.trim()}" + (due?.let { " | $DUE $it" } ?: "")
     }
 
@@ -90,7 +90,13 @@ object Bookmarks {
     fun all(read: (String) -> String?): List<Link> {
         val out = ArrayList<Link>()
         var n = 1
-        while (n <= MAX_FILES) { out += links(read(path(n)) ?: break, path(n)); n++ }
+        while (n <= MAX_FILES) {
+            val text = read(path(n))
+            // The first file may still sit under its old name, so file 1 missing does not end the run.
+            if (text == null && n > 1) break
+            out += links(text, path(n))
+            n++
+        }
         val have = out.map { it.added to it.url }.toSet()
         return out + links(read(FIRST_OLD_PATH), FIRST_OLD_PATH).filter { (it.added to it.url) !in have }
     }

@@ -131,4 +131,13 @@ class BookmarksTest {
         assertEquals(emptyList(), Bookmarks.onDay(links, d22))
         assertEquals(listOf("c"), Bookmarks.search(links, "https://C").map { it.title })
     }
+
+    @Test fun fileTwoIsReadWhenTheFirstStillHasItsOldName() {
+        val files = mapOf(Bookmarks.FIRST_OLD_PATH to file1, Bookmarks.path(2) to "- c | z.org | - | 2026-12-02 | https://z.org\n")
+        assertEquals(listOf("c", "a", "b"), Bookmarks.all { files[it] }.map { it.title })
+    }
+
+    @Test fun aBarInAFolderNameDoesNotBreakTheLine() {
+        assertEquals("a-b", Bookmarks.parse(Bookmarks.line("t", "https://x.org", "a|b", "2026-12-01"))!!.folder)
+    }
 }

@@ -78,7 +78,9 @@ fun QuickAddSheet(state: UiState, vm: TaskViewModel, voice: Boolean, status: Sta
     // ("Sale 12/12") does not count, so the day is the chip's or one typed.
     var autoTitle by remember { mutableStateOf(initial) }
     var dayPicked by remember { mutableStateOf(false) }
-    val chosenDay = if (link == null || dayPicked || draft.due != QuickAdd.parse(autoTitle, state.today).due) draft.due else null
+    // Words typed after the title are the owner's, even when the title itself reads as a day.
+    val typedDay = if (autoTitle.isNotBlank() && text.startsWith(autoTitle)) QuickAdd.parse(text.removePrefix(autoTitle), state.today).due else null
+    val chosenDay = if (link == null || dayPicked) draft.due else typedDay ?: draft.due.takeIf { it != QuickAdd.parse(autoTitle, state.today).due }
     fun hm(t: kotlinx.datetime.LocalTime) = "%02d:%02d".format(t.hour, t.minute)
     val context = LocalContext.current
     // "ลงปฏิทิน" beside "เพิ่มงาน": the same sentence goes to a calendar as an event. Both sit where the thumb
