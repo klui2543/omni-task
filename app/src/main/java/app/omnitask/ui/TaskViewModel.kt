@@ -71,6 +71,8 @@ import app.omnitask.notify.Digest
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.model.NoteLinks
 import app.omnitask.model.Bookmarks
+import app.omnitask.model.Shared
+import app.omnitask.model.fetchTitle
 import app.omnitask.model.OmniList
 import app.omnitask.notify.WatchAlarm
 import app.omnitask.model.Priority
@@ -250,8 +252,8 @@ data class UiState(
     /** Branch states by (project, path), and the tasks hidden because their branch is parked. */
     val branchStates: Map<Pair<String, String>, Branches.State> = emptyMap(),
     val parked: List<Task> = emptyList(),
-    /** The folders of the saved links, read from the Bookmark files: a link is no task, yet its folder is a folder in the picker and counts as "used often". */
-    val bookmarkUses: List<Bookmarks.Use> = emptyList(),
+    /** The saved links, read from the Bookmark files: a link is no task, yet its folder is a folder in the picker and counts as "used often" ([bookmarkUses]). */
+    val bookmarks: List<Bookmarks.Link> = emptyList(),
     /** True once this copy of the app has read the task notes; until then the picker shows [frequentKept]. */
     val tasksRead: Boolean = false,
     /** The picker's "ใช้บ่อย" row as the last read worked it out, kept on the phone so a fresh copy shows it at once. */
@@ -291,6 +293,9 @@ data class UiState(
     /** The Gemini assistant: the key, the brief at the top of the assistant page, and calls under way. */
     val ai: AiUi = AiUi(),
 ) {
+    /** The folders of the saved links and the day each was shared, for the folder picker. */
+    val bookmarkUses: List<Bookmarks.Use> by lazy { Bookmarks.usesOf(bookmarks) }
+
     val toReview get() = Focus.toReview(tasks, today, reviewed)
 
     val todayEvents get() = events.filter { it.begin.toLocalDate() <= today && it.end.toLocalDate() >= today && it.end > today.atStartOfDay() }
@@ -1722,8 +1727,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             writeLock.withLock { }
             val editsBefore = edits
             val result = withContext(Dispatchers.IO) { runCatching { repo.load(vault, keep = true) } }
-            // The saved links' folders; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
-            val linkUses = withContext(Dispatchers.IO) { runCatching { readBookmarkUses(vault) } }
+            // The saved links; when the folder cannot be read the last ones stay, so a folder never vanishes on a bad read.
+            // A link added or ticked while they were being read is not undone on screen by that older read.
+            writeLock.withLock { }
+            val linkEditsBefore = linkEdits
+            val links = withContext(Dispatchers.IO) { runCatching { readBookmarks(vault) } }
+            val freshLinks = links.getOrNull()?.takeIf { linkEdits == linkEditsBefore }
             // The tasks show as soon as they are read, before the calendar, the logs and the reminders: the folder
             // picker's "ใช้บ่อย" row counts them (owner, 2026-12-02, way ค). The rest of the load follows below.
             // A task ticked or edited while the vault was being read: the read may predate it, so the tasks on screen
@@ -1732,7 +1741,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             _state.update {
                 val snap = fresh
                 (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
-                    bookmarkUses = linkUses.getOrNull()?.takeIf { l -> l.isNotEmpty() || it.bookmarkUses.isEmpty() } ?: it.bookmarkUses,
+                    bookmarks = freshLinks?.takeIf { l -> l.isNotEmpty() || it.bookmarks.isEmpty() } ?: it.bookmarks,
                     today = LocalDate.now(),
                 )
             }
@@ -1827,7 +1836,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                             tr("ต้องลงชื่อ Google อีกครั้งในหน้าตั้งค่า การแก้ยังเก็บไว้ในเครื่อง", "Sign in to Google again in Settings. Your edits are kept on the phone.")
                         }
                         // Said out loud, not swallowed: the picker would otherwise lose the folders of the saved links without a word.
-                        ?: linkUses.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
+                        ?: links.exceptionOrNull()?.let { e -> tr("อ่านโฟลเดอร์ของลิงก์ใน Bookmark ไม่ได้: ${e.message}", "Cannot read the folders of the saved links: ${e.message}") }
                         ?: swept.takeIf { s -> s.isNotEmpty() }?.let { s -> tr("ย้ายงานที่เสร็จ ${s.size} งานเข้าคลังแล้ว", "Moved ${s.size} finished tasks to the archive") }
                         ?: it.message,
                 )
@@ -3872,10 +3881,62 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(frequentKept = row) }
     }
 
-    /** Every saved link's folder and day, from the Bookmark files in the order they were written (the same reads that save a link). */
-    private fun readBookmarkUses(vault: Uri): List<Bookmarks.Use> =
-        // The first file's old name too: while a device still has both names (or only the old one), no link's folder is skipped.
-        Bookmarks.allUses { n -> repo.readPath(vault, Bookmarks.path(n)) } + Bookmarks.uses(repo.readPath(vault, Bookmarks.FIRST_OLD_PATH))
+    /** Every saved link, from the Bookmark files in the order they were written (the same reads that save a link). */
+    private fun readBookmarks(vault: Uri): List<Bookmarks.Link> = Bookmarks.all { path -> repo.readPath(vault, path) }
+
+    /** Counts the changes to the saved links shown here, so a load that read them before one does not put the old ones back. */
+    private var linkEdits = 0
+
+    /** Ticks a saved link as seen today, or takes the tick off. */
+    fun toggleBookmark(link: Bookmarks.Link) = changeBookmark(link, Bookmarks.marked(link, seen = if (link.isSeen) null else LocalDate.now()))
+
+    /** The day to look at a saved link, which puts it on the calendar; null takes it off. */
+    fun setBookmarkDay(link: Bookmarks.Link, day: LocalDate?) = changeBookmark(link, Bookmarks.marked(link, due = day))
+
+    /** Shown at once, then written to the link's own line; a line gone or changed elsewhere is not overwritten, and the links are read again. */
+    private fun changeBookmark(from: Bookmarks.Link, to: Bookmarks.Link) {
+        val vault = _state.value.vault ?: return
+        linkEdits++
+        fun show(old: Bookmarks.Link, new: Bookmarks.Link) = _state.update { it.copy(bookmarks = it.bookmarks.map { l -> if (l == old) new else l }) }
+        show(from, to)
+        viewModelScope.launch {
+            val result = writeLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        var found = false
+                        repo.editPath(vault, from.file) { text -> Bookmarks.edit(text, from, to).also { found = it != null } }
+                        if (!found) throw java.io.IOException(tr("บรรทัดของลิงก์นี้ถูกแก้จากที่อื่น", "This link's line was changed elsewhere"))
+                    }
+                }
+            }
+            linkEdits++
+            result.exceptionOrNull()?.let { e ->
+                show(to, from)
+                _state.update { it.copy(message = tr("แก้ลิงก์ไม่ได้: ${e.message}", "Cannot change the link: ${e.message}")) }
+                refreshBookmarks(vault)
+            }
+        }
+    }
+
+    /** The links as the files have them now; a failed read keeps what is on screen (the caller has already said what went wrong, or the next load does). */
+    private suspend fun refreshBookmarks(vault: Uri) {
+        writeLock.withLock { }
+        val before = linkEdits
+        val read = withContext(Dispatchers.IO) { runCatching { readBookmarks(vault) } }
+        read.onSuccess { links -> if (linkEdits == before) _state.update { it.copy(bookmarks = links) } }
+        read.onFailure { e -> _state.update { it.copy(message = tr("อ่าน Bookmark ไม่ได้: ${e.message}", "Cannot read Bookmark: ${e.message}")) } }
+    }
+
+    /** A link pasted on the bookmarks page: its page title is looked up when nothing but the address was typed. False when there is no address in [text]. */
+    fun pasteBookmark(text: String, folder: String?): Boolean {
+        val item = Shared.read(null, text)
+        val link = item.link ?: return false
+        viewModelScope.launch {
+            val title = item.title.ifBlank { withContext(Dispatchers.IO) { Shared.fetchTitle(link) }.orEmpty() }
+            addBookmark(title, link, folder)
+        }
+        return true
+    }
 
     /** File n's path; the first file is found under its old name when the new one has not reached this device yet. */
     private fun bookmarkPath(vault: Uri, n: Int): String =
@@ -3883,7 +3944,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         else Bookmarks.path(n)
 
     /** A shared link goes to the Bookmark folder (Bookmark 1.md, then a new file once one passes 200 lines or 10,000 characters). */
-    fun addBookmark(title: String, link: String, folder: String?, onDone: ((String, Boolean) -> Unit)? = null) {
+    fun addBookmark(title: String, link: String, folder: String?, due: LocalDate? = null, onDone: ((String, Boolean) -> Unit)? = null) {
         val vault = _state.value.vault
         if (vault == null) {
             // No vault chosen yet: say so, never drop the link quietly.
@@ -3892,23 +3953,28 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             onDone?.invoke(text, false)
             return
         }
-        val line = Bookmarks.line(title, link, folder, LocalDate.now().toString())
+        val line = Bookmarks.line(title, link, folder, LocalDate.now().toString(), due)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     var n = 1
-                    while (true) {
+                    var into: String? = null
+                    while (into == null) {
                         val at = bookmarkPath(vault, n)
                         val text = repo.readPath(vault, at)
-                        if (text == null) { repo.writePath(vault, at, Bookmarks.header(n) + line + "\n"); break }
+                        if (text == null) { repo.writePath(vault, at, Bookmarks.header(n) + line + "\n"); into = at }
                         // Appended with a fresh read inside the write, so a line Obsidian added meanwhile is kept.
-                        if (Bookmarks.fits(text)) { repo.appendLine(vault, at, line); break }
+                        else if (Bookmarks.fits(text)) { repo.appendLine(vault, at, line); into = at }
                         n++
                     }
+                    checkNotNull(into)
                 }
             }
-            // The new link's folder counts at once, without waiting for the next load.
-            if (result.isSuccess) Bookmarks.uses(line).let { added -> _state.update { it.copy(bookmarkUses = it.bookmarkUses + added) } }
+            // The new link and its folder show at once, without waiting for the next load.
+            result.getOrNull()?.let { at ->
+                linkEdits++
+                Bookmarks.parse(line, at, -1)?.let { added -> _state.update { it.copy(bookmarks = it.bookmarks + added) } }
+            }
             val text = result.fold(
                 { tr("เก็บลิงก์ใน Bookmark แล้ว: $title", "Saved to Bookmark: $title") },
                 { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },

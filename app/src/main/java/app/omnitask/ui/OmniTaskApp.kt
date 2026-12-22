@@ -135,6 +135,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     var adding by remember { mutableStateOf<QuickAddRequest?>(null) }
+    var bookmarksOpen by rememberSaveable { mutableStateOf(false) }
 
     // Holding + records tasks by voice; the mic is asked for the first time.
     val voice by vm.voice.collectAsStateWithLifecycle()
@@ -409,7 +410,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
                 if (fullPage.intValue == 0) {
-                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, modifier = Modifier.align(Alignment.BottomEnd))
+                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onBookmarks = { bookmarksOpen = true }, unseen = state.bookmarks.count { !it.isSeen }, modifier = Modifier.align(Alignment.BottomEnd))
                     else DockNav(
                         selected = screen, spots = Places.dock(SlimMode.on, NewLook.on), showAsk = askShown,
                         onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },
@@ -477,6 +478,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     adding?.let { r ->
         QuickAddSheet(state, vm, r.voice, r.status, r.text, r.link, onAskAssistant = { vm.askAi(it); screen = Screen.AI }) { adding = null }
     }
+    if (bookmarksOpen) BookmarksSheet(state, vm) { bookmarksOpen = false }
     VoiceSheet(voice, vm)
 }
 

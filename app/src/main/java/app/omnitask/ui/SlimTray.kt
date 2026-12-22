@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,10 +76,11 @@ val SLIM_TRAY_CLEARANCE = 130.dp
  * (calendar view only) and add a task. It replaces the bottom bar, which held only the add button. Holding add still
  * notes by voice, as it did on the bar. Since 2026-12-02 (owner, mock way ข) it can be dragged anywhere on the screen,
  * like a chat bubble, stays where it is dropped and is remembered on the phone; a tap still opens the row, which opens
- * toward the side with more room.
+ * toward the side with more room. Since 2026-12-22 the row also has a folder that opens the saved links, with how many
+ * are not seen yet ([unseen]).
  */
 @Composable
-fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier) {
+fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, onBookmarks: () -> Unit, unseen: Int, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     // The tray steps aside while the keyboard is up, so it never covers the field being typed in; but while search is
     // open it stays, riding above the keyboard, so search can still be closed from it.
@@ -134,6 +136,14 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, modifier:
                     when (a) {
                         Places.TrayAction.SEARCH -> TrayButton(Ic.search, tr("ค้นหา", "Search"), on = hooks.searchOn, onClick = { open = false; hooks.search?.invoke() })
                         Places.TrayAction.PENCIL -> TrayButton(Ic.pen, tr("ใส่กรอบและ Emoji", "Frames and emoji"), onClick = { open = false; hooks.pencil?.invoke() })
+                        Places.TrayAction.BOOKMARKS -> Box {
+                            TrayButton(Ic.folder, tr("บุ๊กมาร์ก ยังไม่ดู $unseen", "Bookmarks, $unseen not seen"), onClick = { open = false; onBookmarks() })
+                            if (unseen > 0) Text(
+                                if (unseen > 99) "99+" else "$unseen",
+                                Modifier.align(Alignment.TopEnd).clip(CircleShape).background(C.red).padding(horizontal = 5.dp),
+                                color = C.onAccent, fontSize = TS.micro, maxLines = 1,
+                            )
+                        }
                         Places.TrayAction.ADD -> TrayButton(
                             Ic.plus, tr("เพิ่มงาน", "New task"), onClick = { open = false; onAdd() },
                             onLongClick = { open = false; onVoice() }, longLabel = tr("จดด้วยเสียง", "Note by voice"),

@@ -374,10 +374,10 @@ private fun ListRow(list: app.omnitask.model.OmniList, sub: String, here: Boolea
 }
 
 @Composable
-private fun Hint(text: String) = Text(text, Modifier.padding(top = 16.dp, bottom = 8.dp), color = C.muted, fontSize = TS.caption)
+internal fun Hint(text: String) = Text(text, Modifier.padding(top = 16.dp, bottom = 8.dp), color = C.muted, fontSize = TS.caption)
 
 @Composable
-private fun FolderRow(path: String, name: String, sub: String, here: Boolean, step: Boolean = false, onClick: () -> Unit) {
+internal fun FolderRow(path: String, name: String, sub: String, here: Boolean, step: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +393,7 @@ private fun FolderRow(path: String, name: String, sub: String, here: Boolean, st
 }
 
 @Composable
-private fun NewRow(label: String, onClick: () -> Unit) {
+internal fun NewRow(label: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -404,7 +404,7 @@ private fun NewRow(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PickerField(value: String, hint: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun PickerField(value: String, hint: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null, doneLabel: String = tr("สร้าง", "Make"), onChange: (String) -> Unit) {
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -420,7 +420,7 @@ private fun PickerField(value: String, hint: String, modifier: Modifier = Modifi
                     if (value.isEmpty()) Text(hint, color = C.faint, fontSize = TS.body)
                     inner()
                 }
-                if (onDone != null) Text(tr("สร้าง", "Make"), Modifier.clip(RoundedCornerShape(8.dp)).clickable { onDone() }.padding(horizontal = 8.dp, vertical = 2.dp), color = C.accentText, fontSize = TS.body)
+                if (onDone != null) Text(doneLabel, Modifier.clip(RoundedCornerShape(8.dp)).clickable { onDone() }.padding(horizontal = 8.dp, vertical = 2.dp), color = C.accentText, fontSize = TS.body)
             }
         },
     )

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.Status
 import app.omnitask.model.Task
 import app.omnitask.model.tr
@@ -98,6 +99,7 @@ fun CalendarTimeline(state: UiState, pool: List<Task>, vm: TaskViewModel, days: 
     LaunchedEffect(start) { vm.loadMonth(start) }
 
     val eventActions = rememberEventActions(vm)
+    val context = LocalContext.current
 
     val textSize = when (days) {
         1 -> TS.body
@@ -125,7 +127,8 @@ fun CalendarTimeline(state: UiState, pool: List<Task>, vm: TaskViewModel, days: 
         state.events.filter { it.inStrip() && it.covers(d) }.map { AllDayItem(event = it) } +
             tasksOn(d).filterNot { timedOn(it, d) }
                 .sortedWith(compareBy<Task> { !it.isOpen }.thenBy { it.priority.ordinal })
-                .map { AllDayItem(task = it) }
+                .map { AllDayItem(task = it) } +
+            Bookmarks.onDay(state.bookmarks, d).map { AllDayItem(link = it) }
     }
     val blocks: List<List<TimelineBlock>> = range.map { d ->
         val from = d.atStartOfDay()
@@ -209,7 +212,7 @@ fun CalendarTimeline(state: UiState, pool: List<Task>, vm: TaskViewModel, days: 
                             shown.forEach { item ->
                                 AllDayPill(item, textSize, onLongClick = item.event?.let { e -> { eventActions.inspect(e) } }) {
                                     val e = item.event
-                                    if (e != null) eventActions.open(e) else item.task?.let(onOpen)
+                                    if (e != null) eventActions.open(e) else item.task?.let(onOpen) ?: item.link?.let { openLink(context, it.url) }
                                 }
                             }
                             if (items.size > shown.size) {
@@ -347,20 +350,20 @@ private fun TimeBlock(
 @Composable
 private fun AllDayPill(item: AllDayItem, size: TextUnit, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val task = item.task
-    val done = task != null && !task.isOpen
-    val bg = if (task == null) ((item.event?.let { CalendarStyles.color(it.calendarId) }) ?: C.teal).copy(alpha = 0.25f) else if (done) C.faint.copy(alpha = 0.12f) else task.priority.tint.copy(alpha = 0.22f)
+    val done = task != null && !task.isOpen || item.link?.isSeen == true
+    val bg = if (item.link != null) C.accentSoft else if (task == null) ((item.event?.let { CalendarStyles.color(it.calendarId) }) ?: C.teal).copy(alpha = 0.25f) else if (done) C.faint.copy(alpha = 0.12f) else task.priority.tint.copy(alpha = 0.22f)
     Text(
         item.title,
         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(bg).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 5.dp, vertical = 2.dp),
-        color = if (task == null) EventText else if (done) C.muted else C.text,
+        color = if (item.event != null) EventText else if (done) C.muted else C.text,
         fontSize = size, lineHeight = size * 1.25f, maxLines = 1, overflow = TextOverflow.Ellipsis,
         textDecoration = if (done) TextDecoration.LineThrough else null,
     )
 }
 
-/** An entry in the all-day strip: a calendar event, or a task without a time on that day. */
-private class AllDayItem(val event: CalendarEvent? = null, val task: Task? = null) {
-    val title: String get() = event?.title ?: task?.title.orEmpty()
+/** An entry in the all-day strip: a calendar event, a task without a time on that day, or a saved link to look at then. */
+private class AllDayItem(val event: CalendarEvent? = null, val task: Task? = null, val link: Bookmarks.Link? = null) {
+    val title: String get() = event?.title ?: task?.title ?: link?.let { "🔖 " + it.title }.orEmpty()
 }
 
 /** One block in a day column, in minutes from midnight, already cut to the day. */
