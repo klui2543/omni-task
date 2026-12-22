@@ -302,6 +302,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                 } else {
                     Box(Modifier.height(2.dp))
                 }
+                // The punch reminder cannot open full screen: one tap to the permission's page.
+                PunchPermStrip()
                 // On wide screens reading columns stay a comfortable width; the views (Kanban, Gantt, calendar) use it all.
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     // The task views (Kanban, Gantt, calendar) use all of it; the task list sets its own reading width.

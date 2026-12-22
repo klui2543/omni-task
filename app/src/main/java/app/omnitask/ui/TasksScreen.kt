@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -72,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -79,6 +81,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omnitask.model.AgendaGroups
+import app.omnitask.model.AgendaItem
 import app.omnitask.model.Countdown
 import app.omnitask.model.DateBucket
 import app.omnitask.notify.CalendarEvent
@@ -93,6 +97,9 @@ import app.omnitask.model.TaskKind
 import app.omnitask.model.TaskQuery
 import app.omnitask.model.label
 import app.omnitask.model.tr
+import app.omnitask.time.now
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 
 private enum class Sheet { FILTER, SORT }
 
@@ -423,8 +430,13 @@ private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge:
 @Composable
 private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, header: (@Composable () -> Unit)?) {
     val q = state.query
-    val groups = q.run(state.allTasks, state.today)
+    // The date grouping lays the calendar's events among the tasks of each day, like the home widget (owner,
+    // 2026-12-21: "ข1"); with a filter or search on, or another grouping, it is the tasks alone as before.
+    val groups = AgendaGroups.of(q.run(state.allTasks, state.today), state.events, state.today, AgendaGroups.showsEvents(q))
     val blocked = Projects.blocked(state.tasks)
+    // The clock moves each minute so "ended" and "on now" follow it while the list stays open.
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); now = LocalDateTime.now() } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 760.dp).fillMaxSize(),
@@ -439,8 +451,30 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
             groups.forEach { g ->
                 item(key = "g:" + g.label) {
                     // Tap a group's head to fold it to one line, as in TaskForge; folds are remembered per grouping.
+                    // "Later" starts folded, so a stored fold opens it.
                     val foldKey = q.groupBy.name + ":" + g.label
-                    val folded = foldKey in state.foldedGroups
+                    val folded = (foldKey in state.foldedGroups) != g.foldedByDefault
+                    val count = if (g.events > 0) g.countText else "${g.tasks}"
+                    val rows: @Composable () -> Unit = {
+                        var day: LocalDate? = null
+                        g.items.forEachIndexed { i, item ->
+                            if (g.dayHeads && item.day != null && item.day != day) {
+                                day = item.day
+                                Text(
+                                    Countdown.day(item.day!!), Modifier.padding(start = 48.dp, top = 8.dp, bottom = 2.dp),
+                                    color = C.muted, fontSize = TS.caption, fontWeight = FontWeight.Medium,
+                                )
+                            } else if (i > 0) Divider(start = 44.dp)
+                            when (item) {
+                                is AgendaItem.Of -> TaskRow(
+                                    item.task, state.today, { vm.toggleDone(item.task) }, { onOpen(item.task) },
+                                    blockedBy = if (item.task in blocked) Projects.waitingOn(item.task, state.tasks) else null,
+                                    progress = state.progressOf(item.task),
+                                )
+                                is AgendaItem.At -> AgendaEventRow(item.event, item.day, now) { vm.requestCalendar(item.day) }
+                            }
+                        }
+                    }
                     // The new look: no card around a group, a small head over a hairline, rows split by thin lines.
                     if (NewLook.on) Column {
                         Row(
@@ -448,21 +482,14 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(g.label, color = C.muted, fontSize = TS.caption, fontWeight = FontWeight.SemiBold)
-                            Text("${g.tasks.size}", Modifier.padding(start = 6.dp).weight(1f), color = C.faint, fontSize = TS.caption)
+                            Text(count, Modifier.padding(start = 6.dp).weight(1f), color = C.faint, fontSize = TS.caption)
                             Icon(
                                 Ic.next, if (folded) tr("เปิด", "Open") else tr("พับ", "Fold"), tint = C.faint,
                                 modifier = Modifier.size(18.dp).padding(3.dp).rotate(if (folded) 0f else 90f),
                             )
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
-                        if (!folded) g.tasks.forEachIndexed { i, t ->
-                            if (i > 0) Divider(start = 44.dp)
-                            TaskRow(
-                                t, state.today, { vm.toggleDone(t) }, { onOpen(t) },
-                                blockedBy = if (t in blocked) Projects.waitingOn(t, state.tasks) else null,
-                                progress = state.progressOf(t),
-                            )
-                        }
+                        if (!folded) rows()
                     } else Card {
                         Row(
                             Modifier.fillMaxWidth().clickable { vm.toggleGroup(foldKey) }
@@ -474,20 +501,33 @@ private fun TaskList(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, 
                                 modifier = Modifier.size(22.dp).padding(5.dp).rotate(if (folded) 0f else 90f),
                             )
                             Text(g.label, Modifier.weight(1f).padding(start = 6.dp), color = g.tone.color, style = MaterialTheme.typography.titleSmall)
-                            Text("${g.tasks.size}", color = C.muted, fontSize = TS.caption, fontWeight = FontWeight.Medium)
+                            Text(count, color = C.muted, fontSize = TS.caption, fontWeight = FontWeight.Medium)
                         }
-                        if (!folded) g.tasks.forEachIndexed { i, t ->
-                            if (i > 0) Divider(start = 48.dp)
-                            TaskRow(
-                                t, state.today, { vm.toggleDone(t) }, { onOpen(t) },
-                                blockedBy = if (t in blocked) Projects.waitingOn(t, state.tasks) else null,
-                                progress = state.progressOf(t),
-                            )
-                        }
+                        if (!folded) rows()
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * A calendar event among the tasks of a day (the list view like the widget): a thin bar, the title and its time on
+ * the right. An event that has ended is faded and one on now has a red bar; a tap opens the calendar on its day.
+ */
+@Composable
+private fun AgendaEventRow(e: CalendarEvent, day: LocalDate, now: LocalDateTime, onClick: () -> Unit) {
+    val over = !e.allDay && e.end <= now
+    val on = !e.allDay && e.begin <= now && now < e.end && day == now.date
+    Row(
+        Modifier.fillMaxWidth().alpha(if (over && day == now.date) 0.55f else 1f).padding(horizontal = 4.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(9.dp)).background(C.raised).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(if (on) C.red else CalendarStyles.color(e.calendarId) ?: C.teal))
+        Text(e.title, Modifier.weight(1f), color = C.text, fontSize = TS.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(e.timeText(), color = C.muted, fontSize = TS.caption, maxLines = 1)
     }
 }
 

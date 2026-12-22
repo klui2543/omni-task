@@ -266,16 +266,8 @@ class TodayWidget : GlanceAppWidget() {
                     DayBlock(context, day, data.today, cap = page.cap)
                 }
             }
-            // ‹ › sit at the bottom right in 48 dp touch boxes (owner picked D3, 2026-12-21), with their own room under
-            // the last day so they cover no times. The + stays in the header.
-            Box(GlanceModifier.fillMaxSize().padding(end = 8.dp, bottom = 8.dp), contentAlignment = Alignment.BottomEnd) {
-                Row {
-                    // They open the app's calendar at the day before or after this page (owner, 2026-12-21: "1st
-                    // choice"): paging in the widget needed the app awake, which the owner's phone did not allow in time.
-                    PageButton("‹", openCalendar(context, page.days.first().date.plusDays(-1L)))
-                    PageButton("›", openCalendar(context, page.days.last().date.plusDays(1L)))
-                }
-            }
+            // No ‹ › any more (owner, 2026-12-21: "remove the <> on the widget", after the list view took the next
+            // weeks): the days fill the widget, and the header opens the app for the rest.
             }
         }
     }
@@ -294,29 +286,14 @@ class TodayWidget : GlanceAppWidget() {
         private const val TOP = 14
         private const val HEADER = 40
         private const val UNDER = 12
-        /** The room kept under the last day for the ‹ › buttons (48 dp touch boxes). */
-        private const val NAV_ROOM = 48
-        /** Padding, header, the gap under it and the buttons' room, in dp: what the days cannot use. */
-        private const val CHROME = TOP + 8 + HEADER + UNDER + NAV_ROOM
+        /** Padding, header and the gap under it, in dp: what the days cannot use. */
+        private const val CHROME = TOP + 8 + HEADER + UNDER
     }
 }
 
 /** A tap that moves the Today widget to [go], through [MonthTapActivity] (see [TodayWidget.go]). */
 private fun page(context: Context, widgetId: Int, go: Int) =
     MonthTapService.tapAction(context, widgetId, "today/page$go") { putExtra(MonthTapService.EXTRA_PAGE, go) }
-
-@Composable
-private fun PageButton(text: String, action: androidx.glance.action.Action) {
-    // A 48 dp touch box with a raised 34 dp disc, the same as the month widget's ‹ ›.
-    Box(
-        GlanceModifier.size(48.dp).clickable(action),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(GlanceModifier.size(34.dp).cornerRadius(17.dp).background(cp { it.raised }), contentAlignment = Alignment.Center) {
-            Text(text, style = TextStyle(color = cp { it.text2 }, fontSize = 18.sp))
-        }
-    }
-}
 
 /** "30 ต.ค. ถึง 1 พ.ย.", or one date for a page of one day. */
 private fun span(from: LocalDate, to: LocalDate): String {
