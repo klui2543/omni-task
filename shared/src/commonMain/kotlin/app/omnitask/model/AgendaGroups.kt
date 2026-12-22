@@ -4,13 +4,15 @@ import app.omnitask.notify.CalendarEvent
 import app.omnitask.time.*
 import kotlinx.datetime.LocalDate
 
-/** One row of the list view: a task, or a calendar event shown among the tasks of its day. */
+/** One row of the list view: a task, or a calendar event or a saved link shown among the tasks of its day. */
 sealed interface AgendaItem {
     /** The day the row belongs to, for the small day heads in the far groups; null for a task with no date. */
     val day: LocalDate?
 
     data class Of(val task: Task, override val day: LocalDate?) : AgendaItem
     data class At(val event: CalendarEvent, override val day: LocalDate) : AgendaItem
+    /** A saved link with a day to look at it. */
+    data class See(val link: Bookmarks.Link, override val day: LocalDate) : AgendaItem
 }
 
 /**
@@ -27,12 +29,14 @@ data class AgendaGroup(
 ) {
     val tasks get() = items.count { it is AgendaItem.Of }
     val events get() = items.count { it is AgendaItem.At }
+    val links get() = items.count { it is AgendaItem.See }
 
-    /** The count on the head: "2 งาน 4 นัด", leaving out a part that is none. */
+    /** The count on the head: "2 งาน 4 นัด 1 ลิงก์", leaving out a part that is none. */
     val countText: String
         get() = listOfNotNull(
             tasks.takeIf { it > 0 }?.let { tr("$it งาน", "$it tasks") },
             events.takeIf { it > 0 }?.let { tr("$it นัด", "$it events") },
+            links.takeIf { it > 0 }?.let { tr("$it ลิงก์", "$it links") },
         ).joinToString(" ")
 }
 
@@ -40,6 +44,7 @@ data class AgendaGroup(
  * The list view laid out like the home widget (owner, 2026-12-21: "Should list view become like gadget view?", then
  * "ข1"): the groups of the date grouping with a Tomorrow group added, the calendar events of each day mixed in with
  * the tasks of that day, the Overdue group kept on top and left with tasks only, and Later folded.
+ * A saved link with a day ([Bookmarks.toSee]) comes after the tasks of that day (owner, 2026-12-22).
  * Other groupings, and a list narrowed by a filter or a search, stay as they were: tasks only.
  */
 object AgendaGroups {
@@ -49,7 +54,7 @@ object AgendaGroups {
     /** Whether events belong in the list: only for the date grouping, and only while nothing narrows the tasks. */
     fun showsEvents(q: TaskQuery) = q.groupBy == GroupBy.DATE && q.activeFilters == 0 && q.text.isBlank()
 
-    fun of(groups: List<TaskGroup>, events: List<CalendarEvent>, today: LocalDate, withEvents: Boolean): List<AgendaGroup> {
+    fun of(groups: List<TaskGroup>, events: List<CalendarEvent>, today: LocalDate, withEvents: Boolean, links: List<Bookmarks.Link> = emptyList()): List<AgendaGroup> {
         if (!withEvents) return groups.map { g -> AgendaGroup(g.label, g.tone, g.tasks.map { AgendaItem.Of(it, null) }) }
         val tones = groups.associate { it.label to it.tone }
         val tasks = groups.flatMap { it.tasks }.withIndex()
@@ -88,6 +93,12 @@ object AgendaGroups {
                 rows += Row(label, if (d == tomorrow) DateBucket.THIS_WEEK else place(d), AgendaItem.At(e, d), -1)
             }
         }
+        links.mapNotNull { it.due }.distinct().filter { it >= today }.forEach { d ->
+            val label = if (d == tomorrow) TOMORROW() else place(d).label
+            Bookmarks.toSee(links, d, today).forEach { l ->
+                rows += Row(label, if (d == tomorrow) DateBucket.THIS_WEEK else place(d), AgendaItem.See(l, d), Int.MAX_VALUE)
+            }
+        }
         val order = listOf(DateBucket.OVERDUE.label, DateBucket.TODAY.label, TOMORROW(), DateBucket.THIS_WEEK.label, DateBucket.NEXT_WEEK.label, DateBucket.FUTURE.label, DateBucket.NO_DATE.label)
         return order.mapNotNull { label ->
             val mine = rows.filter { it.group == label }
@@ -95,7 +106,7 @@ object AgendaGroups {
             val bucket = mine.first().bucket
             val sorted = mine.sortedWith(
                 compareBy<Row> { it.item.day?.toString() ?: "" }
-                    .thenBy { if (it.item is AgendaItem.At) 0 else 1 }
+                    .thenBy { when (it.item) { is AgendaItem.At -> 0; is AgendaItem.Of -> 1; is AgendaItem.See -> 2 } }
                     .thenBy { (it.item as? AgendaItem.At)?.let { a -> if (a.event.allDay) "" else a.event.begin.time.toString() } ?: "" }
                     .thenBy { it.order },
             )

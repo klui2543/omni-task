@@ -73,6 +73,7 @@ import app.omnitask.R
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.MonthMarksStore
 import app.omnitask.model.Appearance
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.CellStyle
 import app.omnitask.model.DayWork
 import app.omnitask.model.Lang
@@ -322,7 +323,11 @@ internal class MonthSource(
     private val holidays: Map<LocalDate, String>,
     private val style: CellStyle = CellStyle.TINT,
     private val emoji: Float = MonthMarksStore.EMOJI_DEFAULT,
+    links: List<Bookmarks.Link> = emptyList(),
 ) {
+    /** The saved links with a day, not seen yet, as the grid of the app's calendar counts them. */
+    private val links = links.filter { it.due != null && !it.isSeen }
+
     private fun month(offset: Int) = today.withDayOfMonth(1).plusMonths(offset.toLong())
 
     /** The frames as drawn: those set by hand and those the emoji rules make, from the stickers and the task titles. */
@@ -340,7 +345,9 @@ internal class MonthSource(
         val listed = if (selected == null || selected == today) listOf(today, today.plusDays(1)) else listOf(selected)
         fun tasksOn(d: LocalDate) = tasks.filter { (it.due ?: it.scheduled) == d }
         fun eventsOn(d: LocalDate) = events.filter { MonthData.onDay(it, d) }
-        val work = MonthData.work(days, month, ::tasksOn, ::eventsOn, today, colorOf = ::calendarArgb)
+        val planned = MonthData.work(days, month, ::tasksOn, ::eventsOn, today, colorOf = ::calendarArgb)
+        val work = planned + days.associateWith { d -> Bookmarks.onDay(links, d).map { MonthData.Mark(it.title, false) } }
+            .filterValues { it.isNotEmpty() }.mapValues { (d, m) -> planned[d].orEmpty() + m }
         val agenda = listed.map { d ->
             val events: List<MonthData.Item> = eventsOn(d).sortedWith(compareBy<CalendarEvent>({ !it.allDay }, { it.begin })).map {
                 MonthData.Item.Event(it.title, if (it.allDay || it.begin.date != d) tr("ทั้งวัน", "All day") else hm(it.begin.time), calendarArgb(it.calendarId))
@@ -348,7 +355,7 @@ internal class MonthSource(
             // Today also carries the work past its deadline, as on Focus and the Today widget, after today's own.
             val overdue = if (d == today) tasks.filter { t -> t.due?.let { it < today } == true }.sortedBy { it.due }
                 .map { MonthData.Item.Todo(it, ChronoUnit.DAYS.between(it.due!!, today)) } else emptyList()
-            d to events + tasksOn(d).map { MonthData.Item.Todo(it) } + overdue
+            d to events + tasksOn(d).map { MonthData.Item.Todo(it) } + overdue + Bookmarks.onDay(links, d).map { MonthData.Item.Link(it) }
         }
         return MonthData(today, month, offset, shown, holidays, work, selected, agenda, style, emoji)
     }
@@ -404,7 +411,7 @@ internal class MonthSource(
                 .filter { it.calendarId !in holidayIds }
             val holidays = runCatching { CalendarReader.holidays(context, from, to) }.getOrDefault(emptyMap())
             val tasks = Scheduler.loadVaultTasks(context).filter { it.isOpen }
-            return MonthSource(today, stamp, from, to, MonthMarksStore.local(context), tasks, events, holidays, MonthMarksStore.cellStyle(context), MonthMarksStore.emojiSize(context))
+            return MonthSource(today, stamp, from, to, MonthMarksStore.local(context), tasks, events, holidays, MonthMarksStore.cellStyle(context), MonthMarksStore.emojiSize(context), Scheduler.loadVaultLinks(context))
         }
     }
 }
@@ -434,6 +441,7 @@ internal class MonthData(
         class Event(val title: String, val time: String, val color: Int? = null) : Item
         /** [late] is how many days past its deadline an overdue task is, listed under today. */
         class Todo(val task: Task, val late: Long = 0) : Item
+        class Link(val link: Bookmarks.Link) : Item
     }
 
     companion object {
@@ -697,6 +705,13 @@ private fun AgendaLine(context: Context, day: LocalDate, item: MonthData.Item) {
                 }
                 Label(item.task.title, cp { it.text }, 13.5.sp, modifier = GlanceModifier.defaultWeight().padding(start = 8.dp).clickable(openCalendar(context, day)))
                 if (item.late > 0) Label(tr("เลย ${item.late} วัน", "${item.late} days late"), cp { it.red }, 11.5.sp)
+            }
+            is MonthData.Item.Link -> {
+                Box(GlanceModifier.size(20.dp).clickable(tickLink(item.link)), contentAlignment = Alignment.Center) {
+                    Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กว่าดูแล้ว", "Mark as seen"), GlanceModifier.size(17.dp), colorFilter = ColorFilter.tint(cp { it.faint }))
+                }
+                Label(item.link.title, cp { it.text }, 13.5.sp, modifier = GlanceModifier.defaultWeight().padding(start = 8.dp).clickable(openPage(context, item.link)))
+                Label(tr("ลิงก์", "Link"), cp { it.accentText }, 11.5.sp)
             }
         }
     }

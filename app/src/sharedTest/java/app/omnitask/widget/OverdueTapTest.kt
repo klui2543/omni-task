@@ -63,6 +63,9 @@ class OverdueTapTest {
     private fun vm(): TaskViewModel {
         NewLook.set(app, true)
         SlimMode.set(app, true)
+        // A test that shows no screen has nothing to pass these two writes on, and waits for them for ever when another
+        // class's screens ran before it.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         app.getSharedPreferences("omnitask", Context.MODE_PRIVATE).edit().clear()
             .putString("vault", "content://com.android.externalstorage.documents/tree/primary%3AVault").commit()
         return TaskViewModel(app)

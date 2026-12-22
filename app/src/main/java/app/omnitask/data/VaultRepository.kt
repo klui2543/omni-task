@@ -486,12 +486,38 @@ class VaultRepository(private val context: Context) {
         writeText(uri, out) ?: throw java.io.IOException("Cannot open $filePath for writing")
     }
 
+    /** Every note on the phone with its time and size, to count what Obsidian brought in; notes the phone gives no time for are left out. */
+    fun noteStamps(treeUri: Uri): Map<String, String> = listMarkdown(treeUri).mapNotNull { f -> f.stamp?.let { f.path to it } }.toMap()
+
+    /**
+     * When Obsidian last wrote one of its own files (the window's layout, in `.obsidian`), which it does while it is
+     * open; null when the folder is not there or the phone gives no times.
+     */
+    fun obsidianTouched(treeUri: Uri): Long? {
+        val dir = findDirId(treeUri, ".obsidian") ?: return null
+        val columns = arrayOf(Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED)
+        var newest = 0L
+        context.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dir), columns, null, null, null)?.use { c ->
+            while (c.moveToNext()) if (c.getString(0) != Document.MIME_TYPE_DIR && !c.isNull(1)) newest = maxOf(newest, c.getLong(1))
+        }
+        return newest.takeIf { it > 0 }
+    }
+
     /** The text of a vault file by its path, or null when it does not exist. */
     fun readPath(treeUri: Uri, path: String): String? {
         omniPath(path)?.let { rel -> return DriveLink.use(context) { it.read(rel) } }
         val dirId = if ('/' in path) findDirId(treeUri, path.substringBeforeLast('/')) ?: return null else DocumentsContract.getTreeDocumentId(treeUri)
         val file = childOf(treeUri, dirId, path.substringAfterLast('/'))?.first ?: return null
         return readText(file)
+    }
+
+    /**
+     * [readPath] for a widget that reads several files in a row: with Drive connected, one read of the Omni folder made
+     * less than [maxAgeMs] ago answers for all of them, as it does for the tasks (see [loadTasks]).
+     */
+    fun reader(treeUri: Uri, maxAgeMs: Long): (String) -> String? {
+        val texts by lazy { DriveLink.use(context) { it.refresh(maxAgeMs).texts } }
+        return { path -> omniPath(path)?.let { rel -> texts.entries.firstOrNull { sameName(it.key, rel) }?.value } ?: if (omniPath(path) != null) null else readPath(treeUri, path) }
     }
 
     /** Replaces (or creates, with its folders) a vault file. */

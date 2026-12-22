@@ -16,7 +16,7 @@ class LockCardTest {
     private val now = TodayWeek.Row.Now(LocalTime(14, 0))
 
     private fun titles(c: LockCard.Card) = c.rows.map {
-        when (it) { is TodayWeek.Row.Event -> it.title; is TodayWeek.Row.Todo -> it.task.title; is TodayWeek.Row.Now -> "NOW" }
+        when (it) { is TodayWeek.Row.Event -> it.title; is TodayWeek.Row.Todo -> it.task.title; is TodayWeek.Row.Now -> "NOW"; is TodayWeek.Row.Link -> it.link.title }
     }
 
     @Test fun pastEventsAndDoneWorkAreLeftOut() {

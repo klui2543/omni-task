@@ -720,7 +720,7 @@ private fun SendOption(n: String, title: String, sub: String, main: Boolean, ena
 }
 
 /** Shares [text] as a .md file (kept in the cache for a day); to the Claude app when [claudeApp], else wherever the owner picks. False if it cannot. */
-internal fun shareFile(context: Context, name: String, text: String, claudeApp: Boolean): Boolean = runCatching {
+internal fun shareFile(context: Context, name: String, text: String, claudeApp: Boolean, chooser: String = tr("ส่งเข้าห้องเลขา", "Send to the secretary's room")): Boolean = runCatching {
     val dir = java.io.File(context.cacheDir, "send").also { it.mkdirs() }
     dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000L }?.forEach { it.delete() }
     val file = java.io.File(dir, name.replace(Regex("[^\\w ก-๙.-]"), "-"))
@@ -734,7 +734,7 @@ internal fun shareFile(context: Context, name: String, text: String, claudeApp: 
         try { context.startActivity(toClaude) } catch (_: ActivityNotFoundException) {
             context.startActivity(Intent.createChooser(share, tr("ส่งให้ Claude", "Send to Claude")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-    } else context.startActivity(Intent.createChooser(share, tr("ส่งเข้าห้องเลขา", "Send to the secretary's room")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } else context.startActivity(Intent.createChooser(share, chooser).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     true
 }.getOrDefault(false)
 

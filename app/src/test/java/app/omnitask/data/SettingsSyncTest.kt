@@ -62,4 +62,13 @@ class SettingsSyncTest {
         assertEquals(1.1f, prefs.getFloat("appearance.scale", 0f), 0f)
         assertFalse(SettingsSync.pending(context))
     }
+
+    /** When Obsidian was opened on this phone is its own: another device must not think its notes are fresh. */
+    @Test
+    fun theTimeObsidianWasOpenedStaysOnThisPhone() {
+        SettingsSync.loadText(context, file(100, "monthCells" to "bars"))
+        prefs.edit().putLong("obsidianOpenedAt", 5L).commit()
+        assertFalse(SettingsSync.pending(context))
+        assertFalse(SettingsSync.toJson(context).contains("obsidianOpenedAt"))
+    }
 }

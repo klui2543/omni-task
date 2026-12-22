@@ -70,3 +70,10 @@
 # Klui 22 ธ.ค. "Why no pencil in the calendar view? Do it"
 บุ๊กมาร์ก: ปุ่มดินสอเปิดหน้าแก้ | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | fun BookmarkEditSheet(
 บุ๊กมาร์ก: ปุ่มดินสอในแถวลิงก์ของปฏิทิน | app/src/main/java/app/omnitask/ui/ViewModes.kt | BookmarkEditSheet(editingLink
+# Klui เลือก 22 ธ.ค. "ไม่ขึ้นเลย" (ลิงก์ที่ไม่ตั้งวันไม่ขึ้น ลิงก์ที่ตั้งวันขึ้นทุกที่) พร้อมแถบ Obsidian หน้าแก้แบบงาน และส่งลิงก์ให้ AI
+บุ๊กมาร์ก: ลิงก์ที่ตั้งวันขึ้นหน้ารายการ | app/src/main/java/app/omnitask/ui/TasksScreen.kt | is AgendaItem.See -> LinkRow(
+บุ๊กมาร์ก: ลิงก์ที่ตั้งวันขึ้นวิดเจ็ตวันนี้ | app/src/main/java/app/omnitask/widget/Widgets.kt | is TodayWeek.Row.Link -> { LinkLine(
+บุ๊กมาร์ก: ลิงก์ที่ตั้งวันขึ้นวิดเจ็ตเดือน | app/src/main/java/app/omnitask/widget/MonthWidget.kt | MonthData.Item.Link(it)
+บุ๊กมาร์ก: หน้าเลือกลิงก์ส่งให้ AI | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | BookmarkSendSheet(links
+บุ๊กมาร์ก: ข้อความที่ส่งให้ AI | shared/src/commonMain/kotlin/app/omnitask/model/Bookmarks.kt | fun forAi(
+แถบบอกให้อัปเดตจาก Obsidian | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | ObsidianStrip(state.obsidianStrip

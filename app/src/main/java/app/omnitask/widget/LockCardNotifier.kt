@@ -165,6 +165,8 @@ object LockCardNotifier {
                 }
                 is TodayWeek.Row.Event -> r.run?.let { running(context, big, slot, r, it) } ?: pill(big, slot, r.title, r.time, r.color ?: SLATE)
                 is TodayWeek.Row.Todo -> pill(big, slot, r.task.title, r.time, SLATE)
+                // The card's data has no saved links (WidgetData.load without them).
+                is TodayWeek.Row.Link -> pill(big, slot, r.link.title, "", SLATE)
             }
             if (index == nextAt && pick != null) next(context, big, slot, r, pick)
             slot++

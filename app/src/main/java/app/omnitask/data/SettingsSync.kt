@@ -33,9 +33,10 @@ object SettingsSync {
     /**
      * Device-specific or derived keys that must not travel: the folder grant, the scheduled alarm ids, the calendar ids
      * (they differ per phone), whether this phone reaches the Omni folder through Drive, and the folder picker's
-     * "ใช้บ่อย" row this phone keeps from its last read (worked out again from the vault on every read).
+     * "ใช้บ่อย" row this phone keeps from its last read (worked out again from the vault on every read), and when Obsidian
+     * was opened here.
      */
-    private val LOCAL = setOf("vault", "alarmIds", KEY_SYNCED_AT, KEY_BASE, CalendarReader.KEY_HIDDEN, CalendarReader.KEY_ADD_TO, DriveLink.KEY_ON, "frequentKept")
+    private val LOCAL = setOf("vault", "alarmIds", KEY_SYNCED_AT, KEY_BASE, CalendarReader.KEY_HIDDEN, CalendarReader.KEY_ADD_TO, DriveLink.KEY_ON, "frequentKept", "obsidianOpenedAt")
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

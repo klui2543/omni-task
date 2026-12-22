@@ -114,4 +114,16 @@ class TodayWeekTest {
         check(TodayWeek.height(busy, cap) <= 200 && TodayWeek.height(busy, cap + 1) > 200)
         check(pages[1].days == listOf(days[1]))
     }
+
+    @Test
+    fun aDatedLinkEndsItsDayAndCountsAsARow() {
+        val links = app.omnitask.model.Bookmarks.links(
+            "- ดูวันนี้ | x | - | 2026-10-01 | https://a | 📅 2026-10-30\n- ดูแล้ว | x | - | 2026-10-01 | https://b | 📅 2026-10-31 | ✅ 2026-10-30\n- ไม่มีวัน | x | - | 2026-10-01 | https://c", "f.md",
+        )
+        val with = TodayWeek.days(today, at(10, 30, 17, 22), tasks, events, 14, links) { null }
+        check((with[0].rows.last() as TodayWeek.Row.Link).link.title == "ดูวันนี้") { with[0].rows.toString() }
+        check(with[0].count == days[0].count + 1 && TodayWeek.height(with[0]) == TodayWeek.height(days[0]) + TodayWeek.ROW_GAP + TodayWeek.ROW)
+        // One seen on another day and one with no day stay off the widget.
+        check(with.drop(1) == days.drop(1)) { "links on another day: ${with.drop(1)}" }
+    }
 }
