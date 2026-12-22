@@ -223,8 +223,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                     vm.requestTask(null)
                 }
             }
-            // Closed, another task opened from it, or something edited meanwhile: nothing left to follow.
-            editingKey != ask.shown || vm.editedSinceAsk() -> vm.requestTask(null)
+            // Closed, or another task opened from it, meanwhile: nothing left to follow.
+            editingKey != ask.shown -> vm.requestTask(null)
             found != null -> {
                 editingKey = found.key
                 vm.requestTask(if (settled) null else ask.copy(shown = found.key))
@@ -334,7 +334,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
 
     // A task just opened from a widget is followed by its line, not its place, from the very frame the notes are read:
     // for one frame the place could hold another task, and a title being typed would be written on the wrong one.
-    val asked = state.taskAsk?.takeIf { it.shown != null && it.shown == editingKey && !vm.editedSinceAsk() }
+    val asked = state.taskAsk?.takeIf { it.shown != null && it.shown == editingKey }
     val editing = if (asked != null) asked.find(state.allTasks + state.parked) else state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
 
     val fullPage = remember { mutableIntStateOf(0) }

@@ -133,7 +133,8 @@ class OverdueTapTest {
         assertFalse(shows("บรรทัด 5"))
         val titles = vm.state.value.tasks.associate { it.key to it.title }
         assertEquals("โทรนัดช่างแอร์", titles["note#4"])
-        assertTrue("the other task's title landed on this one: $titles", titles.getValue("note#5").contains("ต่อประกันรถ"))
+val typed = titles.getValue("note#5")
+        assertTrue("what was typed is not on its own task: $titles", "ต่อประกันรถ" in typed && "ด่วน" in typed)
     }
 
     @Test

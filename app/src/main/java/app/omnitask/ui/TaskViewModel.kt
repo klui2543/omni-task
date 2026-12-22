@@ -3852,15 +3852,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     fun requestOverdue(on: Boolean) = _state.update { it.copy(overdueAsk = on) }
 
-    fun requestTask(ask: TaskAsk?) {
-        if (ask != null && ask.shown == null) editsAtAsk = edits
-        _state.update { it.copy(taskAsk = ask) }
-    }
-
-    /** [edits] when a widget asked for a task: once the owner changes something, the sheet is theirs and stays put. */
-    private var editsAtAsk = 0
-
-    fun editedSinceAsk(): Boolean = edits != editsAtAsk
+    fun requestTask(ask: TaskAsk?) = _state.update { it.copy(taskAsk = ask) }
 
     /**
      * The whole task list with the overdue group open at the top, for the overdue widget (owner, 2026-12-22). The view
@@ -5240,10 +5232,13 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val moved = if (all.any { it.key == task.key && it.raw == task.raw }) null else all.filter { it.fileUri == task.fileUri && it.raw == task.raw }.singleOrNull()
         val shown = if (moved == null) edited else edited.copy(lineIndex = moved.lineIndex)
         val at = moved?.key ?: task.key
-        fun List<Task>.swap() = map { if (it.key == at) shown else it }
+        // Neither the line nor its title is there: another task's place, left alone until the note is read back.
+        fun List<Task>.swap() = map { if (it.key == at && (it.raw == task.raw || it.title == task.title)) shown else it }
         // From here the screen is ahead of the vault: a full load already running must not put the old line back.
         edits++
-        _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap()) }
+        _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap(),
+            // The task a widget opened is followed by its line, so an edit made in its sheet goes with it.
+            taskAsk = it.taskAsk?.let { a -> if (a.shown != null && a.raw == task.raw) a.copy(key = at, raw = raw) else a }) }
     }
 
     private fun edit(task: Task, onSaved: (() -> Unit)? = null, onFailed: (() -> Unit)? = null, transform: (String) -> String) {

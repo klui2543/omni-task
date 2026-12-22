@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
             }
             OmniTheme { OmniTaskApp(viewModel) }
         }
-        handle(intent)
+        handle(intent, again = savedInstanceState != null)
         CrashLog.read(this)?.let { viewModel.showCrash(it) }
     }
 
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Widgets and notifications open the app with an action: type a task, say it, go to the assistant, or note stuck tasks. */
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, again: Boolean = false) {
         // Opened from a task reminder: noted in the behavior log, so the assistant learns which reminders work.
         intent?.getStringExtra(EXTRA_REMINDED)?.let { raw ->
             TaskLine.parse(raw)?.let { BehaviorLog.record(this, Behavior.of(Behavior.OPEN, it, LocalDateTime.now(), BehaviorLog.SRC)) }
@@ -106,8 +106,9 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             return
         }
-        // Opened again from Recents after the system closed the app: Android hands over the old tap, which is done with.
-        val replayed = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        // The app made again after the system closed it ([again]), or opened from Recents: Android hands over the old
+        // tap, which is done with.
+        val replayed = again || (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         when (intent?.getStringExtra(EXTRA_ACTION)) {
             ACTION_ADD -> viewModel.requestQuickAdd(QuickAddRequest())
             ACTION_VOICE -> viewModel.requestQuickAdd(QuickAddRequest(voice = true))
