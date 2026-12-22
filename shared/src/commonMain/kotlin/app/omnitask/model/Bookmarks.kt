@@ -114,7 +114,7 @@ object Bookmarks {
      */
     fun edited(link: Link, title: String, url: String, folder: String?, due: LocalDate?): Link? {
         val address = url.trim()
-        if (!Regex("(?i)https?://\\S+").matches(address)) return null
+        if (!Regex("https?://\\S+", RegexOption.IGNORE_CASE).matches(address)) return null
         val fields = link.raw.trimEnd().removePrefix("- ").split(" | ").take(5).toMutableList()
         val new = line(title, address, folder, "-").removePrefix("- ").split(" | ")
         if (title.trim() != link.title) fields[0] = new[0]
