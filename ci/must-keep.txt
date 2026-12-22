@@ -83,3 +83,17 @@
 แผงเวลาว่างบนหน้าเลขา | app/src/main/java/app/omnitask/ui/DeskUi.kt | FreeTimePanel(state, vm
 แผงเวลาว่าง: วัน สัปดาห์ เดือน | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | View.DAY to tr("วัน", "Day"), View.WEEK to tr("สัปดาห์", "Week"), View.MONTH to tr("เดือน", "Month")
 เวลาว่าง: ตัวคำนวณในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/FreeTime.kt | object FreeTime
+# Klui เลือก 22 ธ.ค. "automation without me In the loop, one time setup" (บันทึกวิ่งจากนาฬิกาลงโน้ตเอง)
+บันทึกวิ่ง: สวิตช์ในตั้งค่า | app/src/main/java/app/omnitask/ui/DayFillUi.kt | RunLogSetting(context)
+บันทึกวิ่ง: อ่านเองตอนไม่ได้เปิดแอป | app/src/main/java/app/omnitask/notify/AlarmReceiver.kt | RunLogSync.sync(context, background = true)
+# Klui เลือก 22 ธ.ค. "ส่งเวลาล่วงหน้า นาฬิกาตั้งปลุกเอง" หน้าตา A: เตือนทาบบัตรบนนาฬิกา
+นาฬิกา: มือถือส่งเตือนทาบบัตรล่วงหน้า | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchToWatch.plan(context, alarms
+นาฬิกา: ปิดที่มือถือแล้วนาฬิกาปิด | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | tellWatch(context, id)
+นาฬิกา: ปิดที่นาฬิกาแล้วมือถือปิด | app/src/main/java/app/omnitask/notify/WatchListener.kt | PunchToWatch.taps(this
+นาฬิกา: จอเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | PunchService.ACTION_DONE
+# Klui เลือก 22 ธ.ค. "Both" แล้ว "A": กดค้าง 3 วินาทีถึงนับว่าลงเวลาแล้ว และถามซ้ำก่อนเริ่มงาน
+เตือนทาบบัตร: กดค้างลงเวลาบนมือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(PunchClock.doneLabel(ask)
+เตือนทาบบัตร: กดค้างลงเวลาบนนาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | HoldButton(PunchClock.doneLabel(ask))
+เตือนทาบบัตร: ถามซ้ำก่อนเริ่มงาน | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun askAt(
+# Klui 22 ธ.ค.: "if connect to the watch phone stay Still, if not phone do the work instead"
+เตือนทาบบัตร: มือถือเงียบตอนนาฬิกาสั่นอยู่ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | PunchToWatch.rings(context, id)

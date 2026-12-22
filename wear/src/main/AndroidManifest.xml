@@ -41,7 +41,27 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".PunchRingActivity"
+            android:theme="@style/Ring"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
         <receiver android:name=".RingReceiver" android:exported="false" />
+
+        <receiver android:name=".PunchReceiver" android:exported="false" />
+
+        <service
+            android:name=".PunchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Rings the punch clock reminder the user set until they log or snooze it" />
+        </service>
 
         <service
             android:name=".RingService"
@@ -56,6 +76,11 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/plan" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/ringing" />
             </intent-filter>
         </service>
 

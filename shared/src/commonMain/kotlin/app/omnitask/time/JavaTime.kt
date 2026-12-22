@@ -121,6 +121,7 @@ fun LocalDateTime.plusNanos(nanos: Long): LocalDateTime {
     return LocalDateTime(date.plusDays(days), LocalTime.fromNanosecondOfDay(total.mod(NANOS_PER_DAY)))
 }
 fun LocalDateTime.minusNanos(nanos: Long) = plusNanos(-nanos)
+fun LocalDateTime.minusSeconds(seconds: Long): LocalDateTime = plusSeconds(-seconds)
 fun LocalDateTime.plusSeconds(seconds: Long) = plusNanos(seconds * 1_000_000_000L)
 fun LocalDateTime.plusMinutes(minutes: Long) = plusSeconds(minutes * 60)
 fun LocalDateTime.minusMinutes(minutes: Long) = plusMinutes(-minutes)

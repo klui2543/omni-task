@@ -14,8 +14,10 @@ import androidx.core.app.NotificationManagerCompat
 import app.omnitask.MainActivity
 import app.omnitask.widget.OmniWidgets
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import app.omnitask.R
 import app.omnitask.data.BehaviorLog
+import app.omnitask.data.RunLogSync
 import app.omnitask.data.TaskLine
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Behavior
@@ -57,6 +59,7 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_SNOOZE_HOUR -> snooze(context, intent, LocalDateTime.now().plusHours(1), 60)
             ACTION_SNOOZE_DAY -> snooze(context, intent, LocalDateTime.now().plusDays(1), 24 * 60)
             PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
+            PunchAlarm.ACTION_SKIP -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.skip(context, it) }
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
             // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
             Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
@@ -69,6 +72,12 @@ class AlarmReceiver : BroadcastReceiver() {
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
+        // The quiet rescans also read the watch's runs into the run note: last, and for seconds only, since the next
+        // alarm or button waits for this one to finish.
+        if (intent.action == ACTION_ALARM && intent.getStringExtra(Scheduler.EXTRA_KIND) == AlarmKind.RESCAN.name) {
+            runCatching { runBlocking { withTimeoutOrNull(RUN_LOG_MS) { RunLogSync.sync(context, background = true) } ?: android.util.Log.w("AlarmReceiver", "run note: out of time") } }
+                .onFailure { android.util.Log.w("AlarmReceiver", "run note not synced", it) }
+        }
     }
 
     /** A block broadcast that leaves the punch reminder unable to show: the app's or the punch channel's, or any once [PunchAlarm.canShow] says so. */
@@ -212,6 +221,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val RUN_LOG_MS = 8_000L
         const val ACTION_ALARM = "app.omnitask.ALARM"
         const val ACTION_DONE = "app.omnitask.DONE"
         const val ACTION_SNOOZE_HOUR = "app.omnitask.SNOOZE_HOUR"

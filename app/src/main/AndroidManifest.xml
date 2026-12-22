@@ -15,8 +15,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Sleep only, from Health Connect, for the day plan's wake and bed times (Settings switch, off at first). -->
+    <!-- Sleep, from Health Connect, for the day plan's wake and bed times (Settings switch, off at first). -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <!-- Runs and what helps running, for the run note (its own Settings switch, off at first). Cadence is under READ_STEPS. -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
     <!-- Lets the app find ColorOS's auto-start screen on OPPO phones. -->
     <queries>
@@ -97,11 +104,12 @@
             </intent-filter>
         </receiver>
 
-        <!-- A wake time set on Omni on the watch comes back through here. -->
+        <!-- A wake time set on Omni on the watch, and taps on its punch clock reminder, come back through here. -->
         <service android:name=".notify.WatchListener" android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake/watch" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/taps" />
             </intent-filter>
         </service>
 

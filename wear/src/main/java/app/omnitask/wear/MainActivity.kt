@@ -1,6 +1,7 @@
 package app.omnitask.wear
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -121,6 +122,9 @@ class MainActivity : ComponentActivity() {
         // Puts the saved time back in the alarm clock, in case something (an update, a force stop) cleared it.
         WakeAlarm.schedule(this)
         at = WakeAlarm.at(this)
+        PunchBell.refresh(this)
+        // With notifications off its screen cannot come up by itself; opening the app still reaches the buttons.
+        if (PunchService.ringing.value.isNotEmpty()) startActivity(Intent(this, PunchRingActivity::class.java))
         Wearable.getDataClient(this).getDataItems(Uri.parse("wear://*${WakeAlarm.PATH}")).addOnSuccessListener { items ->
             items.forEach { WakeAlarm.fromPhone(this, DataMapItem.fromDataItem(it).dataMap) }
             items.release()

@@ -79,8 +79,13 @@ class BookmarkPagesTest {
         check(shown("เลือกไว้ 3 ลิงก์")) { "select all did not take the three unseen links" }
         rule.onNodeWithText("คัดลอก").press()
         rule.waitForIdle()
+        // Android hides the clipboard from an app whose window is not in focus yet, as on a slow emulator: wait for the focus.
         var copied = ""
-        rule.runOnUiThread { copied = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+        val until = System.currentTimeMillis() + 10_000
+        while (copied.isEmpty() && System.currentTimeMillis() < until) {
+            rule.runOnUiThread { copied = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+            if (copied.isEmpty()) Thread.sleep(200)
+        }
         links.filter { !it.isSeen }.forEach { check(it.url in copied) { "the full address of ${it.title} is missing: $copied" } }
         check("https://x.org/seen" !in copied)
     }

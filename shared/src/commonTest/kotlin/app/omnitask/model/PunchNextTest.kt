@@ -28,6 +28,9 @@ class PunchNextTest {
     @Test
     fun fridayEveningNamesMonday() {
         val inId = next("2026-12-25T06:00")!!.id
+        val claimed = PunchClock.State().punched(inId, t("2026-12-25T07:31"))
+        assertEquals(PunchClock.Kind.OUT, next("2026-12-25T07:32", claimed)!!.kind, "said to be logged: the card goes on")
+        assertEquals(PunchClock.Kind.IN, next("2026-12-25T08:00", claimed)!!.kind, "and comes back while it is asked about")
         val state = PunchClock.State().logged(inId)
         val out = next("2026-12-25T15:00", state)!!
         assertEquals("ต่อไป: เข้า จันทร์ 08:30", line(out, "2026-12-25T15:00", state))
