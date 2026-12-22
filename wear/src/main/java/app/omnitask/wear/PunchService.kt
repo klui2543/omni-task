@@ -44,6 +44,8 @@ class PunchService : Service() {
             val done = intent.action == ACTION_DONE
             PunchBell.tap(this, if (done) PunchWatch.punched(id, now) else PunchWatch.Tap(id, now, now.plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())))
             check()
+            // Quiet for the button held; whatever still rings buzzes on.
+            if (state.value.isNotEmpty()) Buzz.hush(this, false)
             if (done) Buzz.tick(this)
             return START_NOT_STICKY
         }
@@ -75,11 +77,7 @@ class PunchService : Service() {
         val left = before.filterNot { watch.over(it.id, now) }
         state.value = left
         if (left.isEmpty()) end()
-        else if (left != before) {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(left.first()))
-            // Quiet for the button held on the one that is over; the next one buzzes.
-            Buzz.hush(this, false)
-        }
+        else if (left != before) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(left.first()))
     }
 
     private fun notification(item: PunchWatch.Item?): Notification {

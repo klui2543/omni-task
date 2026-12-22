@@ -163,7 +163,16 @@ object PunchClock {
     fun askAt(id: String, at: LocalDateTime): LocalDateTime? {
         if (!id.startsWith("punch-in-")) return null
         val start = startOf(id) ?: return null
-        return ASK_AGAIN_MINUTES.map { start.minusMinutes(it) }.firstOrNull { it > at }
+        return ASK_AGAIN_MINUTES.map { start.minusMinutes(it) }.firstOrNull { it > at.plusMinutes(1) }
+    }
+
+    /**
+     * When alarm [id], shown at [shown] and not tapped, rings again: [snoozeMinutes] later, or for one [claimed] at its
+     * next [askAt] if that is sooner.
+     */
+    fun againAt(id: String, shown: LocalDateTime, claimed: Boolean, snoozeMinutes: Int): LocalDateTime {
+        val again = shown.plusMinutes(snoozeMinutes.toLong())
+        return if (claimed) minOf(again, askAt(id, shown) ?: again) else again
     }
 
     /**
@@ -288,7 +297,7 @@ object PunchClock {
     ): List<Alarm> {
         if (!settings.punchOn) return emptyList()
         val lead = lead(settings).toLong()
-        val again = minutes(snoozeMinutes, DEFAULT_SNOOZE).toLong()
+        val again = minutes(snoozeMinutes, DEFAULT_SNOOZE)
         val horizon = now.plusHours(HORIZON_HOURS)
         return rounds(settings, events, profile, facts, state, now).flatMap { b ->
             Kind.entries.mapNotNull { kind ->
@@ -298,7 +307,7 @@ object PunchClock {
                 if (now >= stale) return@mapNotNull null
                 val set = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
                 // Shown for this time and not tapped since: it rings again a snooze length after it showed.
-                val due = state.shown[id]?.takeIf { it >= set }?.plusMinutes(again) ?: set
+                val due = state.shown[id]?.takeIf { it >= set }?.let { againAt(id, it, id in state.claimed, again) } ?: set
                 val at = if (due > now) due else now
                 if (at > horizon || at >= stale) null else Alarm(kind, b, at)
             }

@@ -111,6 +111,34 @@ class PunchWatchTest {
     }
 
     @Test
+    fun anAskNobodyAnswersComesAgainWithNoPhone() {
+        var w = ringing.tapped(PunchWatch.punched(inId, t("07:31"))).rangAt(listOf(inId), t("08:00"))
+        assertEquals(t("08:10"), w.next(t("08:01")))
+        w = w.rangAt(listOf(inId), t("08:10"))
+        assertEquals(t("08:20"), w.next(t("08:11")))
+        // Said on the phone, which then went out of reach.
+        val told = ringing.gets(phone(none, t("06:00")).with(none.showedAt(inId, t("07:30")).punched(inId, t("07:31"))))
+        w = told.rangAt(listOf(inId), t("08:00"))
+        assertEquals(t("08:10"), w.next(t("08:01")))
+        val notYet = w.tapped(Tap(inId, t("08:01"), t("08:11")))
+        assertEquals(t("08:11"), notYet.next(t("08:02")))
+        assertFalse(notYet.asks(notYet.plan.items.first()), "not yet: a plain reminder again")
+        // Answered on the phone: nothing at 08:10.
+        val answered = w.gets(phone(none, t("06:00")).with(none.punched(inId, t("08:01"))))
+        assertEquals(t("08:20"), answered.next(t("08:02")))
+        val later = w.gets(phone(none, t("06:00")).with(none.snooze(inId, t("08:11"))))
+        assertFalse(later.asks(later.plan.items.first()))
+    }
+
+    @Test
+    fun aLongSnoozeDoesNotSkipTheLastAsk() {
+        assertEquals(t("08:20"), PunchClock.againAt(inId, t("08:00"), claimed = true, 30))
+        assertEquals(t("08:30"), PunchClock.againAt(inId, t("08:00"), claimed = false, 30))
+        assertEquals(t("08:50"), PunchClock.againAt(inId, t("08:20"), claimed = true, 30))
+        assertEquals(t("08:20"), PunchClock.askAt(inId, t("07:59:45")), "an ask seconds away is not one")
+    }
+
+    @Test
     fun aClaimOnThePhoneAsksOnTheWatchToo() {
         val state = none.showedAt(inId, t("07:30")).punched(inId, t("07:31"))
         assertEquals(state, PunchClock.State.parse(state.render()))

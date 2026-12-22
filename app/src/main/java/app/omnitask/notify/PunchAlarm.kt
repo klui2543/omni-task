@@ -101,10 +101,29 @@ object PunchAlarm {
      * It comes up without vibrating while the watch rings it ([PunchToWatch.rings], which waits for the watch).
      */
     fun show(context: Context, id: String, encoded: String?) {
+        // A plan made while the watch is asked sees this alarm as due and not shown yet, and brings it again.
+        if (!synchronized(showing) { showing.add(id) }) return
+        try {
+            showNow(context, id, encoded)
+        } finally {
+            synchronized(showing) { showing.remove(id) }
+        }
+        // Tapped on the watch just as it came up here.
+        if (snoozedAhead(context, id) || !isTest(id) && isLogged(PunchStore.state(context), id, encoded)) cancel(context, id)
+    }
+
+    /** The alarms being shown now. */
+    private val showing = HashSet<String>()
+
+    /** Snoozed to a later time; one that is due may be a moment early. */
+    private fun snoozedAhead(context: Context, id: String): Boolean =
+        !isTest(id) && PunchStore.state(context).snoozed[id]?.let { it > LocalDateTime.now().plusSeconds(5) } == true
+
+    private fun showNow(context: Context, id: String, encoded: String?) {
         val test = isTest(id)
         val still = channelHigh(context, CHANNEL_STILL) && PunchToWatch.rings(context, id)
         // "เลื่อน" tapped on the watch while it was asked.
-        if (!test && PunchStore.state(context).snoozed[id]?.let { it > LocalDateTime.now().plusSeconds(5) } == true) return quiet(id)
+        if (snoozedAhead(context, id)) return quiet(id)
         if (!test && isLogged(PunchStore.state(context), id, encoded)) {
             PunchLog.add(context, id, PunchLog.Step.SKIPPED_LOGGED)
             return quiet(id)

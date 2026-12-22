@@ -54,6 +54,8 @@ object PunchToWatch {
      */
     fun rings(context: Context, id: String): Boolean = runCatching {
         val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 2, TimeUnit.SECONDS)
+            // One reached only through the internet may lie at home while this phone is out.
+            .filter { it.isNearby }
         val messages = Wearable.getMessageClient(context)
         val asked = nodes.map { messages.sendRequest(it.id, PunchWatch.ASK_RINGING, id.encodeToByteArray()) }
         val until = SystemClock.elapsedRealtime() + ANSWER_MS

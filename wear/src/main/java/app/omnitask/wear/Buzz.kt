@@ -76,7 +76,10 @@ object Buzz {
 
     @Synchronized
     fun stop(context: Context, owner: Any) {
-        if (!on.remove(owner) || on.isNotEmpty()) return
+        if (!on.remove(owner)) return
+        // A button held on the one that stops may have quieted the other too.
+        hushed = false
+        if (on.isNotEmpty()) return again(context)
         if (listening) context.applicationContext.unregisterReceiver(screenOff)
         listening = false
         vibrator?.cancel()

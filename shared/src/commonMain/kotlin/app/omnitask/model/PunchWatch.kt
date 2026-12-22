@@ -48,7 +48,7 @@ object PunchWatch {
                 val snoozed = state.snoozed[i.id]
                 val shown = state.shown[i.id]?.takeIf { snoozed == null || it >= snoozed }
                 when {
-                    shown != null -> i.copy(shown = shown, at = if (i.at > shown) i.at else shown.plusMinutes(snoozeMinutes.toLong()))
+                    shown != null -> i.copy(shown = shown, at = if (i.at > shown) i.at else PunchClock.againAt(i.id, shown, i.id in state.claimed, snoozeMinutes))
                     snoozed != null -> i.copy(shown = null, at = snoozed)
                     else -> i.copy(shown = null)
                 }.copy(claimed = i.id in state.claimed)
@@ -125,7 +125,7 @@ object PunchWatch {
 
         /**
          * When alarm [i] rings here next; null when it does not. The phone's ring now waiting for a tap, its next one and
-         * the end of a snooze tapped here each ring once, so out of reach it rings for the time it knows and then stops.
+         * the end of a snooze tapped here each ring once, so out of reach it rings for the time it knows and then stops. One that [asks] goes on asking.
          */
         private fun nextOf(i: Item): LocalDateTime? {
             val tap = tapOn(i)
@@ -133,7 +133,9 @@ object PunchWatch {
             // Snoozed on the phone to a later time than here: the phone's holds, as [news] has it there.
             val until = tap?.until?.takeUnless { i.shown == null && i.at > it }
             val last = rang[i.id]
-            return listOfNotNull(i.shown, i.at, until)
+            val moved = last != null && i.shown == null && i.at > last.plusSeconds(SKEW_SECONDS)
+            val again = last?.takeIf { asks(i) && !moved }?.let { PunchClock.againAt(i.id, it, claimed = true, plan.snoozeMinutes) }
+            return listOfNotNull(i.shown, i.at, until, again)
                 .filter { until == null || it >= until }
                 .filter { last == null || it > last.plusSeconds(SKEW_SECONDS) }
                 .minOrNull()?.takeIf { it < i.until }
@@ -143,8 +145,15 @@ object PunchWatch {
         private fun tapOn(i: Item): Tap? =
             taps.firstOrNull { it.id == i.id }?.takeIf { !i.id.startsWith(TEST) || it.at >= i.at.minusSeconds(SKEW_SECONDS) }
 
-        /** Whether [i] asks about a punch in said to be logged, here or on the phone. */
-        fun asks(i: Item): Boolean = i.claimed || tapOn(i)?.claim == true
+        /**
+         * Whether [i] asks about a punch in said to be logged: as the last tap here says, until the phone's own time for
+         * it is as late, which then knows better.
+         */
+        fun asks(i: Item): Boolean {
+            val tap = tapOn(i)
+            val until = tap?.until ?: return i.claimed
+            return if ((i.shown ?: i.at) >= until) i.claimed else tap.claim
+        }
 
         /** When to wake next, which is in the past for a ring that is late; null when nothing is ahead. */
         fun next(now: LocalDateTime): LocalDateTime? = plan.items.filter { it.until > now }.mapNotNull(::nextOf).minOrNull()
