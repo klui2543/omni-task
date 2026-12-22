@@ -102,7 +102,7 @@ object OmniWidgets {
         // The secretary widget keeps its data in its composition too; a new stamp makes it work its answer out again.
         runCatching { LiveWidgets.refresh(context, ::AssistantWidget, AssistantWidgetReceiver::class.java) }
         // So does the free time widget.
-        runCatching { LiveWidgets.refresh(context, ::FreeTimeWidget, FreeTimeWidgetReceiver::class.java) }
+        FreeTimeWidget.refresh(context)
         // The lock-screen card follows the same refreshes (it does nothing with its switch off).
         runCatching { LockCardNotifier.refresh(context) }
     }

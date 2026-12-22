@@ -257,9 +257,10 @@ object Scheduler {
      * ([realDayFacts]). Shift calendars are read even when switched off in Omni's calendar list. When the calendars
      * cannot be read only the day job is known ([PunchInput.read] false), and [PunchInput.warning] says so, as it does when the phone has no holiday calendar;
      * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]). The free time view reads this way too, from an
-     * earlier day ([from]: the start of its month).
+     * earlier day ([from]: the start of its month), and [strict]: a failed read of the events counts as not read, rather
+     * than as a calendar with nothing in it.
      */
-    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long, from: LocalDate = now.date.minusDays(PunchClock.READ_BACK_DAYS)): PunchInput {
+    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long, from: LocalDate = now.date.minusDays(PunchClock.READ_BACK_DAYS), strict: Boolean = false): PunchInput {
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
         val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false, warning = PunchStore.Warning.NO_CALENDAR)
         if (!CalendarReader.hasPermission(context)) {
@@ -280,8 +281,8 @@ object Scheduler {
                 val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
                 // Shift calendars are read even when switched off in Omni's calendar list: a shift must still ring.
                 val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
-                else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars)
-                val events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay()) + shifts)
+                else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars, strict = strict)
+                val events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), strict = strict) + shifts)
                 PunchInput(profile, events, facts, read = true, warning = if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
             }
         } catch (e: Exception) {

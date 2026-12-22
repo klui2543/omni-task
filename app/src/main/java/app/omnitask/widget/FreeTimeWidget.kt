@@ -113,7 +113,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         Spacer(GlanceModifier.defaultWeight())
         val bar = n.bar
         if (bar.isNotEmpty()) {
-            Bar(bar, width, if (small) 16f else 26f, label = !small)
+            Bar(bar, width, if (small) 20f else 26f)
             Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp)) {
                 Label(DayFill.hm(bar.first().from), cp { it.muted }, 12.sp)
                 Spacer(GlanceModifier.defaultWeight())
@@ -145,7 +145,7 @@ class FreeTimeWidget : GlanceAppWidget() {
 
     /** The bar in [width] dp. Glance keeps at most 10 children in a Row, so the stretches sit in groups. */
     @Composable
-    private fun Bar(pieces: List<FreeTime.Piece>, width: Float, height: Float, label: Boolean) {
+    private fun Bar(pieces: List<FreeTime.Piece>, width: Float, height: Float) {
         val whole = pieces.sumOf { it.to - it.from }.toFloat()
         Row(GlanceModifier.width(width.dp).height(height.dp).cornerRadius(7.dp)) {
             pieces.chunked(8).forEach { group ->
@@ -156,7 +156,7 @@ class FreeTimeWidget : GlanceAppWidget() {
                         Box(GlanceModifier.width(w.dp).fillMaxHeight().padding(end = if (p === pieces.last() || w < 5f) 0.dp else 2.dp)) {
                             Box(GlanceModifier.fillMaxSize().background(cp { color(it, p.kind) }), contentAlignment = Alignment.Center) {
                                 val text = FreeTime.short(p.kind)
-                                if (label && text.isNotEmpty() && w >= 34f) Label(text, cp { if (p.kind == Kind.FREE) it.freeTime.onFree else it.freeTime.on }, 12.sp, bold = p.kind == Kind.FREE)
+                                if (text.isNotEmpty() && w >= 34f) Label(text, cp { if (p.kind == Kind.FREE) it.freeTime.onFree else it.freeTime.on }, 12.sp, bold = p.kind == Kind.FREE)
                             }
                         }
                     }
@@ -183,6 +183,10 @@ class FreeTimeWidget : GlanceAppWidget() {
         /** What the picture test draws instead of the phone's own calendar. */
         internal var sample: FreeTimeSource.Read? = null
         internal var sampleNow: LocalDateTime? = null
+
+        suspend fun refresh(context: Context) {
+            runCatching { LiveWidgets.refresh(context, ::FreeTimeWidget, FreeTimeWidgetReceiver::class.java) }.onFailure { Log.w("FreeTime", "widget not redrawn", it) }
+        }
 
         /** When the widget's big line stops being true, as kept by its last drawing; null without a widget. */
         fun nextChange(context: Context): LocalDateTime? =

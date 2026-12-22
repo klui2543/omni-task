@@ -257,7 +257,7 @@ object CalendarReader {
      */
     fun events(
         context: Context, from: LocalDateTime, to: LocalDateTime, ids: Collection<Long>? = null, calendars: Collection<Long>? = null,
-        titleContains: String? = null,
+        titleContains: String? = null, strict: Boolean = false,
     ): List<CalendarEvent> {
         if (!hasPermission(context)) return emptyList()
         val zone = ZoneId.systemDefault()
@@ -290,6 +290,7 @@ object CalendarReader {
             val cursor = runCatching {
                 context.contentResolver.query(uri, cols, where + " AND " + CalendarContract.Events.DELETED + " = 0", args, CalendarContract.Instances.BEGIN)
             }.getOrNull() ?: context.contentResolver.query(uri, cols, where, args, CalendarContract.Instances.BEGIN)
+            if (cursor == null && strict) error("the calendar gave no answer")
             cursor?.use { c ->
                 while (c.moveToNext()) {
                     if (calendars == null && isHidden(c.getLong(5), hidden)) continue
@@ -305,7 +306,7 @@ object CalendarReader {
                     out += CalendarEvent(c.getLong(0), c.getString(1) ?: tr("(ไม่มีชื่อ)", "(No title)"), at(c.getLong(2)), at(c.getLong(3)), allDay, c.getLong(5))
                 }
             }
-        }
+        }.onFailure { if (strict) throw it }
         // Events Google has that the phone has not synced yet (see GoogleCalendarCheck), until the phone has them:
         // one the phone now holds with the same title and time stays the phone's.
         if (ids == null) {

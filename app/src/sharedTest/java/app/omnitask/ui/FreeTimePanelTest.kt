@@ -43,7 +43,7 @@ class FreeTimePanelTest {
         rule.waitForIdle()
         assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 20:30") && shown("งานเบาหรือพัก") && shown("เข้านอน"))
         assertFalse("the two buttons the owner took out", shown("ใส่งาน") || shown("กันไว้พัก"))
-        rule.onNodeWithText("พับ").performClick()
+        rule.onNodeWithText("พับ").performScrollTo().performClick()
         rule.waitForIdle()
         assertFalse(shown("สัปดาห์"))
     }

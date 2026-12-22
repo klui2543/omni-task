@@ -861,8 +861,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The free time panel on top of the secretary's page: open, and what it shows (null until the first read). */
-    var freeOpen by mutableStateOf(false)
-    var freeTime by mutableStateOf<FreeTimeSource.Read?>(null)
+    var freeOpen by androidx.compose.runtime.mutableStateOf(false)
+    var freeTime by androidx.compose.runtime.mutableStateOf<FreeTimeSource.Read?>(null)
         private set
     private var freeJob: kotlinx.coroutines.Job? = null
 
@@ -2519,8 +2519,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveFill(m: DayFill.Memory) {
+        val freed = _state.value.dayFill.freeEvents != m.freeEvents
         fillPrefs.edit().putString(FILL_MEMORY, DayFill.encode(m)).apply()
         _state.update { it.copy(dayFill = m) }
+        // An event marked free gives its time back on the free time widget too, not only in the panel.
+        if (freed) viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
     }
 
     /**

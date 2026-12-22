@@ -95,7 +95,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex) }
     // A question asked with the free time panel open: it folds, so the answer is seen.
     val asked = remember { intArrayOf(turns.size) }
-    LaunchedEffect(turns.size) { if (turns.size > asked[0] && turns.lastOrNull()?.mine != null) vm.freeOpen = false; asked[0] = turns.size }
+    LaunchedEffect(turns.size) { if (turns.drop(asked[0]).any { it.mine != null }) vm.freeOpen = false; asked[0] = turns.size }
     // Steps ticked in a split answer, by turn; all ticked to begin with.
     val picks = remember { mutableStateMapOf<Int, Set<String>>() }
     var claudeOpen by remember { mutableStateOf(false) }

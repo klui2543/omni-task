@@ -84,11 +84,36 @@ class FreeTimeTest {
         assertEquals("ทำงานถึง 16:30" to "ว่างอีกที วันนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-22T12:00"))
         assertEquals("ทำงานถึง 16:30" to "ว่างอีกที พรุ่งนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-23T12:00"))
         assertEquals("อยู่เวรถึง 21:30" to "ว่างอีกที พรุ่งนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-23T18:00"))
-        assertEquals("ควรได้นอนถึง 13:30" to "ว่างอีกที วันนี้ 13:30 นาน 5 ชม. 30 น.", at("2026-12-26T10:00"))
+        assertEquals("ควรได้นอนถึง 13:30 (เดา)" to "ว่างอีกที วันนี้ 13:30 นาน 5 ชม. 30 น.", at("2026-12-26T10:00"))
         assertEquals("ช่วงผ่อนถึง 21:30", at("2026-12-22T21:00").first)
         assertEquals("เวลานอน", at("2026-12-22T22:00").first)
         assertEquals("เวลานอน", at("2026-12-25T00:10").first)
         assertEquals("อยู่เวรถึง 08:30", at("2026-12-24T03:00").first)
+    }
+
+    @Test
+    fun aShiftPastMidnightTellsItsRealEnd() {
+        val all = days(input(shifts + timed(shiftCal, "O9 รอบ 2", "2027-01-12T21:30", "2027-01-13T02:30") + timed(shiftCal, "ต่อเวร", "2027-01-13T02:30", "2027-01-13T08:30")))
+        fun at(s: String) = assertNotNull(FreeTime.now(all.filter { it.date >= LocalDateTime.parse(s).date }, LocalDateTime.parse(s)))
+        assertEquals("อยู่เวรถึง 02:30", FreeTime.headline(at("2027-01-12T22:00")))
+        assertEquals(1440, at("2027-01-12T22:00").until, "drawn again at midnight all the same")
+        assertEquals("อยู่เวรถึง 08:30", FreeTime.headline(at("2027-01-13T01:00")), "the shift right after it counts on")
+        assertEquals("02:30", DayFill.hm(all.on("2027-01-12").bed))
+    }
+
+    @Test
+    fun bedtimeIsNeverInsideAShift() {
+        val day = days().on("2026-12-23")
+        assertEquals("21:30", DayFill.hm(day.bed))
+        val now = assertNotNull(FreeTime.now(days().filter { it.date >= d("2026-12-23") }, LocalDateTime.parse("2026-12-23T18:00")))
+        assertEquals(listOf(FreeTime.Piece(1080, 1290, FreeTime.Kind.SHIFT)), now.bar)
+    }
+
+    @Test
+    fun anEventInTheDayJobDoesNotEndIt() {
+        val lunch = timed(ownCal, "ประชุม", "2026-12-23T13:00", "2026-12-23T14:00")
+        val now = assertNotNull(FreeTime.now(days(input(shifts + lunch)).filter { it.date >= d("2026-12-23") }, LocalDateTime.parse("2026-12-23T10:00")))
+        assertEquals("ทำงานถึง 16:30", FreeTime.headline(now))
     }
 
     @Test
@@ -125,6 +150,7 @@ class FreeTimeTest {
         val feb = days(from = "2027-02-01", to = "2027-02-28")
         assertTrue(feb.none { it.posted })
         assertTrue(FreeTime.deepDays(feb).isEmpty())
+        assertTrue(feb.all { FreeTime.fit(it, it.longest) == FreeTime.Fit.UNKNOWN })
         val m = FreeTime.month(feb)
         assertTrue(m.off.isEmpty() && m.rest == null && m.run.isEmpty())
         assertEquals(d("2027-02-01"), m.unknownFrom)
@@ -142,6 +168,8 @@ class FreeTimeTest {
         val with = days(input(shifts + allDay(shiftCal, "I-8 รอบกลางวัน", "2027-01-17") + allDay(ownCal, "ตารางเวรออก", "2027-01-24")))
         assertEquals("", with.on("2027-01-17").text())
         assertFalse(with.on("2027-01-17").dayOff)
+        val now = assertNotNull(FreeTime.now(with.filter { it.date >= d("2027-01-17") }, LocalDateTime.parse("2027-01-17T10:00")))
+        assertEquals("มีเวรวันนี้ ไม่ระบุเวลา", FreeTime.headline(now))
         assertTrue(with.on("2027-01-24").dayOff)
         // Nor does such a note post the shifts of its month.
         assertFalse(days(input(shifts + allDay(ownCal, "ตารางเวรออก", "2027-02-20")), from = "2027-02-10", to = "2027-02-10").single().posted)

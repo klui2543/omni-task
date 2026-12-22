@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.omnitask.data.FreeTimeSource
 import app.omnitask.model.Countdown
 import app.omnitask.model.DayFill
@@ -67,6 +69,8 @@ import kotlinx.datetime.LocalDateTime
 @Composable
 fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    // Back from another app or a night's sleep: the time is now's at once, not at the next minute.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now() }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
@@ -83,7 +87,7 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
 fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val side = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when (read) {
-        null -> if (open) Text(tr("กำลังอ่านปฏิทิน", "Reading the calendar"), side.padding(vertical = 8.dp), color = C.muted, fontSize = TS.body)
+        null -> if (open) Reading(side)
         FreeTimeSource.Read.NoCalendar -> {
             // Nothing to open: the chat stays in its place.
             LaunchedEffect(open) { if (open) onOpen(false) }
@@ -95,7 +99,7 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
         is FreeTimeSource.Read.Ok -> {
             val state = remember(read, now) { FreeTime.now(read.days, now) }
             // Just past midnight the days still start with yesterday, until they are read again.
-            if (state == null) return
+            if (state == null) { if (open) Reading(side); return }
             if (open) BackHandler { onOpen(false) }
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
@@ -104,6 +108,9 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
         }
     }
 }
+
+@Composable
+private fun Reading(modifier: Modifier) = Text(tr("กำลังอ่านปฏิทิน", "Reading the calendar"), modifier.padding(vertical = 8.dp), color = C.muted, fontSize = TS.body)
 
 @Composable
 private fun Modifier.card() = clip(RoundedCornerShape(C.radius)).background(C.card).border(1.dp, C.cardBorder, RoundedCornerShape(C.radius))
@@ -125,6 +132,11 @@ private fun Strip(n: FreeTime.Now, open: Boolean, modifier: Modifier, onClick: (
         if (!open && !typing && bar.isNotEmpty()) {
             Bar(bar, labelRest = true)
             Ends(DayFill.hm(bar.first().from), DayFill.hm(bar.last().to))
+            // A stretch too short for its word gets its name here, so no colour is left to guess.
+            val whole = bar.sumOf { it.to - it.from }
+            val told = bar.filter { fits(it, whole) }.map { it.kind }.toSet()
+            val untold = bar.map { it.kind }.distinct() - told
+            if (untold.isNotEmpty()) Marks { untold.forEach { k -> Mark({ Fill(k, it) }, FreeTime.name(k)) } }
         }
     }
 }
@@ -159,6 +171,9 @@ private fun Fill(kind: Kind, modifier: Modifier) {
     }
 }
 
+/** Whether the word for [p] fits in it, in a bar of [whole] minutes. */
+private fun fits(p: FreeTime.Piece, whole: Int) = (p.to - p.from) * 100 >= whole * 14
+
 /** A day as one bar; a stretch says what it is when the word fits. */
 @Composable
 private fun Bar(pieces: List<FreeTime.Piece>, modifier: Modifier = Modifier, height: Int = 26, labelRest: Boolean = false) {
@@ -168,7 +183,7 @@ private fun Bar(pieces: List<FreeTime.Piece>, modifier: Modifier = Modifier, hei
             Box(Modifier.weight((p.to - p.from).toFloat()).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Fill(p.kind, Modifier.fillMaxSize())
                 val label = if (p.kind == Kind.REST && !labelRest) "" else FreeTime.short(p.kind)
-                if (label.isNotEmpty() && (p.to - p.from) * 100 >= whole * 14) Text(
+                if (label.isNotEmpty() && fits(p, whole)) Text(
                     label, color = if (p.kind == Kind.FREE) C.freeTime.onFree else C.freeTime.on, fontSize = TS.micro, maxLines = 1,
                     fontWeight = if (p.kind == Kind.FREE) FontWeight.SemiBold else FontWeight.Normal,
                 )
@@ -263,12 +278,13 @@ private fun Heading(title: String, back: Boolean, on: Boolean, go: (Int) -> Unit
 private fun color(fit: Fit): Color = when (fit) {
     Fit.DAY_OFF, Fit.DEEP -> C.freeTime.text
     Fit.LIGHT_REST, Fit.LIGHT -> C.freeTime.light
+    Fit.UNKNOWN -> C.amber
 }
 
 private fun span(s: FreeTime.Span) = DayFill.hm(s.from) + tr(" ถึง ", " to ") + DayFill.hm(s.to)
 
 @Composable
-private fun NotPosted() = Note(tr("ตารางเวรของวันนี้ยังไม่ออก ตัวเลขยังไม่รวมเวร", "The shifts for this day are not posted yet, so they are not counted"))
+private fun NotPosted(d: LocalDate) = Note(tr("ตารางเวรของวันที่ ${FreeTime.dateName(d)} ยังไม่ออก ตัวเลขยังไม่รวมเวร", "The shifts for ${FreeTime.dateName(d)} are not posted yet, so they are not counted"))
 
 @Composable
 private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolean, go: (Int) -> Unit) {
@@ -285,7 +301,7 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
         },
         color = if (d.free.isEmpty()) C.text else C.freeTime.text, fontSize = TS.stat, fontWeight = FontWeight.SemiBold,
     )
-    if (!d.posted) NotPosted()
+    if (!d.posted) NotPosted(d.date)
     Bar(FreeTime.bar(d))
     Ends(DayFill.hm(FreeTime.BAR_FROM), DayFill.hm((FreeTime.BAR_FROM + FreeTime.BAR_TO) / 2), DayFill.hm(FreeTime.BAR_TO))
     Key(listOf(d))
@@ -350,8 +366,7 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, back: Boolean, 
                     else {
                         val fit = FreeTime.fit(d, d.longest)
                         Text(FreeTime.dur(d.total), color = C.text, fontSize = TS.caption, maxLines = 1)
-                        if (d.posted) Text(FreeTime.name(fit), color = color(fit), fontSize = TS.micro, maxLines = 1)
-                        else Text(tr("ยังไม่รวมเวร", "No shifts yet"), color = C.amber, fontSize = TS.micro, maxLines = 1)
+                        Text(FreeTime.name(fit), color = color(fit), fontSize = TS.micro, maxLines = 1)
                     }
                 }
             }
@@ -376,9 +391,9 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
         )
         m.rest?.let {
             val name = app.omnitask.model.Profile.dayName(it.date.dayOfWeek) + " " + FreeTime.dateName(it.date)
-            Text(tr("วันที่เหมาะพักที่สุด: $name ว่าง ${FreeTime.dur(it.total)}", "Best day to rest: $name, ${FreeTime.dur(it.total)} free"), color = C.freeTime.calm, fontSize = TS.body)
+            Text(tr("ถ้าจะกันไว้พัก: $name ว่าง ${FreeTime.dur(it.total)}", "Best day to rest: $name, ${FreeTime.dur(it.total)} free"), color = C.freeTime.calm, fontSize = TS.body)
         }
-        if (m.nights > 0) Text(if (left) tr("เพิ่งลงเวรดึก ที่เหลือ ${m.nights} เช้า", "${m.nights} mornings after a night shift left") else tr("เพิ่งลงเวรดึก ${m.nights} เช้า", "${m.nights} mornings after a night shift"), color = C.text2, fontSize = TS.caption)
+        if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
     }
     m.unknownFrom?.let { NotPostedFrom(it) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
