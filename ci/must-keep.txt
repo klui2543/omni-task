@@ -77,6 +77,9 @@
 บุ๊กมาร์ก: หน้าเลือกลิงก์ส่งให้ AI | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | BookmarkSendSheet(links
 บุ๊กมาร์ก: ข้อความที่ส่งให้ AI | shared/src/commonMain/kotlin/app/omnitask/model/Bookmarks.kt | fun forAi(
 แถบบอกให้อัปเดตจาก Obsidian | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | ObsidianStrip(state.obsidianStrip
+# Klui เลือก 22 ธ.ค. "automation without me In the loop, one time setup" (บันทึกวิ่งจากนาฬิกาลงโน้ตเอง)
+บันทึกวิ่ง: สวิตช์ในตั้งค่า | app/src/main/java/app/omnitask/ui/DayFillUi.kt | RunLogSetting(context)
+บันทึกวิ่ง: อ่านเองตอนไม่ได้เปิดแอป | app/src/main/java/app/omnitask/notify/AlarmReceiver.kt | RunLogSync.sync(context, background = true)
 # Klui เลือก 22 ธ.ค. "ส่งเวลาล่วงหน้า นาฬิกาตั้งปลุกเอง" หน้าตา A: เตือนทาบบัตรบนนาฬิกา
 นาฬิกา: มือถือส่งเตือนทาบบัตรล่วงหน้า | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchToWatch.plan(context, alarms
 นาฬิกา: ปิดที่มือถือแล้วนาฬิกาปิด | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | tellWatch(context, id)

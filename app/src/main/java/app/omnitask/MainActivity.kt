@@ -180,5 +180,7 @@ class MainActivity : ComponentActivity() {
         app.omnitask.notify.PunchLog.appStarted(this)
         // The watch's sleep may have come into Health Connect while the app was away (read at most every 10 minutes).
         lifecycleScope.launch { app.omnitask.ui.SleepMode.refresh(this@MainActivity) }
+        // The run note catches up here when the phone held the background reads back.
+        lifecycleScope.launch { app.omnitask.data.RunLogSync.sync(applicationContext) }
     }
 }
