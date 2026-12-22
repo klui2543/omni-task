@@ -1,0 +1,304 @@
+package app.omnitask.model
+
+import app.omnitask.notify.CalendarEvent
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import app.omnitask.time.*
+
+/**
+ * The owner's free time (owner, 2026-12-22: "how much free time I have and when"), for the home screen widget and the
+ * panel on top of the secretary page, so both always say the same. Each day starts from the day plan's own frame
+ * ([DayFill.frame]: wake, bedtime, the early night before a night shift, the day job, the shifts) on the profile's
+ * hours, and adds what only this view needs: the sleep after a night shift on a day off (a guess, said as one), and
+ * which days the shift calendar has not reached. It only reads; nothing is written to the calendar or the notes.
+ */
+object FreeTime {
+
+    /** What a stretch of the day is. [PAST] is only in a bar of today. */
+    enum class Kind { FREE, JOB, SHIFT, EVENT, NAP, REST, SLEEP, PAST }
+
+    /** What a free stretch suits. */
+    enum class Fit { DAY_OFF, DEEP, LIGHT_REST, LIGHT }
+
+    /** A stretch in minutes from the day's start. */
+    data class Span(val from: Int, val to: Int) {
+        val len: Int get() = to - from
+    }
+
+    data class Piece(val from: Int, val to: Int, val kind: Kind)
+
+    /** Something that takes the owner's time, as the day view lists it; [from] can be before the day and [to] after it. */
+    data class Block(val from: Int, val to: Int, val kind: Kind, val title: String, val allDay: Boolean = false)
+
+    data class Day(
+        val date: LocalDate,
+        /** The whole day from 00:00 to 24:00, in order, with no holes. */
+        val pieces: List<Piece>,
+        val blocks: List<Block>,
+        /** Free stretches of [MIN_FREE] minutes or more, and only what is left of them on a day cut by [from]. */
+        val free: List<Span>,
+        val bed: Int,
+        val nap: Span?,
+        /** A night shift ran into this morning. */
+        val afterNight: Boolean,
+        /** Nothing takes the owner's time all day. */
+        val dayOff: Boolean,
+        /** Leave or a trip that takes the whole day: its title. */
+        val away: String?,
+        /** The shifts are posted this far; when not, the free time is without shifts that may still come. */
+        val posted: Boolean,
+        /** Minutes of the day already gone (today only). */
+        val gone: Int = 0,
+    ) {
+        val total: Int get() = free.sumOf { it.len }
+        val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
+
+        /** This day from minute [now] on: what is past is gone from [free] and grey in the bars. */
+        fun from(now: Int): Day = copy(gone = now, free = free.mapNotNull { s -> Span(maxOf(s.from, now), s.to).takeIf { it.len > 0 } })
+    }
+
+    /** A free stretch shorter than this is not worth telling. */
+    const val MIN_FREE = 60
+    /** Long enough for deep work. */
+    const val DEEP = 180
+    /** Hours of a shift with no times in the calendar, and of a day away. */
+    private const val UNTIMED_FROM = 8 * 60 + 30
+    private const val UNTIMED_TO = 21 * 60 + 30
+    /** After a night shift on a day off: home an hour later, then four hours of sleep (after รอบ 3, 09:30 to 13:30). */
+    private const val HOME_AFTER = 60
+    private const val NAP = 4 * 60
+    private const val SHIFT_END = 8 * 60 + 30
+    /** The bars of the day and week views. */
+    const val BAR_FROM = 8 * 60
+    const val BAR_TO = 22 * 60
+    /** Days in a row without a full day off that the month view points out. */
+    private const val LONG_RUN = 7
+    private const val DAY = 24 * 60
+
+    /** The days from [from] to [to], both counted. [inp]'s watch sleeps are not used: the widget cannot read them. */
+    fun days(inp: DayFill.Input, from: LocalDate, to: LocalDate): List<Day> {
+        val plain = DayFill.Input(emptyList(), inp.events, inp.profile, inp.facts, inp.now, inp.memory)
+        val posted = RealDay.posted(inp.events.filter { !it.allDay || untimedShift(it, inp) }, inp.profile, inp.facts)
+        // A shift calendar with nothing in it was not read, or has nothing posted yet: not a month without shifts.
+        val nothingPosted = posted.last == null && inp.facts.shiftCalendars.isNotEmpty()
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.map { day(it, plain, !nothingPosted && posted.covers(it)) }.toList()
+    }
+
+    /**
+     * A shift with no hours in the calendar: any all-day event of a shift calendar, elsewhere only one whose title
+     * starts with the shift word (a note such as "ตารางเวรออก" is not a shift).
+     */
+    private fun untimedShift(e: CalendarEvent, inp: DayFill.Input) = e.allDay && !inp.facts.isOthers(e) &&
+        (e.calendarId in inp.facts.shiftCalendars || inp.profile.shiftWords.any { it.isNotBlank() && e.title.trim().startsWith(it, ignoreCase = true) })
+
+    private fun day(date: LocalDate, inp: DayFill.Input, posted: Boolean): Day {
+        val fr = DayFill.frame(date, inp)
+        val afterNight = fr.mode == DayFill.Mode.AFTER_NIGHT
+        val away = if (LookAhead.away(date, inp)) fr.allDay.firstOrNull { RealDay.isDayAway(it, inp.facts) }?.title?.trim() ?: tr("ไม่อยู่บ้าน", "Away") else null
+        val taking = fr.timed.filter { DayFill.freeKey(it) !in fr.freed }
+        val blocks = buildList {
+            if (away != null) add(Block(UNTIMED_FROM, UNTIMED_TO, Kind.EVENT, away, allDay = true))
+            fr.allDay.filter { untimedShift(it, inp) }.forEach { add(Block(UNTIMED_FROM, UNTIMED_TO, Kind.SHIFT, RealDay.nameOf(it, inp.profile, inp.facts), allDay = true)) }
+            taking.forEach { e ->
+                val kind = when {
+                    e.id < 0 && e.title == RealDay.jobTitle -> Kind.JOB
+                    RealDay.isShift(e, inp.profile, inp.facts) -> Kind.SHIFT
+                    else -> Kind.EVENT
+                }
+                add(Block(DayFill.minutesOf(e.begin, date), DayFill.minutesOf(e.end, date), kind, if (kind == Kind.SHIFT) RealDay.nameOf(e, inp.profile, inp.facts) else e.title))
+            }
+        }
+        val nap = if (!afterNight || fr.job || away != null) null else {
+            // The night shift that ended this morning; one with no hours is taken to end when รอบ 3 does.
+            val ended = taking.filter { RealDay.isNight(it, inp.profile, inp.facts) && it.begin < date.atTime(RealDay.NIGHT_END) && it.end.date == date }
+                .maxOfOrNull { DayFill.minutesOf(it.end, date) } ?: SHIFT_END
+            Span(ended + HOME_AFTER, ended + HOME_AFTER + NAP)
+        }
+
+        val at = Array(DAY) { m -> if (m < fr.wake || m >= fr.bed) Kind.SLEEP else Kind.REST }
+        fun fill(from: Int, to: Int, kind: Kind) { for (m in maxOf(0, from) until minOf(DAY, to)) at[m] = kind }
+        if (away == null) {
+            // The morning before the day job is getting ready, not free time.
+            val start = maxOf(fr.start, if (fr.job) DayFill.minutesOf(date.atTime(inp.facts.job!!.from), date) else 0, nap?.to ?: 0)
+            fill(start, fr.end, Kind.FREE)
+            fr.busy.forEach { (a, b) -> clear(at, a, b) }
+            // A shift with no hours could be any of them: none of the day is told as free.
+            if (blocks.any { it.allDay }) clear(at, 0, DAY)
+        }
+        if (nap != null) fill(nap.from, nap.to, Kind.NAP)
+        listOf(Kind.JOB, Kind.EVENT, Kind.SHIFT).forEach { k -> blocks.filter { it.kind == k }.forEach { fill(it.from, it.to, k) } }
+
+        val pieces = runs(at).map { if (it.kind == Kind.FREE && it.to - it.from < MIN_FREE) it.copy(kind = Kind.REST) else it }
+        return Day(
+            date, join(pieces), blocks.sortedBy { it.from }, pieces.filter { it.kind == Kind.FREE }.map { Span(it.from, it.to) },
+            fr.bed, pieces.filter { it.kind == Kind.NAP }.maxByOrNull { it.to - it.from }?.let { Span(it.from, it.to) },
+            afterNight, dayOff = blocks.isEmpty() && !afterNight, away = away, posted = posted,
+        )
+    }
+
+    private fun clear(at: Array<Kind>, from: Int, to: Int) {
+        for (m in maxOf(0, from) until minOf(DAY, to)) if (at[m] == Kind.FREE) at[m] = Kind.REST
+    }
+
+    private fun runs(at: Array<Kind>): List<Piece> {
+        val out = ArrayList<Piece>()
+        var from = 0
+        for (m in 1..at.size) if (m == at.size || at[m] != at[from]) { out += Piece(from, m, at[from]); from = m }
+        return out
+    }
+
+    private fun join(pieces: List<Piece>): List<Piece> = pieces.fold(emptyList()) { done, p ->
+        val last = done.lastOrNull()
+        if (last != null && last.kind == p.kind && last.to == p.from) done.dropLast(1) + last.copy(to = p.to) else done + p
+    }
+
+    /** What is drawn of [day] between [from] and [to]: the past in one grey, and sleep in the colour of rest. */
+    fun bar(day: Day, from: Int = BAR_FROM, to: Int = BAR_TO): List<Piece> = join(
+        day.pieces.flatMap { p ->
+            val a = maxOf(p.from, from)
+            val b = minOf(p.to, to)
+            val kind = if (p.kind == Kind.SLEEP) Kind.REST else p.kind
+            if (b <= a) emptyList()
+            else if (day.gone <= a) listOf(Piece(a, b, kind))
+            else if (day.gone >= b) listOf(Piece(a, b, Kind.PAST))
+            else listOf(Piece(a, day.gone, Kind.PAST), Piece(day.gone, b, kind))
+        },
+    )
+
+    /** What [len] free minutes on [day] suit. */
+    fun fit(day: Day, len: Int): Fit = when {
+        day.dayOff -> Fit.DAY_OFF
+        day.afterNight -> Fit.LIGHT_REST
+        len >= DEEP -> Fit.DEEP
+        else -> Fit.LIGHT
+    }
+
+    // ---- Now ----
+
+    /** A free stretch on one of the days. */
+    data class Slot(val day: Day, val span: Span)
+
+    /** What is going on at minute [at] of [day], and the next free stretch when it is not free. */
+    data class Now(val day: Day, val at: Int, val piece: Piece, val next: Slot?) {
+        val free: Boolean get() = piece.kind == Kind.FREE
+        val left: Int get() = piece.to - at
+
+        /** The bar under it: from now (or the start of what is going on) to bedtime; none once it is bedtime. */
+        val bar: List<Piece> get() {
+            if (piece.kind == Kind.SLEEP && piece.to >= DAY) return emptyList()
+            val from = if (free || piece.kind == Kind.SLEEP) at else piece.from
+            return bar(day.from(at), from, minOf(DAY, maxOf(day.bed, from + MIN_FREE)))
+        }
+
+        /** When this stops being true, in minutes of the day. */
+        val until: Int get() = piece.to
+    }
+
+    /** [days] starts today; null when it does not. */
+    fun now(days: List<Day>, now: LocalDateTime): Now? {
+        val today = days.firstOrNull { it.date == now.date } ?: return null
+        val at = now.hour * 60 + now.minute
+        val piece = today.pieces.first { at >= it.from && at < it.to }
+        val next = if (piece.kind == Kind.FREE) null else days.filter { it.date >= now.date }.firstNotNullOfOrNull { d ->
+            (if (d === today) d.from(at) else d).free.firstOrNull()?.let { Slot(d, it) }
+        }
+        return Now(today, at, piece, next)
+    }
+
+    fun headline(n: Now): String {
+        val to = DayFill.hm(n.until)
+        n.day.away?.let { if (n.piece.kind == Kind.EVENT) return it }
+        return when (n.piece.kind) {
+            Kind.FREE -> tr("ว่างถึง $to", "Free until $to")
+            Kind.JOB -> tr("ทำงานถึง $to", "At work until $to")
+            Kind.SHIFT -> tr("อยู่เวรถึง $to", "On shift until $to")
+            Kind.EVENT -> tr("มีนัดถึง $to", "Busy until $to")
+            Kind.NAP -> tr("ควรได้นอนถึง $to", "Sleep until $to")
+            Kind.SLEEP -> tr("เวลานอน", "Time to sleep")
+            Kind.REST, Kind.PAST -> tr("ช่วงผ่อนถึง $to", "Winding down until $to")
+        }
+    }
+
+    fun detail(n: Now): String {
+        fun posted(d: Day) = if (d.posted) "" else tr(" (ยังไม่รวมเวร)", " (shifts not posted)")
+        if (n.free) return tr("เหลือ ${dur(n.left)}", "${dur(n.left)} left") + posted(n.day)
+        val s = n.next ?: return tr("ยังไม่เห็นช่วงว่างข้างหน้า", "No free time in sight")
+        val whenText = dayName(s.day.date, n.day.date) + " " + DayFill.hm(s.span.from)
+        return tr("ว่างอีกที $whenText นาน ${dur(s.span.len)}", "Free again $whenText for ${dur(s.span.len)}") + posted(s.day)
+    }
+
+    // ---- Week and month ----
+
+    /** The days for deep work, best first: not after a night shift, a long free stretch, the shifts known. */
+    fun deepDays(days: List<Day>): List<Day> = days.filter { it.posted && !it.afterNight && it.longest >= DEEP }.sortedByDescending { it.total }
+
+    data class Month(
+        val off: List<Day>,
+        /** The longest run of days without a full day off, when it is a week or more. */
+        val run: List<Day>,
+        /** The day in [run] with the most free time, for a rest. */
+        val rest: Day?,
+        /** Mornings after a night shift. */
+        val nights: Int,
+        /** The first day the shifts are not posted for. */
+        val unknownFrom: LocalDate?,
+    )
+
+    /** [days] of one month. Days the shifts are not posted for count for nothing here. */
+    fun month(days: List<Day>): Month {
+        val known = days.filter { it.posted }
+        var run = emptyList<Day>()
+        var cur = emptyList<Day>()
+        known.forEach { d ->
+            cur = if (d.dayOff || d.away != null) emptyList() else cur + d
+            if (cur.size > run.size) run = cur
+        }
+        if (run.size < LONG_RUN) run = emptyList()
+        // In a long run, a rest in its middle breaks it best.
+        val middle = if (run.size > 2 * LONG_RUN) run.drop(LONG_RUN).dropLast(3) else run
+        return Month(known.filter { it.dayOff }, run, middle.maxByOrNull { it.total }?.takeIf { it.total > 0 }, days.count { it.afterNight }, days.firstOrNull { !it.posted }?.date)
+    }
+
+    // ---- Words, the same on the widget and in the panel ----
+
+    fun name(kind: Kind): String = when (kind) {
+        Kind.FREE -> tr("ว่าง", "Free")
+        Kind.JOB -> tr("งานประจำ", "Day job")
+        Kind.SHIFT -> tr("เวร", "Shift")
+        Kind.EVENT -> tr("นัด", "Event")
+        Kind.NAP -> tr("นอนชดเชย", "Catch-up sleep")
+        Kind.REST, Kind.SLEEP -> tr("ช่วงผ่อน", "Winding down")
+        Kind.PAST -> tr("ผ่านแล้ว", "Past")
+    }
+
+    /** The word inside a bar, short enough for its stretch. */
+    fun short(kind: Kind): String = when (kind) {
+        Kind.JOB -> tr("งาน", "Job")
+        Kind.NAP -> tr("นอน", "Sleep")
+        Kind.REST, Kind.SLEEP -> tr("ผ่อน", "Rest")
+        Kind.PAST -> ""
+        else -> name(kind)
+    }
+
+    fun name(fit: Fit): String = when (fit) {
+        Fit.DAY_OFF -> tr("หยุดเต็มวัน", "Full day off")
+        Fit.DEEP -> tr("ทำงานลึกได้", "Deep work")
+        Fit.LIGHT_REST -> tr("งานเบาหรือพัก", "Light work or rest")
+        Fit.LIGHT -> tr("งานเบา", "Light work")
+    }
+
+    /** "3 ชม. 30 น.", as in the mock the owner picked. */
+    fun dur(m: Int): String = listOfNotNull(
+        (m / 60).takeIf { it > 0 }?.let { tr("$it ชม.", "$it h") },
+        (m % 60).takeIf { it > 0 || m < 60 }?.let { tr("$it น.", "$it min") },
+    ).joinToString(" ")
+
+    fun dayName(d: LocalDate, today: LocalDate): String = when (d) {
+        today -> tr("วันนี้", "Today")
+        today.plusDays(1) -> tr("พรุ่งนี้", "Tomorrow")
+        else -> Profile.dayName(d.dayOfWeek)
+    }
+
+    /** "22 ธ.ค." */
+    fun dateName(d: LocalDate): String = "${d.dayOfMonth} ${Countdown.monthShort(d)}"
+}

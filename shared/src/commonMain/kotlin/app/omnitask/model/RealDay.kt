@@ -82,6 +82,26 @@ object RealDay {
     fun nightStart(day: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: Facts): CalendarEvent? =
         events.filter { !it.allDay && it.begin.date == day && it.begin.time < NIGHT_END && isShift(it, profile, facts) }.minByOrNull { it.begin }
 
+    /** A shift's name with the word for it, when its own title does not say so ("เวร O11 รอบ 3"); any other event's title. */
+    fun nameOf(e: CalendarEvent, profile: Profile, facts: Facts): String =
+        if (isShift(e, profile, facts) && "เวร" !in e.title) tr("เวร ", "Shift ") + e.title else e.title
+
+    /**
+     * How far the shifts are posted: they come a month at a time, so a day is known when the calendar has a shift on or
+     * after it ([last]), or one in its month (a month posted to its end with no shift in its last week is still posted).
+     */
+    class Posted(val last: LocalDate?, private val months: Set<Int>) {
+        /** True for every day when there is no shift at all: an owner without shifts has nothing to wait for. */
+        fun covers(day: LocalDate) = last == null || day <= last || monthOf(day) in months
+    }
+
+    private fun monthOf(d: LocalDate) = d.year * 12 + d.monthNumber
+
+    fun posted(events: List<CalendarEvent>, profile: Profile, facts: Facts): Posted {
+        val days = events.filter { !facts.isOthers(it) && isShift(it, profile, facts) }.map { it.begin.date }
+        return Posted(days.maxOrNull(), days.map(::monthOf).toSet())
+    }
+
     private val AWAY_WORDS = listOf(
         "ลางาน", "ลาพัก", "ลาป่วย", "ลากิจ", "วันลา", "วันหยุด", "หยุดงาน", "หยุดชดเชย", "พักร้อน", "เที่ยว",
         "leave", "vacation", "day off", "holiday", "trip",

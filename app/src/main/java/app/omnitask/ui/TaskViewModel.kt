@@ -23,6 +23,7 @@ import app.omnitask.data.BehaviorLog
 import app.omnitask.data.RecurHistory
 import app.omnitask.data.SettingsSync
 import app.omnitask.data.MonthMarksStore
+import app.omnitask.data.FreeTimeSource
 import app.omnitask.data.GoogleCalendarCheck
 import app.omnitask.data.TaskLine
 import app.omnitask.data.TaskLine.DateField
@@ -856,6 +857,21 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 // deskRun, as a tap in the chat: a Claude bubble opens the send sheet.
                 if (b != null) deskRun(b.label, b.action)
             }
+        }
+    }
+
+    /** The free time panel on top of the secretary's page: open, and what it shows (null until the first read). */
+    var freeOpen by mutableStateOf(false)
+    var freeTime by mutableStateOf<FreeTimeSource.Read?>(null)
+        private set
+    private var freeJob: kotlinx.coroutines.Job? = null
+
+    /** Reads the free time again, off the main thread; a newer ask replaces one still reading. */
+    fun loadFreeTime() {
+        freeJob?.cancel()
+        freeJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { FreeTimeSource.load(getApplication(), LocalDateTime.now()) }
+            freeTime = read
         }
     }
 

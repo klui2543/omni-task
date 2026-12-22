@@ -77,3 +77,9 @@
 บุ๊กมาร์ก: หน้าเลือกลิงก์ส่งให้ AI | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | BookmarkSendSheet(links
 บุ๊กมาร์ก: ข้อความที่ส่งให้ AI | shared/src/commonMain/kotlin/app/omnitask/model/Bookmarks.kt | fun forAi(
 แถบบอกให้อัปเดตจาก Obsidian | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | ObsidianStrip(state.obsidianStrip
+
+# เวลาว่าง (Klui 22 ธ.ค.): วิดเจ็ตหน้าโฮม และแผงบนสุดของหน้าเลขา (วัน สัปดาห์ เดือน)
+วิดเจ็ตเวลาว่าง | app/src/main/AndroidManifest.xml | android:name=".widget.FreeTimeWidgetReceiver"
+แผงเวลาว่างบนหน้าเลขา | app/src/main/java/app/omnitask/ui/DeskUi.kt | FreeTimePanel(state, vm
+แผงเวลาว่าง: วัน สัปดาห์ เดือน | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | View.DAY to tr("วัน", "Day"), View.WEEK to tr("สัปดาห์", "Week"), View.MONTH to tr("เดือน", "Month")
+เวลาว่าง: ตัวคำนวณในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/FreeTime.kt | object FreeTime

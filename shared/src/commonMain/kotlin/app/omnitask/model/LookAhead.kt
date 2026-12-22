@@ -136,16 +136,12 @@ object LookAhead {
         val p = all.profile
         val f = all.facts
         // How far the shift calendar reaches, from all of it; the days themselves from the events near them.
-        val lastShift = (all.far ?: all.events).filter { !f.isOthers(it) && RealDay.isShift(it, p, f) }.maxOfOrNull { it.begin.date }
+        val posted = RealDay.posted(all.far ?: all.events, p, f)
         val inp = near(all)
         val plainInp = plain(inp)
         val shifts = inp.events.filter { !f.isOthers(it) && RealDay.isShift(it, p, f) }
         val noShifts = DayFill.Input(inp.tasks, inp.events - shifts.toSet(), inp.profile, inp.facts, inp.now)
         val first = DayFill.weekOf(today)
-        // Shifts are posted a month at a time: a day is known when the calendar has a shift on or after it, or one in
-        // its month (a month posted to its end with no shift in its last week is still posted).
-        val months = shifts.map { it.begin.date.year * 12 + it.begin.date.monthNumber }.toSet()
-        fun posted(d: LocalDate) = lastShift == null || d <= lastShift || (d.year * 12 + d.monthNumber) in months
         val raw = (0 until WEEKS).map { w ->
             val start = first.plusDays(7L * w)
             val end = start.plusDays(7)
@@ -160,14 +156,14 @@ object LookAhead {
                 byDay.sum(),
                 plainBy.sum(),
                 shifts.count { !it.allDay && RealDay.isNight(it, p, f) && it.begin.date >= start && it.begin.date < end },
-                known = days.all { posted(it) },
+                known = days.all { posted.covers(it) },
                 days = days.size,
                 byDay = byDay,
                 weekUsable = whole.withIndex().sumOf { (i, d) -> fromStart(i, d, byDay, inp) },
                 weekPlain = whole.withIndex().sumOf { (i, d) -> fromStart(i, d, plainBy, plainInp) },
             )
         }
-        if (lastShift == null || raw.all { it.known }) return raw
+        if (posted.last == null || raw.all { it.known }) return raw
         // Rule 1: a week past the posted shifts loses what shifts took in the two months before, on average (only the
         // shifts: a trip or a holiday then was its own, and the unknown week's own events are counted already). Without
         // the look-ahead's own read, the posted weeks ahead stand in for them.
@@ -182,7 +178,7 @@ object LookAhead {
         // Only the days not posted lose the share: a posted day's own shifts are counted already.
         return raw.map { w ->
             if (w.known) w else {
-                val byDay = w.byDay.mapIndexed { i, u -> if (posted(w.start.plusDays(i.toLong()))) u else (u * (1.0 - share)).toInt() }
+                val byDay = w.byDay.mapIndexed { i, u -> if (posted.covers(w.start.plusDays(i.toLong()))) u else (u * (1.0 - share)).toInt() }
                 w.copy(usable = byDay.sum(), cut = share, byDay = byDay)
             }
         }

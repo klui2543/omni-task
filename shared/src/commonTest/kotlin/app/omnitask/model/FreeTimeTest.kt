@@ -1,0 +1,187 @@
+package app.omnitask.model
+
+import app.omnitask.notify.CalendarEvent
+import app.omnitask.time.*
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The owner's free time (specs/free-time), on the real shifts of 22 December 2026 to January 2027 as the mock the
+ * owner picked showed them.
+ */
+class FreeTimeTest {
+
+    private val shiftCal = 7L
+    private val ownCal = 3L
+    private val partnerCal = 5L
+    private val profile = Profile(exists = true, wake = LocalTime.of(7, 0), sleep = LocalTime.of(22, 30))
+    private val facts = RealDay.Facts(
+        job = RealDay.Job.WEEKDAYS,
+        daysOff = mapOf(d("2026-12-31") to "วันสิ้นปี", d("2027-01-01") to "วันขึ้นปีใหม่"),
+        shiftCalendars = setOf(shiftCal), othersCalendars = setOf(partnerCal),
+    )
+    private var id = 1L
+
+    private fun d(s: String) = LocalDate.parse(s)
+    private fun timed(cal: Long, title: String, from: String, to: String) = CalendarEvent(id++, title, LocalDateTime.parse(from), LocalDateTime.parse(to), calendarId = cal)
+    private fun allDay(cal: Long, title: String, day: String, days: Long = 1) =
+        CalendarEvent(id++, title, d(day).atStartOfDay(), d(day).plusDays(days).atStartOfDay(), allDay = true, calendarId = cal)
+
+    private val shifts = listOf("2026-12-22", "2026-12-24", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-30", "2027-01-05")
+        .map { timed(shiftCal, "O11 รอบ 3", "${it}T02:30", "${it}T08:30") } +
+        listOf("2026-12-23", "2026-12-28", "2027-01-03").map { timed(shiftCal, "O11 รอบ 1", "${it}T16:30", "${it}T21:30") }
+
+    private fun input(events: List<CalendarEvent> = shifts, facts: RealDay.Facts = this.facts, now: String = "2026-12-22T17:00", memory: DayFill.Memory = DayFill.Memory()) =
+        DayFill.Input(emptyList(), events, profile, facts, LocalDateTime.parse(now), memory)
+
+    private fun days(inp: DayFill.Input = input(), from: String = "2026-12-22", to: String = "2027-01-31") = FreeTime.days(inp, d(from), d(to))
+    private fun List<FreeTime.Day>.on(s: String) = first { it.date == d(s) }
+    private fun FreeTime.Day.text() = free.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }
+
+    @Test
+    fun theWeekOfTheMock() {
+        val week = days()
+        assertEquals("16:45-20:30", week.on("2026-12-22").text())
+        assertEquals("21:30", DayFill.hm(week.on("2026-12-22").bed))
+        assertEquals("", week.on("2026-12-23").text())
+        assertEquals("16:45-20:30", week.on("2026-12-24").text())
+        assertEquals("16:45-20:00", week.on("2026-12-25").text())
+        assertEquals("13:30-19:00", week.on("2026-12-26").text())
+        assertEquals("20:00", DayFill.hm(week.on("2026-12-26").bed))
+        assertEquals(FreeTime.Span(9 * 60 + 30, 13 * 60 + 30), week.on("2026-12-26").nap)
+        assertEquals("", week.on("2026-12-28").text())
+        assertNull(week.on("2026-12-24").nap, "the day job follows, so no sleep is guessed")
+    }
+
+    @Test
+    fun aDaysPiecesCoverItWithoutHoles() {
+        days().forEach { day ->
+            assertEquals(0, day.pieces.first().from)
+            assertEquals(1440, day.pieces.last().to)
+            day.pieces.zipWithNext { a, b -> assertEquals(a.to, b.from); assertTrue(a.kind != b.kind) }
+        }
+    }
+
+    @Test
+    fun nowIsFreeUntilHalfPastEight() {
+        val now = assertNotNull(FreeTime.now(days(), LocalDateTime.parse("2026-12-22T17:00")))
+        assertTrue(now.free)
+        assertEquals("ว่างถึง 20:30", FreeTime.headline(now))
+        assertEquals("เหลือ 3 ชม. 30 น.", FreeTime.detail(now))
+        assertEquals(listOf(FreeTime.Piece(1020, 1230, FreeTime.Kind.FREE), FreeTime.Piece(1230, 1290, FreeTime.Kind.REST)), now.bar)
+    }
+
+    @Test
+    fun aBusyNowSaysWhenItIsFreeAgain() {
+        fun at(s: String) = assertNotNull(FreeTime.now(days(), LocalDateTime.parse(s))).let { FreeTime.headline(it) to FreeTime.detail(it) }
+        assertEquals("ทำงานถึง 16:30" to "ว่างอีกที วันนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-22T12:00"))
+        assertEquals("ทำงานถึง 16:30" to "ว่างอีกที พรุ่งนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-23T12:00"))
+        assertEquals("อยู่เวรถึง 21:30" to "ว่างอีกที พรุ่งนี้ 16:45 นาน 3 ชม. 45 น.", at("2026-12-23T18:00"))
+        assertEquals("ควรได้นอนถึง 13:30" to "ว่างอีกที วันนี้ 13:30 นาน 5 ชม. 30 น.", at("2026-12-26T10:00"))
+        assertEquals("ช่วงผ่อนถึง 21:30", at("2026-12-22T21:00").first)
+        assertEquals("เวลานอน", at("2026-12-22T22:00").first)
+        assertEquals("เวลานอน", at("2026-12-25T00:10").first)
+        assertEquals("อยู่เวรถึง 08:30", at("2026-12-24T03:00").first)
+    }
+
+    @Test
+    fun theLastMinuteAndTheFirstOfAStretch() {
+        fun at(s: String) = assertNotNull(FreeTime.now(days(), LocalDateTime.parse(s)))
+        assertEquals("เหลือ 1 น.", FreeTime.detail(at("2026-12-22T20:29")))
+        assertFalse(at("2026-12-22T20:30").free)
+        assertFalse(at("2026-12-22T16:44").free)
+        assertTrue(at("2026-12-22T16:45").free)
+    }
+
+    @Test
+    fun theBestDayForDeepWorkIsFriday() {
+        val week = days(to = "2026-12-28")
+        assertEquals(listOf(d("2026-12-25")), FreeTime.deepDays(week).map { it.date })
+        assertEquals(FreeTime.Fit.DEEP, week.on("2026-12-25").let { FreeTime.fit(it, it.longest) })
+        assertEquals(FreeTime.Fit.LIGHT_REST, week.on("2026-12-26").let { FreeTime.fit(it, it.longest) })
+    }
+
+    @Test
+    fun theMonthsFullDaysOffAndLongRun() {
+        val all = days()
+        val dec = FreeTime.month(all.filter { it.date.monthNumber == 12 })
+        assertEquals(listOf(d("2026-12-31")), dec.off.map { it.date })
+        assertEquals(6, dec.nights)
+        assertEquals(9, dec.run.size)
+        assertEquals(d("2026-12-26"), dec.rest?.date)
+        assertTrue(FreeTime.month(all.filter { it.date.monthNumber == 1 }).off.any { it.date == d("2027-01-01") })
+        assertNull(dec.unknownFrom)
+    }
+
+    @Test
+    fun aMonthNotPostedYetIsNeverPromised() {
+        val feb = days(from = "2027-02-01", to = "2027-02-28")
+        assertTrue(feb.none { it.posted })
+        assertTrue(FreeTime.deepDays(feb).isEmpty())
+        val m = FreeTime.month(feb)
+        assertTrue(m.off.isEmpty() && m.rest == null && m.run.isEmpty())
+        assertEquals(d("2027-02-01"), m.unknownFrom)
+        assertTrue(days(from = "2027-01-28").all { it.posted }, "a month with a shift in it is posted to its end")
+    }
+
+    @Test
+    fun anEmptyShiftCalendarIsNotAMonthWithoutShifts() {
+        assertTrue(days(input(emptyList())).none { it.posted })
+        assertTrue(days(input(emptyList(), facts.copy(shiftCalendars = emptySet()))).all { it.posted }, "no shift calendar: nothing to wait for")
+    }
+
+    @Test
+    fun aShiftWithoutHoursTakesTheDayButANoteAboutShiftsDoesNot() {
+        val with = days(input(shifts + allDay(shiftCal, "I-8 รอบกลางวัน", "2027-01-17") + allDay(ownCal, "ตารางเวรออก", "2027-01-24")))
+        assertEquals("", with.on("2027-01-17").text())
+        assertFalse(with.on("2027-01-17").dayOff)
+        assertTrue(with.on("2027-01-24").dayOff)
+        // Nor does such a note post the shifts of its month.
+        assertFalse(days(input(shifts + allDay(ownCal, "ตารางเวรออก", "2027-02-20")), from = "2027-02-10", to = "2027-02-10").single().posted)
+    }
+
+    @Test
+    fun someoneElsesCalendarChangesNothing() {
+        val theirs = listOf(timed(partnerCal, "คลังยาดี ท่าพระ", "2026-12-22T17:00", "2026-12-22T22:00"), allDay(partnerCal, "ไปเที่ยวเชียงใหม่", "2026-12-25"))
+        assertEquals(days(), days(input(shifts + theirs)))
+    }
+
+    @Test
+    fun anEventSplitsTheDayAndLeaveIsNotFree() {
+        val with = days(input(shifts + timed(ownCal, "หมอฟัน", "2027-01-09T11:00", "2027-01-09T12:00") + allDay(ownCal, "ไปนครปฐม", "2027-01-12", 2)))
+        assertEquals("07:30-10:45, 12:15-21:30", with.on("2027-01-09").text())
+        assertEquals("ไปนครปฐม", with.on("2027-01-12").away)
+        assertEquals("", with.on("2027-01-13").text())
+        val now = assertNotNull(FreeTime.now(with.filter { it.date >= d("2027-01-12") }, LocalDateTime.parse("2027-01-12T10:00")))
+        assertEquals("ไปนครปฐม", FreeTime.headline(now))
+    }
+
+    @Test
+    fun aGapUnderAnHourIsNotFree() {
+        val e = listOf(timed(ownCal, "ก", "2027-01-09T07:00", "2027-01-09T14:00"), timed(ownCal, "ข", "2027-01-09T15:20", "2027-01-09T21:00"))
+        assertEquals("", days(input(shifts + e)).on("2027-01-09").text())
+    }
+
+    @Test
+    fun anEventMarkedFreeTodayTakesNoTime() {
+        val e = timed(ownCal, "ดูไลฟ์", "2026-12-22T18:00", "2026-12-22T19:00")
+        val mem = DayFill.Memory(day = "2026-12-22", freeEvents = setOf(DayFill.freeKey(e)))
+        assertEquals("16:45-17:45, 19:15-20:30", days(input(shifts + e)).on("2026-12-22").text())
+        assertEquals("16:45-20:30", days(input(shifts + e, memory = mem)).on("2026-12-22").text())
+    }
+
+    @Test
+    fun todayLeavesOutWhatIsPast() {
+        val today = days().on("2026-12-26").from(15 * 60)
+        assertEquals("15:00-19:00", today.text())
+        assertEquals(listOf(FreeTime.Kind.PAST, FreeTime.Kind.FREE, FreeTime.Kind.REST), FreeTime.bar(today).map { it.kind })
+        assertEquals("", today.from(20 * 60).text())
+    }
+}

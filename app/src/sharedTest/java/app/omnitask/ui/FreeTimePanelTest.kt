@@ -1,0 +1,91 @@
+package app.omnitask.ui
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.omnitask.data.FreeTimeSource
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The free time panel on the secretary's page (specs/free-time): the strip, and the day, week and month behind it. */
+@RunWith(AndroidJUnit4::class)
+class FreeTimePanelTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val open = mutableStateOf(false)
+
+    private fun show(read: FreeTimeSource.Read = FreeTimeSample.read()) {
+        rule.setContent { OmniTheme { FreeTimeCards(read, FreeTimeSample.now, open.value, { open.value = it }) } }
+        rule.waitForIdle()
+    }
+
+    private fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun tap(text: String) { rule.onNodeWithText(text).performScrollTo().performClick(); rule.waitForIdle() }
+
+    @Test
+    fun theStripOpensAndFolds() {
+        show()
+        rule.onNodeWithText("ว่างถึง 20:30").assertIsDisplayed()
+        assertTrue(shown("เหลือ 3 ชม. 30 น."))
+        assertFalse(shown("สัปดาห์"))
+        rule.onNodeWithText("ดูเพิ่ม").performClick()
+        rule.waitForIdle()
+        assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 20:30") && shown("งานเบาหรือพัก") && shown("เข้านอน"))
+        assertFalse("the two buttons the owner took out", shown("ใส่งาน") || shown("กันไว้พัก"))
+        rule.onNodeWithText("พับ").performClick()
+        rule.waitForIdle()
+        assertFalse(shown("สัปดาห์"))
+    }
+
+    @Test
+    fun theDayPagesOnAndEveryColourHasItsName() {
+        open.value = true
+        show()
+        repeat(4) { rule.onNodeWithContentDescription("ถัดไป").performClick(); rule.waitForIdle() }
+        assertTrue(shown("เสาร์ 26 ธ.ค.") && shown("13:30 ถึง 19:00") && shown("นอนชดเชย (เดา)"))
+        // The key: only what the bar shows.
+        assertTrue(shown("นอนชดเชย") && shown("ช่วงผ่อน"))
+        assertFalse(shown("งานประจำ"))
+    }
+
+    @Test
+    fun theWeekPicksFridayAndOpensADay() {
+        open.value = true
+        show()
+        tap("สัปดาห์")
+        assertTrue(shown("วันทำงานลึกที่ดีที่สุด") && shown("ศุกร์ 25 ธ.ค.") && shown("16:45 ถึง 20:00"))
+        tap("27 ธ.ค.")
+        assertTrue(shown("อาทิตย์ 27 ธ.ค."))
+    }
+
+    @Test
+    fun theMonthShowsNextMonthsDaysOff() {
+        open.value = true
+        show()
+        tap("เดือน")
+        assertTrue(shown("ธันวาคม"))
+        rule.onNodeWithContentDescription("ถัดไป").performClick()
+        rule.waitForIdle()
+        assertTrue(shown("มกราคม") && shown("หยุดเต็มวัน") && shown("เพิ่งลงเวรดึก"))
+    }
+
+    @Test
+    fun anUnreadableCalendarIsSaidAndNothingIsFree() {
+        open.value = true
+        show(FreeTimeSource.Read.NoCalendar)
+        assertTrue(shown("อ่านปฏิทินไม่ได้"))
+        assertFalse(shown("ว่างถึง"))
+        assertFalse("the chat gets its place back", open.value)
+    }
+}

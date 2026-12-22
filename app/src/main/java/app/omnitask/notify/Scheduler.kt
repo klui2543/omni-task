@@ -161,7 +161,9 @@ object Scheduler {
             ?.takeIf { it.day == now.date && app.omnitask.widget.LockCardMode.isOn(context) }
             ?.let { app.omnitask.model.LockPlan.nextChange(it, now.hour * 60 + now.minute) }
             ?.let { now.date.atStartOfDay().plusMinutes(it.toLong()) }
-        val at = listOfNotNull(byEvents, byPlan).minOrNull()
+        // The free time widget says "ว่างถึง 20:30": it is redrawn when that stops being true.
+        val byFree = app.omnitask.widget.FreeTimeWidget.nextChange(context)?.takeIf { it > now }
+        val at = listOfNotNull(byEvents, byPlan, byFree).minOrNull()
         val tick = PlannedAlarm(AlarmKind.RESCAN, at ?: now, "widget-tick")
         if (at == null) am.cancel(pendingIntent(context, tick)) else set(context, am, tick)
     }
@@ -254,9 +256,10 @@ object Scheduler {
      * [PunchClock.READ_BACK_DAYS] before today to [aheadDays] after it, with the same facts the today page plans with
      * ([realDayFacts]). Shift calendars are read even when switched off in Omni's calendar list. When the calendars
      * cannot be read only the day job is known ([PunchInput.read] false), and [PunchInput.warning] says so, as it does when the phone has no holiday calendar;
-     * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]).
+     * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]). The free time view reads this way too, from an
+     * earlier day ([from]: the start of its month).
      */
-    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long): PunchInput {
+    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long, from: LocalDate = now.date.minusDays(PunchClock.READ_BACK_DAYS)): PunchInput {
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
         val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false, warning = PunchStore.Warning.NO_CALENDAR)
         if (!CalendarReader.hasPermission(context)) {
@@ -264,8 +267,7 @@ object Scheduler {
             return jobOnly
         }
         return try {
-            // Far enough back for a round of many days to keep its first start ([PunchClock.blocks]).
-            val from = now.date.minusDays(PunchClock.READ_BACK_DAYS)
+            // [from] is far enough back for a round of many days to keep its first start ([PunchClock.blocks]).
             val to = now.date.plusDays(aheadDays)
             val calendars = CalendarReader.calendars(context)
             // The phone's own list (Google-only calendars are added after it even when the phone's query failed).
