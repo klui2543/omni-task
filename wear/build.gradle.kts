@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The watch app only rings the wake alarm the phone sends. Wear OS pairs the two by package name and
+// The watch app only rings: the wake alarm and the punch clock reminders the phone sends. Wear OS pairs the two by package name and
 // signing key, so it has the phone's applicationId and is signed with the same release key.
 android {
     namespace = "app.omnitask.wear"
@@ -54,6 +54,8 @@ android {
 }
 
 dependencies {
+    // The punch clock's rounds, words and what the two apps send each other (PunchWatch).
+    implementation(project(":shared"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

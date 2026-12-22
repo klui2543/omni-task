@@ -77,3 +77,8 @@
 บุ๊กมาร์ก: หน้าเลือกลิงก์ส่งให้ AI | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | BookmarkSendSheet(links
 บุ๊กมาร์ก: ข้อความที่ส่งให้ AI | shared/src/commonMain/kotlin/app/omnitask/model/Bookmarks.kt | fun forAi(
 แถบบอกให้อัปเดตจาก Obsidian | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | ObsidianStrip(state.obsidianStrip
+# Klui เลือก 22 ธ.ค. "ส่งเวลาล่วงหน้า นาฬิกาตั้งปลุกเอง" หน้าตา A: เตือนทาบบัตรบนนาฬิกา
+นาฬิกา: มือถือส่งเตือนทาบบัตรล่วงหน้า | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchToWatch.plan(context, alarms
+นาฬิกา: ปิดที่มือถือแล้วนาฬิกาปิด | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | tellWatch(context, id)
+นาฬิกา: ปิดที่นาฬิกาแล้วมือถือปิด | app/src/main/java/app/omnitask/notify/WatchListener.kt | PunchToWatch.taps(this
+นาฬิกา: จอเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | PunchService.ACTION_DONE

@@ -185,16 +185,23 @@ object PunchAlarm {
     fun done(context: Context, id: String) {
         if (!isTest(id)) PunchStore.update(context) { it.logged(id) }
         cancel(context, id)
+        tellWatch(context, id)
     }
 
     /** "เลื่อน N นาที": quiet now, rings again in [minutes]. A try only closes. */
     fun snooze(context: Context, id: String, minutes: Int) {
-        if (!isTest(id)) {
-            val m = PunchClock.minutes(minutes, PunchStore.snoozeMinutes(context))
-            PunchStore.update(context) { it.snooze(id, LocalDateTime.now().plusMinutes(m.toLong())) }
-        }
-        cancel(context, id)
+        val m = PunchClock.minutes(minutes, PunchStore.snoozeMinutes(context))
+        snoozeUntil(context, id, LocalDateTime.now().plusMinutes(m.toLong()))
     }
+
+    fun snoozeUntil(context: Context, id: String, until: LocalDateTime) {
+        if (!isTest(id)) PunchStore.update(context) { it.snooze(id, until) }
+        cancel(context, id)
+        tellWatch(context, id)
+    }
+
+    /** What ended here ends on the watch too. */
+    private fun tellWatch(context: Context, id: String) = if (isTest(id)) PunchToWatch.tryOver(context) else PunchToWatch.push(context)
 
     /** Ids whose reminder was just logged or snoozed, so a [PunchActivity] showing one of them closes too. */
     val closed = MutableSharedFlow<String>(extraBufferCapacity = 8)

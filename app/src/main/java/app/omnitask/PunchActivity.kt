@@ -66,6 +66,7 @@ import app.omnitask.model.tr
 import app.omnitask.notify.PunchAlarm
 import app.omnitask.notify.PunchLog
 import app.omnitask.notify.PunchStore
+import app.omnitask.notify.PunchToWatch
 import app.omnitask.notify.Scheduler
 import app.omnitask.ui.AppFont
 import app.omnitask.ui.OmniTheme
@@ -178,13 +179,13 @@ class PunchActivity : ComponentActivity() {
         // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.
         // A try ([PunchAlarm.isTest]) only closes: nothing is kept and no real reminder changes.
         PunchAlarm.cancel(this, id)
-        if (!PunchAlarm.isTest(id)) sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
+        if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
         close()
     }
 
     private fun snooze(id: String, minutes: Int) {
         PunchAlarm.cancel(this, id)
-        if (!PunchAlarm.isTest(id)) sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
+        if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_SNOOZE, id, minutes))
         close()
     }
 

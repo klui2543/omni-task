@@ -25,6 +25,8 @@ object PunchStore {
     private const val KEY_SNOOZE = "snoozeMinutes"
     private const val KEY_SHIFT_WORDS = "shiftWords"
     private const val KEY_WARNING = "warning"
+    private const val KEY_WATCH_PLAN = "watchPlan"
+    private const val KEY_WATCH_TRY = "watchTry"
 
     /** What the last plan could not read, for the settings to say so. */
     enum class Warning {
@@ -102,6 +104,19 @@ object PunchStore {
 
     fun keepShiftWords(context: Context, words: List<String>) {
         prefs(context).edit().putString(KEY_SHIFT_WORDS, words.joinToString("\n")).apply()
+    }
+
+    /** The alarms last planned for the watch, and the try waiting there ([PunchToWatch]). */
+    fun watchPlan(context: Context): String? = prefs(context).getString(KEY_WATCH_PLAN, null)
+
+    fun keepWatchPlan(context: Context, text: String) {
+        prefs(context).edit().putString(KEY_WATCH_PLAN, text).apply()
+    }
+
+    fun watchTry(context: Context): String? = prefs(context).getString(KEY_WATCH_TRY, null)
+
+    fun keepWatchTry(context: Context, text: String?) {
+        prefs(context).edit().putString(KEY_WATCH_TRY, text).apply()
     }
 
     /** What the last plan could not read; null when it read the calendars and found a holiday calendar. */
