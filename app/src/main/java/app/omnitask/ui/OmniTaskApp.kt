@@ -207,9 +207,11 @@ fun OmniTaskApp(vm: TaskViewModel) {
     // A row of the overdue widget asked for its task. It opens from the kept copy at once, and is looked up again when
     // the notes are read: a line added on another device since would leave the sheet on the task that took its place.
     LaunchedEffect(state.taskAsk, state.allTasks, state.parked, state.tasksRead, state.loading) {
-        val ask = state.taskAsk ?: return@LaunchedEffect
-        val settled = state.tasksRead && !state.loading
-        val found = ask.find(state.allTasks + state.parked)
+        // The state as it is now, not as it was drawn: a title being typed is written as the sheet moves, just before this.
+        val now = vm.state.value
+        val ask = now.taskAsk ?: return@LaunchedEffect
+        val settled = now.tasksRead && !now.loading
+        val found = ask.find(now.allTasks + now.parked)
         fun gone() = tr("ไม่พบงานนี้แล้ว อาจเสร็จหรือถูกย้ายไป", "This task is no longer there. It may be done or moved.")
         when {
             ask.shown == null -> {
