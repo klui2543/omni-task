@@ -1806,7 +1806,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             _state.update {
                 val snap = fresh
                 (if (snap != null) showSnapshot(it, snap).copy(conflicts = snap.conflicts, tasksRead = true) else it).copy(
-                    bookmarks = freshLinks?.takeIf { l -> l.isNotEmpty() || it.bookmarks.isEmpty() } ?: it.bookmarks,
+                    bookmarks = freshLinks ?: it.bookmarks,
                     today = LocalDate.now(),
                 )
             }
@@ -3974,8 +3974,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(frequentKept = row) }
     }
 
-    /** Every saved link, from the Bookmark files in the order they were written (the same reads that save a link). */
-    private fun readBookmarks(vault: Uri): List<Bookmarks.Link> = Bookmarks.all { path -> repo.readPath(vault, path) }
+    /** Every saved link, from the Bookmark files in the order they were written (the same reads that save a link); null when none was found. */
+    private fun readBookmarks(vault: Uri): List<Bookmarks.Link>? = Bookmarks.allOrNull { path -> repo.readPath(vault, path) }
 
     /** Counts the changes to the saved links shown here, so a load that read them before one does not put the old ones back. */
     private var linkEdits = 0
@@ -4056,7 +4056,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         writeLock.withLock { }
         val before = linkEdits
         val read = withContext(Dispatchers.IO) { runCatching { readBookmarks(vault) } }
-        read.onSuccess { links -> if (linkEdits == before && (links.isNotEmpty() || _state.value.bookmarks.isEmpty())) _state.update { it.copy(bookmarks = links) } }
+        read.onSuccess { links -> if (links != null && linkEdits == before) _state.update { it.copy(bookmarks = links) } }
         read.onFailure { e -> _state.update { it.copy(message = tr("อ่าน Bookmark ไม่ได้: ${e.message}", "Cannot read Bookmark: ${e.message}")) } }
     }
 

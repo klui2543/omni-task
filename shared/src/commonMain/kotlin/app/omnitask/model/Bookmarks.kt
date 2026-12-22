@@ -101,6 +101,15 @@ object Bookmarks {
         return out + links(read(FIRST_OLD_PATH), FIRST_OLD_PATH).filter { (it.added to it.url) !in have }
     }
 
+    /**
+     * [all], or null when not one Bookmark file was there: a folder the phone could not list looks the same, so the
+     * caller keeps what it had. Files with no link left in them give an empty list, which is to be believed.
+     */
+    fun allOrNull(read: (String) -> String?): List<Link>? {
+        var found = false
+        return all { path -> read(path)?.also { found = true } }.takeIf { found }
+    }
+
     /** [link] with its marks changed: only what follows the address is rewritten, the rest of the line stays as it is. */
     fun marked(link: Link, due: LocalDate? = link.due, seen: LocalDate? = link.seen): Link {
         val base = link.raw.trimEnd().split(" | ").take(5).joinToString(" | ")

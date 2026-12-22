@@ -183,6 +183,12 @@ class BookmarksTest {
         assertNull(Bookmarks.follow(Bookmarks.without(some, held), held))
     }
 
+    @Test fun noFileAtAllIsNotTheSameAsNoLinksLeft() {
+        assertNull(Bookmarks.allOrNull { null })
+        assertEquals(emptyList(), Bookmarks.allOrNull { if (it == Bookmarks.path(1)) "# Bookmark\n" else null })
+        assertEquals(2, Bookmarks.allOrNull { if (it == Bookmarks.FIRST_OLD_PATH) file1 else null }?.size)
+    }
+
     @Test fun deletingTakesOutThatLineOnly() {
         val text = "# Bookmark\r\n- a | x | - | d | https://a\r\n- b | x | - | d | https://b\r\n- a | x | - | d | https://a\r\n"
         val links = Bookmarks.links(text, "f.md")

@@ -113,9 +113,8 @@ object Scheduler {
     /** Every saved link, for the widgets; when the vault cannot be read, those of the last read, so a dated link does not vanish. */
     fun loadVaultLinks(context: Context): List<Bookmarks.Link> {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
-        return runCatching { Bookmarks.all(VaultRepository(context).reader(vault, BACKGROUND_FRESH_MS)) }
-            // A folder the phone would not list reads as no links at all: the last ones stay then too.
-            .onSuccess { if (it.isNotEmpty()) lastLinks = it }
+        return runCatching { Bookmarks.allOrNull(VaultRepository(context).reader(vault, BACKGROUND_FRESH_MS)) }
+            .onSuccess { read -> read?.let { lastLinks = it } }
             .onFailure { Log.w("Scheduler", "bookmarks unreadable, the last ones stay", it) }
             .let { lastLinks }
     }

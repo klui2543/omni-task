@@ -4,12 +4,14 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.model.Bookmarks
@@ -33,6 +35,9 @@ class BookmarkPagesTest {
         "f.md",
     )
 
+    /** A tap inside a sheet: Robolectric's touches do not reach it, so its click action is called. */
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
+
     private fun shown(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test
@@ -42,9 +47,24 @@ class BookmarkPagesTest {
         rule.waitForIdle()
         check(shown("บทความวิ่ง") && shown("f.md บรรทัด 2") && shown("https://x.org/long/path?a=1#part")) { "the page does not show the link" }
         check(!shown("พรุ่งนี้"))
-        rule.onNodeWithText("วันที่จะดู").performScrollTo().performClick()
+        rule.onNodeWithText("วันที่จะดู").press()
         rule.waitForIdle()
         check(shown("พรุ่งนี้") && shown("สัปดาห์หน้า") && shown("เลือกวัน")) { "the day chip does not open its choices" }
+    }
+
+    @Test
+    fun afterAFoldThePageIsStillOnItsOwnLink() {
+        val vm = TaskViewModel(ApplicationProvider.getApplicationContext<Application>())
+        val now = mutableStateOf(links)
+        val fold = StateRestorationTester(rule)
+        fold.setContent { OmniTheme { BookmarkEditSheet(links[1].key, vm.state.value.copy(bookmarks = now.value), vm) {} } }
+        rule.waitForIdle()
+        // The link above it is deleted, so another one stands at its old place; then the phone is folded.
+        now.value = Bookmarks.without(links, links[0])
+        rule.waitForIdle()
+        fold.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        check(shown("บทความวิ่ง") && shown("f.md บรรทัด 1") && !shown("ดูแล้ว")) { "the page moved to another link" }
     }
 
     @Test
@@ -53,11 +73,11 @@ class BookmarkPagesTest {
         rule.setContent { OmniTheme { BookmarkSendSheet(links, "") {} } }
         rule.waitForIdle()
         check(shown("เลือกไว้ 0 ลิงก์"))
-        rule.onNodeWithText("เลือกทั้งหมด 3").performClick()
+        rule.onNodeWithText("เลือกทั้งหมด 3").press()
         rule.waitForIdle()
         // A link already seen is not taken by "select all".
         check(shown("เลือกไว้ 3 ลิงก์")) { "select all did not take the three unseen links" }
-        rule.onNodeWithText("คัดลอก").performScrollTo().performClick()
+        rule.onNodeWithText("คัดลอก").press()
         rule.waitForIdle()
         var copied = ""
         rule.runOnUiThread { copied = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }

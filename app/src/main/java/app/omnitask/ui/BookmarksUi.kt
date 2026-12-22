@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +75,7 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     }
 
     // The edit page takes the list's place while it is up; closing it comes back to the list. So does the page to send links.
-    if (followed(editingKey, links) != null) {
+    if (followed(editingKey, links) { editingKey = null } != null) {
         BookmarkEditSheet(editingKey, state, vm) { editingKey = null }
         return
     }
@@ -156,19 +157,24 @@ private fun bookmarkFolders(state: UiState): List<String> = remember(state.bookm
     (allFolders(state) + Bookmarks.folders(state.bookmarks)).flatMap { p -> p.split('/').let { parts -> parts.indices.map { parts.take(it + 1).joinToString("/") } } }.distinct().sorted()
 }
 
-/** The link at [key] where it is now, followed through its own changes and lines moving in its note; null when none was ever there. */
+/** The link at [key] where it is now, followed through its own changes and lines moving in its note; null when none is there, and [onGone] is told once the links are read. */
 @Composable
-private fun followed(key: String?, links: List<Bookmarks.Link>): Bookmarks.Link? {
+private fun followed(key: String?, links: List<Bookmarks.Link>, onGone: () -> Unit): Bookmarks.Link? {
     val held = remember(key) { arrayOfNulls<Bookmarks.Link>(1) }
     // Folding the phone starts the page again with what is saved: its line, since another link may stand at its place by
     // then. After a restart the links arrive later than the key, so "not found" is not kept.
     var line by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var place by rememberSaveable(key) { mutableStateOf<String?>(null) }
     val now = held[0]?.let { Bookmarks.follow(links, it) ?: it }
-        ?: line.let { l -> if (l == null) links.firstOrNull { it.key == key } else links.firstOrNull { "${it.file}\n${it.raw}" == l } }
+        ?: if (line == null) links.firstOrNull { it.key == key }
+        else Bookmarks.parse(line!!, place!!.substringBeforeLast('#'), place!!.substringAfterLast('#').toInt())?.let { Bookmarks.follow(links, it) }
     SideEffect {
         held[0] = now
-        if (now != null) line = "${now.file}\n${now.raw}"
+        if (now != null) { line = now.raw; place = now.key }
     }
+    // Gone while the app was closed: the host forgets the key, or the same pencil would not open it again.
+    val gone = key != null && now == null && links.isNotEmpty()
+    LaunchedEffect(gone) { if (gone) onGone() }
     return now
 }
 
@@ -180,7 +186,7 @@ private fun followed(key: String?, links: List<Bookmarks.Link>): Bookmarks.Link?
  */
 @Composable
 fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: () -> Unit) {
-    val link = followed(key, state.bookmarks) ?: return
+    val link = followed(key, state.bookmarks, onClose) ?: return
     val context = LocalContext.current
     val today = state.today
     var openDay by rememberSaveable(key) { mutableStateOf(false) }
