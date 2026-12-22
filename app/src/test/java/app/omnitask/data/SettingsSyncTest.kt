@@ -67,8 +67,8 @@ class SettingsSyncTest {
     @Test
     fun theTimeObsidianWasOpenedStaysOnThisPhone() {
         SettingsSync.loadText(context, file(100, "monthCells" to "bars"))
-        prefs.edit().putLong(app.omnitask.ui.TaskViewModel.KEY_OBSIDIAN_OPENED, 5L).commit()
+        prefs.edit().putLong("obsidianOpenedAt", 5L).commit()
         assertFalse(SettingsSync.pending(context))
-        assertFalse(SettingsSync.toJson(context).contains(app.omnitask.ui.TaskViewModel.KEY_OBSIDIAN_OPENED))
+        assertFalse(SettingsSync.toJson(context).contains("obsidianOpenedAt"))
     }
 }
