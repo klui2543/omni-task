@@ -80,7 +80,7 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
                     if (saved && pasted == typed) pasted = ""
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
-                if (!started && (pasted.isNotBlank()) Toast.makeText(context, tr("ไม่เจอลิงก์ในข้อความ ต้องขึ้นต้นด้วย http", "No link found: it must start with http"), Toast.LENGTH_SHORT).show()
+                if (!started && pasted.isNotBlank()) Toast.makeText(context, tr("ไม่เจอลิงก์ในข้อความ ต้องขึ้นต้นด้วย http", "No link found: it must start with http"), Toast.LENGTH_SHORT).show()
             },
         ) { pasted = it }
 

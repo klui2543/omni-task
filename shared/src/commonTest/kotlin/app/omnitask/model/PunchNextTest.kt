@@ -22,6 +22,17 @@ class PunchNextTest {
     private fun next(now: String, state: PunchClock.State = PunchClock.State(), settings: NotifySettings = on) =
         PunchClock.next(settings, emptyList(), profile, facts, state, t(now))
 
+    private fun line(n: PunchClock.Next, now: String, state: PunchClock.State = PunchClock.State()) =
+        PunchClock.after(n, on, emptyList(), profile, facts, state, t(now), 4)?.let { PunchClock.nextAfter(it, t(now)) }
+
+    @Test
+    fun fridayEveningNamesMonday() {
+        val inId = next("2026-12-25T06:00")!!.id
+        val state = PunchClock.State().logged(inId)
+        val out = next("2026-12-25T15:00", state)!!
+        assertEquals("ต่อไป: เข้า จันทร์ 08:30", line(out, "2026-12-25T15:00", state))
+    }
+
     @Test
     fun beforeWorkTheCardCountsDownToPunchIn() {
         val n = next("2026-12-21T06:00")!!
@@ -29,7 +40,7 @@ class PunchNextTest {
         assertEquals(t("2026-12-21T08:30"), n.target)
         assertEquals(t("2026-12-21T07:30"), n.ringAt)
         assertEquals("ทาบบัตรเข้างาน 08:30", PunchClock.nextTitle(n))
-        assertEquals("✓ เตือนตั้งแล้ว ดัง 07:30 (ล่วงหน้า 60 นาที)", PunchClock.nextArmed(n, t("2026-12-21T06:00")))
+        assertEquals("ต่อไป: ออก 16:30", line(n, "2026-12-21T06:00"))
     }
 
     @Test
@@ -38,14 +49,14 @@ class PunchNextTest {
         val n = next("2026-12-21T06:05", PunchClock.State().logged(inId))!!
         assertEquals(PunchClock.Kind.OUT, n.kind)
         assertEquals(t("2026-12-21T16:30"), n.target)
-        assertEquals("✓ เตือนตั้งแล้ว ดัง 16:30", PunchClock.nextArmed(n, t("2026-12-21T06:05")))
+        assertEquals("ต่อไป: เข้า พรุ่งนี้ 08:30", line(n, "2026-12-21T06:05", PunchClock.State().logged(inId)))
     }
 
     @Test
     fun notPunchedInAfterTheStartStaysOnPunchIn() {
         val n = next("2026-12-21T09:00")!!
         assertEquals(PunchClock.Kind.IN, n.kind)
-        assertEquals("✓ เตือนดังแล้ว รอลงเวลา", PunchClock.nextArmed(n, t("2026-12-21T09:00")))
+        assertEquals("ต่อไป: ออก 16:30", line(n, "2026-12-21T09:00"))
     }
 
     @Test

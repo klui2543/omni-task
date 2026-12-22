@@ -47,7 +47,7 @@ object PunchCountdown {
     }
 
     /** Puts the card up for [next], or takes it down when there is none (the switch off, nothing ahead). */
-    fun update(context: Context, next: PunchClock.Next?, now: LocalDateTime) {
+    fun update(context: Context, next: PunchClock.Next?, now: LocalDateTime, after: PunchClock.Next? = null) {
         val nm = NotificationManagerCompat.from(context)
         if (next == null) return nm.cancel(TAG_NOTIFICATION, NOTIFICATION_ID)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -76,12 +76,12 @@ object PunchCountdown {
             broadcast(context, PunchAlarm.ACTION_DONE, id)
         }
         val problem = problem(context)
-        val line = problem ?: PunchClock.nextArmed(next, now)
+        val line = problem ?: after?.let { PunchClock.nextAfter(it, now) }
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(PunchClock.nextTitle(next))
             .setContentText(line)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+            .setStyle(line?.let { NotificationCompat.BigTextStyle().bigText(it) })
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

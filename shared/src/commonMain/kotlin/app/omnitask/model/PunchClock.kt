@@ -302,8 +302,13 @@ object PunchClock {
         settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
     ): Next? {
         if (!settings.punchOn) return null
+        return ahead(settings, rounds(settings, events, profile, facts, state, now), state, now).firstOrNull()
+    }
+
+    /** Every punch of [blocks] still to be logged and with a time to count to, the earliest first. */
+    private fun ahead(settings: NotifySettings, blocks: List<Block>, state: State, now: LocalDateTime): List<Next> {
         val lead = lead(settings).toLong()
-        return rounds(settings, events, profile, facts, state, now).flatMap { b ->
+        return blocks.flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 if (isLogged(b, kind, state)) return@mapNotNull null
                 if (kind == Kind.OUT && b.askDay != null && b.askDay !in state.ends) return@mapNotNull null
@@ -313,20 +318,41 @@ object PunchClock {
                 val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
                 Next(kind, b, target, ringAt)
             }
-        }.minByOrNull { it.target }
+        }.sortedBy { it.target }
+    }
+
+    /**
+     * The punch after the card's one [n] (owner's pick ค, 2026-12-22), looked for [days] ahead, further than the alarms
+     * so a Friday shows Monday. Null when there is none, or when it is the punch out of [n]'s own round and that end is
+     * still to be asked: a later round would read as the next punch.
+     */
+    fun after(
+        n: Next, settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State,
+        now: LocalDateTime, days: Long,
+    ): Next? {
+        if (n.kind == Kind.IN && n.block.askEnd) return null
+        val blocks = blocks(now.date.minusDays(1), now.date.plusDays(days), events, profile, facts, state.ends)
+        return ahead(settings, blocks, state, now).firstOrNull { it.id != n.id && it.target >= n.target }
     }
 
     /** The card's title: "ทาบบัตรเข้างาน 08:00" or "ทาบบัตรออก 16:30". */
     fun nextTitle(n: Next): String = title(n.kind) + " " + hm(n.target)
 
-    /** The card's second line when the alarm is set: "เตือนตั้งแล้ว ดัง 07:50 (ล่วงหน้า 10 นาที)", the lead only for a punch in. */
-    fun nextArmed(n: Next, now: LocalDateTime): String {
-        val at = hm(n.ringAt)
-        if (n.ringAt <= now) return tr("✓ เตือนดังแล้ว รอลงเวลา", "✓ Alarm has rung, waiting for the punch")
-        val ahead = ChronoUnit.MINUTES.between(n.ringAt, n.target)
-        return if (n.kind == Kind.IN && ahead > 0) tr("✓ เตือนตั้งแล้ว ดัง $at (ล่วงหน้า $ahead นาที)", "✓ Alarm set for $at ($ahead min ahead)")
-        else tr("✓ เตือนตั้งแล้ว ดัง $at", "✓ Alarm set for $at")
+    /** The card's second line: "ต่อไป: เข้า พรุ่งนี้ 08:30", the day left out for today and named after tomorrow. */
+    fun nextAfter(n: Next, now: LocalDateTime): String {
+        val kind = if (n.kind == Kind.IN) tr("เข้า", "in") else tr("ออก", "out")
+        val day = when (n.target.date) {
+            now.date -> ""
+            now.date.plusDays(1) -> tr("พรุ่งนี้ ", "tomorrow ")
+            else -> {
+                val i = n.target.date.dayOfWeek.ordinal
+                tr(THAI_DAYS[i], n.target.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }) + " "
+            }
+        }
+        return tr("ต่อไป: $kind $day${hm(n.target)}", "Next: $kind $day${hm(n.target)}")
     }
+
+    private val THAI_DAYS = listOf("จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์", "อาทิตย์")
 
     /**
      * The rounds [plan] looks at, at [now]: from yesterday, for a round still running or a punch out still due, and far
