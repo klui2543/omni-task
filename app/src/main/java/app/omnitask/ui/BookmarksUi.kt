@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +42,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.Bookmarks
+import app.omnitask.model.Focus
 import app.omnitask.model.Folders
-import app.omnitask.model.ProjectNames
 import app.omnitask.model.tr
 import app.omnitask.time.*
 import kotlinx.datetime.LocalDate
@@ -63,15 +66,20 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var sending by rememberSaveable { mutableStateOf(false) }
     fun go(p: String) { at = p; naming = false; query = "" }
     fun unseenText(p: String) = Bookmarks.unseen(links, p).let { tr("$it ยังไม่ดู", "$it not seen") }
     val row: @Composable (Bookmarks.Link) -> Unit = { l ->
         LinkRow(l, { vm.toggleBookmark(l) }, onDay = { pickSystemDate(context, l.due ?: state.today) { d -> vm.setBookmarkDay(l, d) } }, onNoDay = { vm.setBookmarkDay(l, null) }, onEdit = { editingKey = l.key })
     }
 
-    // The edit page takes the list's place while it is up; closing it comes back to the list.
-    if (editingKey != null && links.any { it.key == editingKey }) {
+    // The edit page takes the list's place while it is up; closing it comes back to the list. So does the page to send links.
+    if (followed(editingKey, links) != null) {
         BookmarkEditSheet(editingKey, state, vm) { editingKey = null }
+        return
+    }
+    if (sending) {
+        BookmarkSendSheet(links, at) { sending = false }
         return
     }
 
@@ -98,6 +106,7 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
             hits.forEach { row(it) }
             return@SheetFrame
         }
+        if (links.isNotEmpty()) GhostButton(tr("เลือกลิงก์ส่งให้ AI", "Choose links to send to an AI"), { sending = true }, Modifier.padding(top = 8.dp).fillMaxWidth())
         if (at.isEmpty() && frequent.isNotEmpty()) {
             Hint(tr("ใช้บ่อย", "Used often"))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,72 +156,112 @@ private fun bookmarkFolders(state: UiState): List<String> = remember(state.bookm
     (allFolders(state) + Bookmarks.folders(state.bookmarks)).flatMap { p -> p.split('/').let { parts -> parts.indices.map { parts.take(it + 1).joinToString("/") } } }.distinct().sorted()
 }
 
+/** The link at [key] where it is now, followed through its own changes and lines moving in its note; null when none was ever there. */
+@Composable
+private fun followed(key: String?, links: List<Bookmarks.Link>): Bookmarks.Link? {
+    val held = remember(key) { arrayOfNulls<Bookmarks.Link>(1) }
+    // After a restart the links arrive later than the key, so "not found" is not kept.
+    val now = held[0]?.let { Bookmarks.follow(links, it) ?: it } ?: links.firstOrNull { it.key == key }
+    SideEffect { held[0] = now }
+    return now
+}
+
 /**
- * The edit page of the link at [key] ([Bookmarks.Link.key]), opened by the pencil of a row on the bookmarks page or the
- * calendar; nothing when [key] is null or no link is there. The key is its place, so folding the phone keeps the page
- * and what was typed.
+ * The edit page of the link at [key] ([Bookmarks.Link.key]), opened by the pencil of a row on the bookmarks page, the
+ * list view or the calendar; nothing when [key] is null or no link is there. It works as a task's page does (owner,
+ * 2026-12-22: "why don't use same format edit details as tasks?"): the ring ticks it as seen, a tap on the title
+ * renames it, a chip opens its choices, and every change is written at once.
  */
 @Composable
 fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: () -> Unit) {
-    // Kept once found. After a restart the links arrive later than the key, so "not found" is not kept.
-    val held = remember(key) { arrayOfNulls<Bookmarks.Link>(1) }
-    if (held[0] == null) held[0] = state.bookmarks.firstOrNull { it.key == key }
-    val link = held[0] ?: return
-    val folders = bookmarkFolders(state)
-    SheetFrame(onClose) {
-        EditForm(link, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(link, title, url, folder, due) }, onClose = onClose)
-    }
-}
-
-/** A saved link's title, address, folder and day, changed together and written by "บันทึก" (owner's pick 2, 2026-12-22). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EditForm(
-    link: Bookmarks.Link, folders: List<String>, today: LocalDate, onSave: (String, String, String?, LocalDate?) -> Boolean, onClose: () -> Unit,
-) {
+    val link = followed(key, state.bookmarks) ?: return
     val context = LocalContext.current
-    var title by rememberSaveable(link.key) { mutableStateOf(link.title) }
-    var url by rememberSaveable(link.key) { mutableStateOf(link.url) }
-    var folder by rememberSaveable(link.key) { mutableStateOf(link.folder) }
-    var dueText by rememberSaveable(link.key) { mutableStateOf(link.due?.toString()) }
-    val due = remember(dueText) { dueText?.let(LocalDate::parse) }
-    var picking by rememberSaveable(link.key) { mutableStateOf(false) }
-    Text(tr("แก้บุ๊กมาร์ก", "Edit bookmark"), color = C.text, fontSize = TS.body, fontWeight = FontWeight.SemiBold)
-    Hint(tr("ชื่อ", "Title"))
-    PickerField(title, tr("ชื่อ", "Title")) { title = it }
-    Hint(tr("ลิงก์", "Link"))
-    PickerField(url, "https://") { url = it }
-    Hint(tr("โฟลเดอร์", "Folder"))
-    val chosen = folder?.let(ProjectNames::canonical)
-    // One field with the folder it is in; the list opens on a tap.
-    Text(
-        chosen ?: tr("ไม่มี", "None"),
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.sunken).border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).clickable { picking = !picking }.padding(14.dp),
-        color = C.text, fontSize = TS.body,
-    )
-    if (picking) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip(tr("ไม่มี", "None"), folder == null, { folder = null; picking = false })
-        // A folder name is written with "-" for spaces, so that is how a picked one is compared and kept.
-        folders.forEach { p ->
-            val on = chosen != null && p.replace(' ', '-') == chosen.replace(' ', '-')
-            Chip(p, on, { if (!on) folder = p.replace(' ', '-'); picking = false })
+    val today = state.today
+    var openDay by rememberSaveable(key) { mutableStateOf(false) }
+    var choosingFolder by rememberSaveable(key) { mutableStateOf(false) }
+    var deleting by remember(key) { mutableStateOf(false) }
+    // The address being typed; null while it is only shown.
+    var typedUrl by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    SheetFrame(onClose) {
+        Row(verticalAlignment = Alignment.Top) {
+            SeenRing(link.isSeen) { vm.toggleBookmark(link) }
+            Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                TitleField(key.orEmpty(), link.title, struck = link.isSeen) { vm.editBookmark(link, it, link.url, link.folder, link.due) }
+                val file = link.file.substringAfterLast('/')
+                Text(if (link.index < 0) file else tr("$file บรรทัด ${link.index + 1}", "$file line ${link.index + 1}"), color = C.faint, fontSize = TS.caption)
+            }
+            Box(
+                Modifier.padding(start = 6.dp, top = 2.dp).size(36.dp).clip(RoundedCornerShape(10.dp)).clickable { deleting = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.trash, tr("ลบลิงก์", "Delete the link"), tint = C.faint, modifier = Modifier.size(19.dp)) }
+        }
+
+        Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.sunken).border(1.dp, C.cardBorder, RoundedCornerShape(14.dp)).padding(12.dp)) {
+            Text(tr("ลิงก์", "Link"), color = C.muted, fontSize = TS.caption)
+            val typed = typedUrl
+            if (typed == null) {
+                Text(link.url, Modifier.padding(top = 2.dp).clickable { openLink(context, link.url) }, color = C.accentText, fontSize = TS.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(tr("เปิดลิงก์", "Open"), false, { openLink(context, link.url) })
+                    Chip(tr("แก้ลิงก์", "Change"), false, { typedUrl = link.url })
+                }
+            } else {
+                PickerField(typed, "https://", Modifier.padding(top = 6.dp), doneLabel = tr("บันทึก", "Save"), onDone = {
+                    if (vm.editBookmark(link, link.title, typed, link.folder, link.due)) typedUrl = null
+                    else Toast.makeText(context, tr("ลิงก์ต้องขึ้นต้นด้วย http และไม่มีเว้นวรรค", "The link must start with http and have no spaces"), Toast.LENGTH_SHORT).show()
+                }) { typedUrl = it }
+                Row(Modifier.padding(top = 8.dp)) { Chip(tr("ยกเลิก", "Cancel"), false, { typedUrl = null }) }
+            }
+        }
+
+        val folder = Bookmarks.folderOf(link)
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PropChip(link.due?.let { propDay(it, today) }, tr("วันที่จะดู", "Day to look at it"), openDay) { openDay = !openDay }
+            PropChip(folder?.substringAfterLast('/'), tr("โฟลเดอร์", "Folder"), false) { choosingFolder = true }
+        }
+        if (openDay) Column(
+            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.sunken).border(1.dp, C.cardBorder, RoundedCornerShape(14.dp)).padding(12.dp),
+        ) {
+            fun set(d: LocalDate?) { vm.setBookmarkDay(link, d); openDay = false }
+            PropChoices(
+                listOf(
+                    tr("วันนี้", "Today") to today,
+                    tr("พรุ่งนี้", "Tomorrow") to today.plusDays(1),
+                    tr("เสาร์นี้", "Saturday") to Focus.softDate(today),
+                    tr("สัปดาห์หน้า", "Next week") to today.with(TemporalAdjusters.next(kotlinx.datetime.DayOfWeek.MONDAY)),
+                ).map { (label, d) -> PropChoice(label, d == link.due) { set(d) } } +
+                    PropChoice(tr("เลือกวัน", "Pick a day"), false) { pickSystemDate(context, link.due ?: today) { d -> set(d) } } +
+                    listOfNotNull(link.due?.let { PropChoice(tr("ไม่มี", "None"), false, danger = true) { set(null) } }),
+            )
         }
     }
-    Hint(tr("วันที่จะดู", "Day to look at it"))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip(due?.format(SHORT_DATE) ?: tr("ยังไม่ใส่", "Not set"), due != null, { pickSystemDate(context, due ?: today) { dueText = it.toString() } })
-        if (due != null) Chip(tr("เอาวันออก", "Take the day off"), false, { dueText = null })
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End) {
-        Text(tr("ยกเลิก", "Cancel"), Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClose).padding(horizontal = 16.dp, vertical = 10.dp), color = C.muted, fontSize = TS.body)
-        Text(
-            tr("บันทึก", "Save"),
-            Modifier.clip(RoundedCornerShape(10.dp)).background(C.lime).clickable {
-                if (onSave(title, url, folder, due)) onClose()
-                else Toast.makeText(context, tr("ลิงก์ต้องขึ้นต้นด้วย http และไม่มีเว้นวรรค", "The link must start with http and have no spaces"), Toast.LENGTH_SHORT).show()
-            }.padding(horizontal = 18.dp, vertical = 10.dp),
-            color = C.onAccent, fontSize = TS.body, fontWeight = FontWeight.SemiBold,
-        )
+    if (choosingFolder) FolderPicker(
+        state, Bookmarks.folderOf(link), labels = null, onLabel = null,
+        onPick = { f ->
+            vm.notePickedFolder(f)
+            // A folder name is written with "-" for spaces.
+            vm.editBookmark(link, link.title, link.url, f?.replace(' ', '-'), link.due)
+            choosingFolder = false
+        },
+    ) { choosingFolder = false }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        containerColor = C.raised,
+        title = { Text(tr("ลบลิงก์นี้?", "Delete this link?")) },
+        text = { Text(tr("ลบบรรทัดนี้ออกจาก ${link.file.substringAfterLast('/')}", "Removes the line from ${link.file.substringAfterLast('/')}"), color = C.text2) },
+        confirmButton = { TextButton(onClick = { deleting = false; vm.deleteBookmark(link); onClose() }) { Text(tr("ลบ", "Delete"), color = C.red) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr("ยกเลิก", "Cancel"), color = C.text2) } },
+    )
+}
+
+/** The ring that ticks a link as seen, as on its row. */
+@Composable
+internal fun SeenRing(seen: Boolean, onToggle: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(20.dp).clip(CircleShape).background(if (seen) C.lime else Color.Transparent).border(2.dp, if (seen) C.lime else C.faint, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Ic.check, if (seen) tr("ดูแล้ว", "Seen") else tr("ยังไม่ดู", "Not seen"), tint = if (seen) C.onAccent else Color.Transparent, modifier = Modifier.size(12.dp)) }
     }
 }
 
@@ -231,12 +280,7 @@ fun LinkRow(
     val context = LocalContext.current
     val seen = link.isSeen
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onToggle), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(20.dp).clip(CircleShape).background(if (seen) C.lime else Color.Transparent).border(2.dp, if (seen) C.lime else C.faint, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Ic.check, if (seen) tr("ดูแล้ว", "Seen") else tr("ยังไม่ดู", "Not seen"), tint = if (seen) C.onAccent else Color.Transparent, modifier = Modifier.size(12.dp)) }
-        }
+        SeenRing(seen, onToggle)
         Column(Modifier.weight(1f).clickable { openLink(context, link.url) }.padding(vertical = 9.dp)) {
             Text(
                 link.title, color = if (seen) C.muted else C.text, fontSize = TS.body, fontWeight = FontWeight.Normal,

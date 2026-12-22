@@ -84,4 +84,19 @@ class AgendaGroupsTest {
         val g = AgendaGroups.of(TaskQuery().run(listOf(monday), sunday), emptyList(), sunday, true)
         assertEquals(listOf("พรุ่งนี้"), g.map { it.label })
     }
+
+    @Test
+    fun aDatedLinkEndsItsDayAndAnUndatedOrPastOneIsNotListed() {
+        val links = Bookmarks.links(
+            "- เลยวัน | x | - | 2026-12-01 | https://a | 📅 2026-12-20\n- วันนี้ | x | - | 2026-12-01 | https://b | 📅 2026-12-21\n" +
+                "- พรุ่งนี้ | x | - | 2026-12-01 | https://c | 📅 2026-12-22\n- ไกลมาก | x | - | 2026-12-01 | https://d | 📅 2027-03-01\n- ไม่มีวัน | x | - | 2026-12-01 | https://e",
+        )
+        val g = AgendaGroups.of(TaskQuery().run(all, today), events, today, true, links)
+        assertEquals(listOf("วันนี้", "พรุ่งนี้", "ไกลมาก"), g.flatMap { it.items }.filterIsInstance<AgendaItem.See>().map { it.link.title })
+        val now = g.first { it.label == "วันนี้" }
+        assertTrue(now.items.last() is AgendaItem.See)
+        assertEquals("1 งาน 2 นัด 1 ลิงก์", now.countText)
+        assertTrue(g.first { it.label == "พรุ่งนี้" }.items.last() is AgendaItem.See)
+        assertTrue(g.last { it.links > 0 }.foldedByDefault)
+    }
 }

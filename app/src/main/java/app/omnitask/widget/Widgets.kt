@@ -65,6 +65,7 @@ import app.omnitask.data.BehaviorLog
 import app.omnitask.data.TaskLine
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Behavior
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.Focus
 import app.omnitask.model.Quadrant
 import app.omnitask.model.Status
@@ -212,6 +213,27 @@ class TickAction : ActionCallback {
     }
 }
 
+internal val LINK_FILE = ActionParameters.Key<String>("file")
+
+/** Ticks a saved link as seen from a widget (or takes the tick off), then redraws the widgets. */
+class TickLinkAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val raw = parameters[RAW] ?: return
+        val file = parameters[LINK_FILE] ?: return
+        val done = withContext(Dispatchers.IO) { runCatching { Scheduler.toggleVaultLink(context, file, raw) } }
+        // Not written: the redraw below shows the link as the note has it, so the tick does not look kept.
+        if (done.getOrNull() != true) WidgetLog.add("link not ticked: ${done.exceptionOrNull() ?: "its line changed"}")
+        OmniWidgets.refresh(context)
+    }
+}
+
+internal fun tickLink(link: Bookmarks.Link) = actionRunCallback<TickLinkAction>(actionParametersOf(RAW to link.raw, LINK_FILE to link.file))
+
+/** Opens the page of [link]; an address without http, typed by hand in the note, opens the app instead. */
+internal fun openPage(context: Context, link: Bookmarks.Link) =
+    if (!link.url.startsWith("http")) open(context)
+    else actionStartActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
 /**
  * Today and the days after it, Google Calendar's schedule widget in the app's colours (owner, 2026-10-30, mock round 4):
  * a narrow date column (today in a circle), events as soft bars in their calendar's colour, tasks with a ring to tick,
@@ -226,7 +248,7 @@ class TodayWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val first = WidgetData.load(context)
+        val first = WidgetData.load(context, withLinks = true)
         val firstStamp = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[LiveWidgets.STAMP] ?: 0L
         provideContent {
             val now = LocalDateTime.now()
@@ -235,7 +257,7 @@ class TodayWidget : GlanceAppWidget() {
             // new stamp (OmniWidgets.refresh), and the data is read again.
             val stamp = state[LiveWidgets.STAMP] ?: 0L
             var loaded by remember { mutableStateOf(firstStamp to first) }
-            LaunchedEffect(stamp) { if (stamp != loaded.first) loaded = stamp to WidgetData.load(context) }
+            LaunchedEffect(stamp) { if (stamp != loaded.first) loaded = stamp to WidgetData.load(context, withLinks = true) }
             val data = loaded.second
             val widgetId = LiveWidgets.key(context, LocalGlanceId.current)
             val fresh = System.currentTimeMillis() - (state[TOUCHED] ?: 0L) < IDLE_MS
@@ -351,6 +373,7 @@ private fun DayBlock(context: Context, day: TodayWeek.Day, today: LocalDate, cap
                     is TodayWeek.Row.Now -> NowRow(r.time)
                     is TodayWeek.Row.Event -> { EventRow(context, r); shown++ }
                     is TodayWeek.Row.Todo -> { TodoRow(context, r, today); shown++ }
+                    is TodayWeek.Row.Link -> { LinkLine(context, r.link); shown++ }
                 }
             }
             if (cap != null && day.count > cap) {
@@ -444,6 +467,21 @@ private fun TodoRow(context: Context, r: TodayWeek.Row.Todo, today: LocalDate) {
         Label(t.title, if (done) cp { it.faint } else cp { it.text }, 14.sp, strike = done,
             modifier = GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(open(context)))
         if (!done && r.time.isNotEmpty()) Label(r.time, cp { it.muted }, 12.sp, modifier = GlanceModifier.padding(start = 6.dp))
+    }
+}
+
+/** A saved link on one line: the ring ticks it as seen, the title opens the page, and "ลิงก์" on the right says what it is. */
+@Composable
+private fun LinkLine(context: Context, link: Bookmarks.Link) {
+    val seen = link.isSeen
+    Row(GlanceModifier.fillMaxWidth().height(TodayWeek.ROW.dp).padding(start = 4.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(GlanceModifier.size(20.dp).clickable(tickLink(link)), contentAlignment = Alignment.Center) {
+            if (seen) Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(cp { it.faint })) {}
+            else Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กว่าดูแล้ว", "Mark as seen"), GlanceModifier.size(17.dp), colorFilter = ColorFilter.tint(cp { it.faint }))
+        }
+        Label(link.title, if (seen) cp { it.faint } else cp { it.text }, 14.sp, strike = seen,
+            modifier = GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(openPage(context, link)))
+        Label(tr("ลิงก์", "Link"), if (seen) cp { it.faint } else cp { it.accentText }, 12.sp, modifier = GlanceModifier.padding(start = 6.dp))
     }
 }
 

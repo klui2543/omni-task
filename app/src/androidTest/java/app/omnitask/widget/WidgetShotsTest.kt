@@ -83,7 +83,9 @@ class WidgetShotsTest {
             .withStickers(day(9), listOf("✈️"))
             .withStickers(day(22), listOf("🚀", "🎉"))
         val holidays = mapOf(day(13) to "วันหยุด", day(23) to "วันหยุด")
-        return MonthSource(today, 1, first.minusDays(60), first.plusDays(120), marks, tasks, events, holidays, style)
+        // A saved link with today to look at it, which ends today's list.
+        val links = app.omnitask.model.Bookmarks.links("- คลิปวิ่งโซน 2 | youtube.com | #run | $today | https://youtube.com/a | 📅 $today", "Bookmark 1.md")
+        return MonthSource(today, 1, first.minusDays(60), first.plusDays(120), marks, tasks, events, holidays, style, links = links)
     }
 
     @OptIn(ExperimentalGlanceApi::class)

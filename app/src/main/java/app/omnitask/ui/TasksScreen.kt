@@ -459,8 +459,10 @@ private fun TaskList(listState: LazyListState, state: UiState, vm: TaskViewModel
     val q = state.query
     // The date grouping lays the calendar's events among the tasks of each day, like the home widget (owner,
     // 2026-12-21: "ข1"); with a filter or search on, or another grouping, it is the tasks alone as before.
-    val groups = AgendaGroups.of(q.run(state.allTasks, state.today), state.events, state.today, AgendaGroups.showsEvents(q))
+    val groups = AgendaGroups.of(q.run(state.allTasks, state.today), state.events, state.today, AgendaGroups.showsEvents(q), if (AgendaGroups.showsEvents(q)) state.bookmarks else emptyList())
     val blocked = Projects.blocked(state.tasks)
+    var editingLink by rememberSaveable { mutableStateOf<String?>(null) }
+    BookmarkEditSheet(editingLink, state, vm) { editingLink = null }
     // The clock moves each minute so "ended" and "on now" follow it while the list stays open.
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000L); now = LocalDateTime.now() } }
@@ -482,7 +484,7 @@ private fun TaskList(listState: LazyListState, state: UiState, vm: TaskViewModel
                     // "Later" starts folded, so a stored fold opens it.
                     val foldKey = q.groupBy.name + ":" + g.label
                     val folded = (foldKey in state.foldedGroups) != g.foldedByDefault
-                    val count = if (g.events > 0) g.countText else "${g.tasks}"
+                    val count = if (g.events + g.links > 0) g.countText else "${g.tasks}"
                     val rows: @Composable () -> Unit = {
                         var day: LocalDate? = null
                         g.items.forEachIndexed { i, item ->
@@ -500,6 +502,8 @@ private fun TaskList(listState: LazyListState, state: UiState, vm: TaskViewModel
                                     progress = state.progressOf(item.task),
                                 )
                                 is AgendaItem.At -> AgendaEventRow(item.event, item.day, now) { vm.requestCalendar(item.day) }
+                                // A saved link with this day to look at it, as in the calendar's list (owner, 2026-12-22).
+                                is AgendaItem.See -> LinkRow(item.link, { vm.toggleBookmark(item.link) }, onEdit = { editingLink = item.link.key })
                             }
                         }
                     }

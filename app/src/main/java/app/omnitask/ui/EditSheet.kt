@@ -156,35 +156,7 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
         Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.padding(top = 0.dp)) { TaskCheck(task, { vm.toggleDone(task) }, size = 22.dp) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                // Tap the title to type a new one (owner's pick, 2026-10-28, mock way ก); บันทึก or leaving the box writes it.
-                var renaming by remember(task.key) { mutableStateOf(false) }
-                var newTitle by remember(task.key, task.title) { mutableStateOf(task.title) }
-                if (!renaming) Text(task.title, Modifier.clickable { newTitle = task.title; renaming = true }, style = MaterialTheme.typography.titleMedium, color = C.text)
-                else Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.5.dp, C.accent, RoundedCornerShape(10.dp)).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-                    var had by remember { mutableStateOf(false) }
-                    fun save() { if (renaming) vm.setTitle(task, newTitle); newTitle = task.title; renaming = false }
-                    androidx.compose.foundation.text.BasicTextField(
-                        newTitle, { newTitle = it.replace("\n", " ") },
-                        Modifier.weight(1f).focusRequester(focus).onFocusChanged { f -> if (f.isFocused) had = true else if (had && renaming) save() },
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = C.text),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(C.accent),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
-                    )
-                    LaunchedEffect(Unit) { focus.requestFocus() }
-                    // Closing the sheet while typing keeps what was typed.
-                    val latest by androidx.compose.runtime.rememberUpdatedState(newTitle)
-                    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (latest.trim() != task.title) vm.setTitle(task, latest) } }
-                    Text(
-                        tr("บันทึก", "Save"),
-                        Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.accent).clickable { save() }.padding(horizontal = 10.dp, vertical = 3.dp),
-                        color = C.onAccent, fontSize = TS.caption,
-                    )
-                }
+                TitleField(task.key, task.title) { vm.setTitle(task, it) }
                 Text(
                     tr("${task.filePath.substringAfterLast('/')} บรรทัด ${task.lineIndex + 1}", "${task.filePath.substringAfterLast('/')} line ${task.lineIndex + 1}"),
                     color = C.faint, fontSize = TS.caption,
@@ -215,8 +187,8 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
 
         // Every property in one block of chips; a chip shows its value, or its name when empty.
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PropChip(task.due?.let { dayText(it, today) }, tr("ครบกำหนด", "Due"), open == Prop.DUE, late = task.isLate(today)) { toggle(Prop.DUE) }
-            PropChip(task.scheduled?.let { dayText(it, today) }, tr("นัดทำ", "Scheduled"), open == Prop.SCHEDULED) { toggle(Prop.SCHEDULED) }
+            PropChip(task.due?.let { propDay(it, today) }, tr("ครบกำหนด", "Due"), open == Prop.DUE, late = task.isLate(today)) { toggle(Prop.DUE) }
+            PropChip(task.scheduled?.let { propDay(it, today) }, tr("นัดทำ", "Scheduled"), open == Prop.SCHEDULED) { toggle(Prop.SCHEDULED) }
             PropChip(
                 task.reminderTime?.let { "%02d:%02d".format(it.hour, it.minute) },
                 tr("เวลา", "Time"), open == Prop.REMIND,
@@ -242,15 +214,15 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
                     Prop.DUE, Prop.SCHEDULED -> {
                         val field = if (p == Prop.DUE) DateField.DUE else DateField.SCHEDULED
                         val current = if (p == Prop.DUE) task.due else task.scheduled
-                        ChoiceRow(
+                        PropChoices(
                             listOf(
                                 tr("วันนี้", "Today") to today,
                                 tr("พรุ่งนี้", "Tomorrow") to today.plusDays(1),
                                 tr("เสาร์นี้", "Saturday") to Focus.softDate(today),
                                 tr("สัปดาห์หน้า", "Next week") to today.with(app.omnitask.time.TemporalAdjusters.next(kotlinx.datetime.DayOfWeek.MONDAY)),
-                            ).map { (label, d) -> Choice(label, d == current) { vm.setDate(task, field, d); open = null } } +
-                                Choice(tr("เลือกวัน", "Pick a day"), false) { picking = field } +
-                                listOfNotNull(current?.let { Choice(tr("ไม่มี", "None"), false, danger = true) { vm.setDate(task, field, null); open = null } }),
+                            ).map { (label, d) -> PropChoice(label, d == current) { vm.setDate(task, field, d); open = null } } +
+                                PropChoice(tr("เลือกวัน", "Pick a day"), false) { picking = field } +
+                                listOfNotNull(current?.let { PropChoice(tr("ไม่มี", "None"), false, danger = true) { vm.setDate(task, field, null); open = null } }),
                         )
                     }
                     Prop.REMIND -> {
@@ -261,21 +233,21 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
                             listOf(ReminderOn.DUE to tr("วันครบกำหนด", "Due day"), ReminderOn.SCHEDULED to tr("วันนัดทำ", "Scheduled day")),
                             on, { on = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         )
-                        ChoiceRow(
+                        PropChoices(
                             listOf(LocalTime.of(8, 0), LocalTime.of(12, 0), LocalTime.of(17, 30), LocalTime.of(20, 0)).map { t ->
-                                Choice("%02d:%02d".format(t.hour, t.minute), t == task.reminderTime && on == task.reminderOn) { vm.setReminder(task, t, on); open = null }
-                            } + Choice(tr("เลือกเวลา", "Pick a time"), false) {
+                                PropChoice("%02d:%02d".format(t.hour, t.minute), t == task.reminderTime && on == task.reminderOn) { vm.setReminder(task, t, on); open = null }
+                            } + PropChoice(tr("เลือกเวลา", "Pick a time"), false) {
                                 pickSystemTime(context, task.reminderTime ?: LocalTime.of(9, 0)) { t -> vm.setReminder(task, t, on); open = null }
-                            } + listOfNotNull(task.reminderTime?.let { Choice(tr("ไม่เตือน", "No reminder"), false, danger = true) { vm.setReminder(task, null, on); open = null } }),
+                            } + listOfNotNull(task.reminderTime?.let { PropChoice(tr("ไม่เตือน", "No reminder"), false, danger = true) { vm.setReminder(task, null, on); open = null } }),
                         )
                         if ((if (on == ReminderOn.SCHEDULED) task.scheduled ?: task.due else task.due ?: task.scheduled) == null) {
                             Text(tr("งานนี้ยังไม่มีวันที่ ตั้งวันก่อนแล้วการเตือนจะทำงาน", "Set a date first, then the reminder will fire"), Modifier.padding(top = 6.dp), color = C.amber, fontSize = TS.caption)
                         }
                     }
-                    Prop.REPEAT -> ChoiceRow(
-                        Recurrence.PRESETS.map { r -> Choice(Recurrence.describe(r), task.recurrence?.trim() == r) { vm.setRecurrence(task, r); open = null } } +
-                            Choice(tr("แบบอื่น", "Custom"), false) { repeating = true } +
-                            listOfNotNull(task.recurrence?.let { Choice(tr("ไม่วนซ้ำ", "Don't repeat"), false, danger = true) { vm.setRecurrence(task, null); open = null } }),
+                    Prop.REPEAT -> PropChoices(
+                        Recurrence.PRESETS.map { r -> PropChoice(Recurrence.describe(r), task.recurrence?.trim() == r) { vm.setRecurrence(task, r); open = null } } +
+                            PropChoice(tr("แบบอื่น", "Custom"), false) { repeating = true } +
+                            listOfNotNull(task.recurrence?.let { PropChoice(tr("ไม่วนซ้ำ", "Don't repeat"), false, danger = true) { vm.setRecurrence(task, null); open = null } }),
                     )
                     Prop.PRIORITY -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Priority.entries.forEach { pr -> Chip(pr.label, task.priority == pr, { vm.setPriority(task, pr); open = null }, dot = pr.tint) }
@@ -520,7 +492,7 @@ private fun SubtaskBlock(task: Task, state: UiState, vm: TaskViewModel, onOpen: 
             onReorder = { vm.reorderSubtasks(task, it) },
             meta = { sub ->
                 listOfNotNull(
-                    (sub.due ?: sub.scheduled)?.let { dayText(it, state.today) },
+                    (sub.due ?: sub.scheduled)?.let { propDay(it, state.today) },
                     sub.reminderTime?.let { "%02d:%02d".format(it.hour, it.minute) },
                     state.progressOf(sub)?.let { (d, n) -> tr("งานย่อย $d/$n", "Subtasks $d/$n") },
                 ).joinToString(", ")
@@ -550,11 +522,61 @@ private fun SubtaskBlock(task: Task, state: UiState, vm: TaskViewModel, onOpen: 
     }
 }
 
+/**
+ * The title at the top of an edit page (a task's, a saved link's): tap it to type a new one (owner's pick, 2026-10-28,
+ * mock way ก); บันทึก, leaving the box or closing the page writes it, once. [key] is what the page is open on.
+ */
+@Composable
+internal fun TitleField(key: Any, title: String, struck: Boolean = false, onSave: (String) -> Unit) {
+    var renaming by remember(key) { mutableStateOf(false) }
+    var newTitle by remember(key, title) { mutableStateOf(title) }
+    if (!renaming) {
+        Text(
+            title, Modifier.clickable { newTitle = title; renaming = true }, style = MaterialTheme.typography.titleMedium, color = if (struck) C.muted else C.text,
+            textDecoration = if (struck) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+        )
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.5.dp, C.accent, RoundedCornerShape(10.dp)).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        var had by remember { mutableStateOf(false) }
+        val latest by androidx.compose.runtime.rememberUpdatedState(newTitle)
+        val was by androidx.compose.runtime.rememberUpdatedState(title)
+        val write by androidx.compose.runtime.rememberUpdatedState(onSave)
+        val written = remember { booleanArrayOf(false) }
+        fun save() {
+            if (written[0]) return
+            written[0] = true
+            if (latest.isNotBlank() && latest.trim() != was) write(latest)
+            renaming = false
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            newTitle, { newTitle = it.replace("\n", " ") },
+            Modifier.weight(1f).focusRequester(focus).onFocusChanged { f -> if (f.isFocused) had = true else if (had) save() },
+            textStyle = MaterialTheme.typography.titleMedium.copy(color = C.text),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(C.accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
+        )
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        // Closing the sheet while typing keeps what was typed.
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { save() } }
+        Text(
+            tr("บันทึก", "Save"),
+            Modifier.padding(start = 6.dp).clip(RoundedCornerShape(8.dp)).background(C.accent).clickable { save() }.padding(horizontal = 10.dp, vertical = 3.dp),
+            color = C.onAccent, fontSize = TS.caption,
+        )
+    }
+}
+
 private enum class Prop { DUE, SCHEDULED, REMIND, REPEAT, PRIORITY, KIND, TAG }
 
-private class Choice(val label: String, val selected: Boolean, val danger: Boolean = false, val onClick: () -> Unit)
+internal class PropChoice(val label: String, val selected: Boolean, val danger: Boolean = false, val onClick: () -> Unit)
 
-private fun dayText(d: LocalDate, today: LocalDate) = when (d) {
+internal fun propDay(d: LocalDate, today: LocalDate) = when (d) {
     today -> tr("วันนี้", "Today")
     today.plusDays(1) -> tr("พรุ่งนี้", "Tomorrow")
     else -> d.format(SHORT_DATE)
@@ -562,7 +584,7 @@ private fun dayText(d: LocalDate, today: LocalDate) = when (d) {
 
 /** A property as a chip: its name and value when set, just the name in a quieter colour when not. */
 @Composable
-private fun PropChip(value: String?, name: String, open: Boolean, late: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
+internal fun PropChip(value: String?, name: String, open: Boolean, late: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     val set = value != null
     Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(12.dp))
@@ -579,7 +601,7 @@ private fun PropChip(value: String?, name: String, open: Boolean, late: Boolean 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(choices: List<Choice>) {
+internal fun PropChoices(choices: List<PropChoice>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         choices.forEach { c ->
             Text(

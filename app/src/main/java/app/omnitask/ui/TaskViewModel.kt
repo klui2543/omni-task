@@ -74,6 +74,7 @@ import app.omnitask.model.NoteLinks
 import app.omnitask.model.Bookmarks
 import app.omnitask.model.Shared
 import app.omnitask.model.fetchTitle
+import app.omnitask.model.ObsidianSync
 import app.omnitask.model.OmniList
 import app.omnitask.notify.WatchAlarm
 import app.omnitask.model.Priority
@@ -109,9 +110,11 @@ import app.omnitask.notify.Scheduler
 import app.omnitask.widget.CalendarPrint
 import app.omnitask.widget.OmniWidgets
 import kotlinx.datetime.LocalDate
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -201,6 +204,10 @@ data class UiState(
     val closingParent: Task? = null,
     /** Copies a sync app left after a clash (not read, so their tasks don't show twice). */
     val conflicts: List<String> = emptyList(),
+    /** When Obsidian was last open on this phone, for the menu's line; null when not known. */
+    val obsidianAt: Long? = null,
+    /** The strip at the top of the app about syncing with Obsidian; null shows none. */
+    val obsidianStrip: ObsidianSync.Strip? = null,
     /** Vault-relative paths of every note, e.g. `📁 Folder/งาน/ประชุม.md`. */
     val notePaths: List<String> = emptyList(),
     val vaultName: String? = null,
@@ -1656,7 +1663,47 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** The app came to the front: read the vault again. Obsidian is opened only by the owner's button ([openObsidianNow]), never on its own. */
     fun resumed() {
         reload()
+        checkObsidian()
     }
+
+    /** The notes as they were when Obsidian was opened from here, null when they could not be listed before it synced; the job is null when nothing waits. */
+    private var notesBefore: Deferred<Map<String, String>?>? = null
+
+    /**
+     * What the strip says ([ObsidianSync]): back from Obsidian, how many notes came in; otherwise how long ago it was
+     * open when that is too long. It never opens Obsidian. A tap on the strip while it waits comes here too, for when
+     * the two apps are side by side and this one never left the front.
+     */
+    fun checkObsidian() {
+        val vault = _state.value.vault ?: return
+        val waited = notesBefore
+        notesBefore = null
+        viewModelScope.launch {
+            val touched = withContext(Dispatchers.IO) {
+                runCatching { repo.obsidianTouched(vault) }.onFailure { android.util.Log.w("TaskViewModel", "Obsidian's folder unreadable", it) }.getOrNull()
+            }
+            val last = ObsidianSync.lastOpen(touched, prefs.getLong(KEY_OBSIDIAN_OPENED, 0L))
+            if (waited == null) {
+                // A line still telling of the last return, or a wait begun meanwhile, is not replaced.
+                _state.update {
+                    val now = it.obsidianStrip
+                    it.copy(obsidianAt = last, obsidianStrip = if (now is ObsidianSync.Strip.Back || now is ObsidianSync.Strip.Waiting) now else ObsidianSync.strip(last, System.currentTimeMillis()))
+                }
+                return@launch
+            }
+            val notes = withContext(Dispatchers.IO) {
+                runCatching { if (waited.isCompleted) waited.await()?.let { before -> ObsidianSync.changed(before, repo.noteStamps(vault)) } else null }.getOrNull()
+            }
+            waited.cancel()
+            val back = ObsidianSync.Strip.Back(notes)
+            _state.update { it.copy(obsidianAt = last, obsidianStrip = back) }
+            delay(BACK_STRIP_MS)
+            _state.update { if (it.obsidianStrip === back) it.copy(obsidianStrip = null) else it }
+        }
+    }
+
+    /** A tap on the strip that tells what came in: it goes. */
+    fun hideObsidianStrip() = _state.update { it.copy(obsidianStrip = null) }
 
     /**
      * Opens Obsidian so it syncs the vault, when the owner asks for it with the button in the menu (owner, 2026-12-01:
@@ -1664,6 +1711,13 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
      * secretary's last round, which popped Obsidian up by itself on a schedule; that is gone.
      */
     fun openObsidianNow() {
+        // Listed while Obsidian opens, so opening it does not wait; too slow a list may already hold what it brought.
+        val pressed = System.currentTimeMillis()
+        val before = _state.value.vault?.let { v ->
+            viewModelScope.async(Dispatchers.IO) {
+                runCatching { repo.noteStamps(v) }.getOrNull()?.takeIf { System.currentTimeMillis() - pressed <= ObsidianSync.LIST_WITHIN_MS }
+            }
+        }
         viewModelScope.launch {
             // The vault's name is read on the first load; a press before that reads it here, so Obsidian opens the right vault.
             val vault = _state.value.vaultName
@@ -1675,8 +1729,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             if (opened.isSuccess) {
+                prefs.edit().putLong(KEY_OBSIDIAN_OPENED, pressed).apply()
+                notesBefore = before
+                _state.update { it.copy(obsidianAt = pressed, obsidianStrip = if (before != null) ObsidianSync.Strip.Waiting else null) }
                 showMessage(tr("เปิด Obsidian ให้ซิงก์ ซิงก์เสร็จแล้วกลับมาที่ Omni ได้เลย", "Opened Obsidian to sync; come back to Omni when it is done"))
             } else {
+                before?.cancel()
                 showMessage(tr("เปิด Obsidian ไม่ได้ เปิด Obsidian เองให้ซิงก์", "Obsidian could not be opened: open it yourself to sync"))
             }
         }
@@ -3958,7 +4016,37 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_LONG).show()
                 _state.update { it.copy(message = text) }
                 refreshBookmarks(vault)
+            } ?: refreshLinkWidgets(from, to)
+        }
+    }
+
+    /** The widgets show links by their day, so they are redrawn when one with a day changes. */
+    private suspend fun refreshLinkWidgets(vararg changed: Bookmarks.Link) {
+        if (changed.any { it.due != null }) runCatching { OmniWidgets.refresh(getApplication()) }
+    }
+
+    /** Takes the link's line out of its Bookmark file; a line gone or changed elsewhere is left, and the links are read again. */
+    fun deleteBookmark(link: Bookmarks.Link) {
+        val vault = _state.value.vault ?: return
+        linkEdits++
+        _state.update { it.copy(bookmarks = Bookmarks.without(it.bookmarks, link)) }
+        viewModelScope.launch {
+            val result = writeLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        var found = false
+                        repo.editPath(vault, link.file) { text -> Bookmarks.removed(text, link).also { found = it != null } }
+                        if (!found) throw java.io.IOException(tr("บรรทัดของลิงก์นี้ถูกแก้จากที่อื่น", "This link's line was changed elsewhere"))
+                    }
+                }
             }
+            linkEdits++
+            result.exceptionOrNull()?.let { e ->
+                val text = tr("ลบลิงก์ไม่ได้: ${e.message}", "Cannot delete the link: ${e.message}")
+                android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_LONG).show()
+                _state.update { it.copy(message = text) }
+                refreshBookmarks(vault)
+            } ?: refreshLinkWidgets(link)
         }
     }
 
@@ -4027,6 +4115,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(message = text) }
             // Called after the write, with whether it worked, so the caller may close the screen without cutting it off.
             onDone?.invoke(text, result.isSuccess)
+            // Read back for its place in the note (two links just added would otherwise pass for the same one), and shown on its day.
+            if (result.isSuccess) {
+                refreshBookmarks(vault)
+                if (due != null) runCatching { OmniWidgets.refresh(getApplication()) }
+            }
         }
     }
 
@@ -5277,6 +5370,10 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_PROJECT_ORDER = "projectOrder"
         const val KEY_STARRED = "starredProjects"
         const val KEY_PICKED_FOLDERS = "pickedFolders"
+        /** When Obsidian was last opened from this app (epoch milliseconds). */
+        const val KEY_OBSIDIAN_OPENED = "obsidianOpenedAt"
+        /** How long the strip tells what came in from Obsidian. */
+        const val BACK_STRIP_MS = 8_000L
         /** Kept out of omni-settings.json: SettingsSync.LOCAL names the same key. */
         const val KEY_FREQUENT_KEPT = "frequentKept"
         const val KEY_PROPOSED_PROJECTS = "proposedProjects"

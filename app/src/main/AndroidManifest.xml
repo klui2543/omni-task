@@ -24,6 +24,8 @@
         <package android:name="com.oplus.safecenter" />
         <!-- Health Connect, on phones where it is an app of its own (before Android 14). -->
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- Gemini, opened after the chosen bookmarks are copied for it. -->
+        <package android:name="com.google.android.apps.bard" />
     </queries>
 
     <!-- Only to read the title of a page shared into the app. -->

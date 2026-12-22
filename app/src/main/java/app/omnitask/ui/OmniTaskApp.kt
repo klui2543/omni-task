@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.omnitask.model.ObsidianSync
 import app.omnitask.model.TaskAsk
 import app.omnitask.model.Lang
 import app.omnitask.model.UrgentRule
@@ -331,6 +332,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             onSettings = { settingsOpen = true },
             onReload = vm::reload,
             onObsidian = vm::openObsidianNow,
+            obsidian = ObsidianSync.lastText(state.obsidianAt, System.currentTimeMillis()),
             onVault = { pickVault.launch(state.vault) },
         )
     }
@@ -359,6 +361,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                 }
                 // The punch reminder cannot open full screen: one tap to the permission's page.
                 PunchPermStrip()
+                // The notes on this phone are old, or what came in after a sync; Obsidian opens on the tap only.
+                ObsidianStrip(state.obsidianStrip, onOpen = vm::openObsidianNow, onCheck = vm::checkObsidian, onHide = vm::hideObsidianStrip)
                 // On wide screens reading columns stay a comfortable width; the views (Kanban, Gantt, calendar) use it all.
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     // The task views (Kanban, Gantt, calendar) use all of it; the task list sets its own reading width.
@@ -402,7 +406,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                     UrgentGroup(state.urgentRule, vm::setUrgentRule)
                                 }
                             },
-                            tail = { VaultLinks(onReload = vm::reload, onVault = { pickVault.launch(state.vault) }, onObsidian = vm::openObsidianNow) },
+                            tail = { VaultLinks(ObsidianSync.lastText(state.obsidianAt, System.currentTimeMillis()), onReload = vm::reload, onVault = { pickVault.launch(state.vault) }, onObsidian = vm::openObsidianNow) },
                             urgent = { UrgentGroup(state.urgentRule, vm::setUrgentRule) },
                             notifyLink = { NotifyLink { notifyOpen = true } },
                             claudeRows = { ClaudeSettingsRows(vm) },
@@ -768,14 +772,14 @@ private fun DockItem(label: String, on: Boolean, onClick: () -> Unit, modifier: 
 }
 
 @Composable
-private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onObsidian: () -> Unit, onVault: () -> Unit) {
+private fun AppMenu(urgentRule: UrgentRule, onUrgent: (UrgentRule) -> Unit, onNotify: () -> Unit, onSettings: () -> Unit, onReload: () -> Unit, onObsidian: () -> Unit, onVault: () -> Unit, obsidian: String) {
     var open by remember { mutableStateOf(false) }
     Box {
         SquareButton(Icons.Default.MoreVert, tr("เมนู", "Menu"), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = C.raised) {
             DropdownMenuItem(text = { Text(tr("การแจ้งเตือน", "Notifications")) }, onClick = { open = false; onNotify() })
             DropdownMenuItem(text = { Text(tr("โหลดใหม่", "Reload")) }, onClick = { open = false; onReload() })
-            DropdownMenuItem(text = { Text(tr("อัปเดตจาก Obsidian", "Update from Obsidian")) }, onClick = { open = false; onObsidian() })
+            DropdownMenuItem(text = { Column { Text(tr("อัปเดตจาก Obsidian", "Update from Obsidian")); Text(obsidian, color = C.muted, fontSize = TS.caption) } }, onClick = { open = false; onObsidian() })
             UrgentRule.entries.forEach { rule ->
                 DropdownMenuItem(
                     text = { Text(tr("ด่วน = ", "Urgent = ") + rule.label, color = if (rule == urgentRule) C.accentText else C.text) },

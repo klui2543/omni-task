@@ -143,6 +143,61 @@ object Bookmarks {
     /** What the calendar shows on [day]: the links to look at then, the ones not seen first. */
     fun onDay(links: List<Link>, day: LocalDate): List<Link> = links.filter { it.due == day }.sortedBy { it.isSeen }
 
+    /**
+     * The links the list view and the widgets put among [day]'s work (owner, 2026-12-22: only links with a day): those
+     * not seen yet, and on [today] also the ones already ticked, greyed, as finished work stays on today.
+     */
+    fun toSee(links: List<Link>, day: LocalDate, today: LocalDate): List<Link> = onDay(links, day).filter { !it.isSeen || day == today }
+
+    /**
+     * Where [held] is in [links] now: the same line, or the line at its place while that is still the same link (it was
+     * ticked, renamed or given a day). Null when it is gone, so a page open on it never turns into another link's.
+     */
+    fun follow(links: List<Link>, held: Link): Link? =
+        links.firstOrNull { it.key == held.key && it.raw == held.raw }
+            ?: links.firstOrNull { it.file == held.file && it.raw == held.raw }
+            ?: links.firstOrNull { it.key == held.key && (it.url == held.url || it.title == held.title && it.added == held.added) }
+
+    /** [text] without [link]'s line, found as [edit] finds it; null when it is gone or was changed elsewhere. */
+    fun removed(text: String?, link: Link): String? {
+        val lines = (text ?: return null).split('\n').toMutableList()
+        fun same(i: Int) = lines.getOrNull(i)?.removeSuffix("\r") == link.raw
+        val at = if (same(link.index)) link.index else lines.indices.firstOrNull(::same) ?: return null
+        lines.removeAt(at)
+        return lines.joinToString("\n")
+    }
+
+    /** [links] once the line of [gone] has left its file: the links under it in that file move up one line. */
+    fun without(links: List<Link>, gone: Link): List<Link> = links.filter { it != gone }
+        .map { if (gone.index >= 0 && it.file == gone.file && it.index > gone.index) it.copy(index = it.index - 1) else it }
+
+    /** The folders to pick links from when sending them to an AI, with their links not seen first; "" (no folder) comes last. */
+    fun byFolder(links: List<Link>): List<Pair<String, List<Link>>> =
+        links.groupBy { folderOf(it) ?: "" }.keys.sortedWith(compareBy<String> { it.isEmpty() }.thenBy { it })
+            .map { f -> f to inFolder(links, f.ifEmpty { null }) }
+
+    /**
+     * What is sent to Claude or Gemini, or saved as Markdown, for the links chosen (owner, 2026-12-22: "making them help
+     * us what to watch first"): the question, then the links under their folders.
+     */
+    fun forAi(chosen: List<Link>): String = buildString {
+        append(
+            tr(
+                "ช่วยเลือกว่าฉันควรดูอะไรก่อน จากลิงก์ที่บันทึกไว้ ${chosen.size} ลิงก์\nจัด 5 อันดับแรก บอกเหตุผลสั้น ๆ และบอกว่าอันไหนข้ามได้\nถ้าเปิดลิงก์ไม่ได้ ให้บอกว่าตัดสินจากชื่อ\n",
+                "Help me choose what to watch first from the ${chosen.size} links I saved\nRank the top 5 with a short reason each, and say which I can skip\nIf you cannot open a link, say that you judged it by its title\n",
+            ),
+        )
+        byFolder(chosen).forEach { (folder, links) ->
+            append("\n## ").append(folder.ifEmpty { tr("ไม่มีโฟลเดอร์", "No folder") }).append('\n')
+            links.forEach { l ->
+                // Square brackets would end the link's name early, and an address with brackets needs < > round it.
+                val name = l.title.replace('[', '(').replace(']', ')')
+                val address = if (l.url.any { it in "()" }) "<${l.url}>" else l.url
+                append("- [").append(name).append("](").append(address).append(")\n")
+            }
+        }
+    }
+
     /** The links in [folder] itself (null for those with none): not seen first, then the newest. */
     fun inFolder(links: List<Link>, folder: String?): List<Link> =
         links.filter { folderOf(it) == folder }.asReversed().sortedWith(compareBy<Link> { it.isSeen }.thenByDescending { it.added?.toString() ?: "" })

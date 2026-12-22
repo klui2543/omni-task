@@ -43,6 +43,17 @@ class MonthWidgetTest {
     }
 
     @Test
+    fun aDatedLinkIsOnItsDayUntilItIsSeen() {
+        val links = app.omnitask.model.Bookmarks.links(
+            "- ดูวันนี้ | x | - | 2026-10-01 | https://a | 📅 2026-10-15\n- ดูแล้ว | x | - | 2026-10-01 | https://b | 📅 2026-10-15 | ✅ 2026-10-15\n- ไม่มีวัน | x | - | 2026-10-01 | https://c", "f.md",
+        )
+        val task = app.omnitask.data.TaskLine.parse("- [ ] ส่งแบบร่าง 📅 2026-10-15")!!
+        val now = MonthSource(d(15), 0, LocalDate(2026, 9, 1), LocalDate(2026, 12, 31), MonthMarks(), listOf(task), emptyList(), emptyMap(), links = links).view(0, null)
+        check(now.agenda[0].second.map { it::class } == listOf(MonthData.Item.Todo::class, MonthData.Item.Link::class)) { "${now.agenda[0].second}" }
+        check(now.work == mapOf(d(15) to listOf(MonthData.Mark("ส่งแบบร่าง", false), MonthData.Mark("ดูวันนี้", false)))) { "${now.work}" }
+    }
+
+    @Test
     fun aTappedDayIsListedFromWhatIsLoaded() {
         val tasks = listOf(
             app.omnitask.data.TaskLine.parse("- [ ] ส่งแบบร่าง 📅 2026-10-22")!!,

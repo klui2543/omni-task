@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.Profile
 import app.omnitask.model.PunchClock
 import app.omnitask.model.RealDay
@@ -103,6 +104,26 @@ object Scheduler {
     fun readVaultFile(context: Context, path: String): String? {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return null
         return VaultRepository(context).readPath(vault, path)
+    }
+
+    /** The saved links read last, for a widget drawn while the vault cannot be read. */
+    @Volatile
+    private var lastLinks: List<Bookmarks.Link> = emptyList()
+
+    /** Every saved link, for the widgets; when the vault cannot be read, those of the last read, so a dated link does not vanish. */
+    fun loadVaultLinks(context: Context): List<Bookmarks.Link> =
+        runCatching { Bookmarks.all { readVaultFile(context, it) } }
+            .onSuccess { lastLinks = it }
+            .getOrElse { android.util.Log.w("Scheduler", "bookmarks unreadable, the last ones stay", it); lastLinks }
+
+    /** Ticks the saved link on the line [raw] of [file] as seen, or takes the tick off; false when that line is no longer there. */
+    fun toggleVaultLink(context: Context, file: String, raw: String): Boolean {
+        val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return false
+        val link = Bookmarks.parse(raw, file, -1) ?: return false
+        val to = Bookmarks.marked(link, seen = if (link.isSeen) null else LocalDate.now())
+        var found = false
+        VaultRepository(context).editPath(vault, file) { text -> Bookmarks.edit(text, link, to).also { found = it != null } }
+        return found
     }
 
     /** Replaces every planned alarm with a fresh plan. Safe to call often. */

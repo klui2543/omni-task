@@ -156,4 +156,55 @@ class BookmarksTest {
         assertNull(Bookmarks.edited(link, link.title, "not a link", link.folder, null))
         assertNull(Bookmarks.edited(link, link.title, "https://a.com/x y", link.folder, null))
     }
+
+    // ---- links on the list and the widgets, the edit page, and sending them to an AI (owner, 2026-12-22) ----
+
+    private val some = Bookmarks.links(
+        "# Bookmark\n- เก่า | x | #งาน | 2026-12-01 | https://a | 📅 2026-12-20\n- วันนี้ | x | #งาน | 2026-12-02 | https://b | 📅 2026-12-22\n" +
+            "- ดูแล้ววันนี้ | x | #run | 2026-12-02 | https://c | 📅 2026-12-22 | ✅ 2026-12-22\n- ดูแล้วพฤ | x | - | 2026-12-03 | https://d | 📅 2026-12-24 | ✅ 2026-12-22\n" +
+            "- ไม่มีวัน | x | - | 2026-12-04 | https://e",
+        "f.md",
+    )
+
+    @Test fun onlyDatedLinksShowAndASeenOneOnlyToday() {
+        assertEquals(listOf("วันนี้", "ดูแล้ววันนี้"), Bookmarks.toSee(some, d22, d22).map { it.title })
+        assertEquals(emptyList(), Bookmarks.toSee(some, d24, d22))
+    }
+
+    @Test fun anOpenPageFollowsItsLinkAndNeverBecomesAnother() {
+        val held = some[1]
+        val ticked = Bookmarks.marked(held, seen = d22)
+        assertEquals(ticked, Bookmarks.follow(some.map { if (it == held) ticked else it }, held))
+        val renamed = Bookmarks.edited(held, "ชื่อใหม่", held.url, held.folder, held.due)!!
+        assertEquals(renamed, Bookmarks.follow(some.map { if (it == held) renamed else it }, held))
+        // The line above it was taken out: it moved up, and another link stands at its old place.
+        val moved = Bookmarks.without(some, some[0])
+        assertEquals(held.index - 1, Bookmarks.follow(moved, held)!!.index)
+        assertNull(Bookmarks.follow(Bookmarks.without(some, held), held))
+    }
+
+    @Test fun deletingTakesOutThatLineOnly() {
+        val text = "# Bookmark\r\n- a | x | - | d | https://a\r\n- b | x | - | d | https://b\r\n- a | x | - | d | https://a\r\n"
+        val links = Bookmarks.links(text, "f.md")
+        assertEquals("# Bookmark\r\n- a | x | - | d | https://a\r\n- b | x | - | d | https://b\r\n", Bookmarks.removed(text, links[2]))
+        // Moved since it was read: found by its text. Changed elsewhere or gone: nothing is cut.
+        assertEquals("new\n# Bookmark\r\n- a | x | - | d | https://a\r\n- a | x | - | d | https://a\r\n", Bookmarks.removed("new\n$text", links[1]))
+        assertNull(Bookmarks.removed(text.replace("| https://b", "| https://b2"), links[1]))
+        assertNull(Bookmarks.removed(null, links[1]))
+        assertEquals(Bookmarks.links(Bookmarks.removed(text, links[0]), "f.md"), Bookmarks.without(links, links[0]))
+    }
+
+    @Test fun whatIsSentIsTheQuestionThenTheLinksUnderTheirFolders() {
+        val links = Bookmarks.links(
+            "- ไม่มีที่ | x | - | 2026-12-04 | https://e\n- [D] วิ่ง | x | #run | 2026-12-02 | https://en.wikipedia.org/wiki/Pace_(speed)\n- เกม | x | #watchlist | 2026-12-01 | https://b",
+        )
+        val sent = Bookmarks.forAi(links)
+        assertTrue(sent.startsWith("ช่วยเลือกว่าฉันควรดูอะไรก่อน จากลิงก์ที่บันทึกไว้ 3 ลิงก์\n"))
+        assertTrue(
+            sent.endsWith(
+                "\n## run\n- [(D) วิ่ง](<https://en.wikipedia.org/wiki/Pace_(speed)>)\n\n## watchlist\n- [เกม](https://b)\n\n## ไม่มีโฟลเดอร์\n- [ไม่มีที่](https://e)\n",
+            ),
+            sent,
+        )
+    }
 }

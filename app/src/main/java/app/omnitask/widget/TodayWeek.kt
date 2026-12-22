@@ -1,5 +1,6 @@
 package app.omnitask.widget
 
+import app.omnitask.model.Bookmarks
 import app.omnitask.model.DayPlan
 import app.omnitask.model.Focus
 import app.omnitask.model.Projects
@@ -27,6 +28,8 @@ internal object TodayWeek {
          */
         data class Event(val title: String, val time: String, val color: Int?, val past: Boolean, val run: Float? = null) : Row
         data class Todo(val task: Task, val time: String, val late: Boolean) : Row
+        /** A saved link with that day to look at it, after the day's work (owner, 2026-12-22). */
+        data class Link(val link: Bookmarks.Link) : Row
     }
 
     data class Day(val date: LocalDate, val rows: List<Row>) {
@@ -99,14 +102,15 @@ internal object TodayWeek {
     /**
      * [count] days from [today]: today as the Focus timeline has it (events, timed work with the now line, then work
      * without a time; finished work stays, greyed; overdue work is left out, the header counts it), later days with
-     * their events and the open work dated that day.
+     * their events and the open work dated that day. The [links] with a day end their day ([Bookmarks.toSee]).
      */
     fun days(
-        today: LocalDate, now: LocalDateTime, tasks: List<Task>, events: List<CalendarEvent>, count: Int,
+        today: LocalDate, now: LocalDateTime, tasks: List<Task>, events: List<CalendarEvent>, count: Int, links: List<Bookmarks.Link> = emptyList(),
         color: (CalendarEvent) -> Int?,
     ): List<Day> = (0 until count).map { i ->
         val d = today.plusDays(i.toLong())
-        if (i == 0) Day(d, todayRows(today, now, tasks, events, color)) else Day(d, laterRows(d, tasks, events, color))
+        val rows = if (i == 0) todayRows(today, now, tasks, events, color) else laterRows(d, tasks, events, color)
+        Day(d, rows + Bookmarks.toSee(links, d, today).map { Row.Link(it) })
     }
 
     private fun todayRows(today: LocalDate, now: LocalDateTime, tasks: List<Task>, events: List<CalendarEvent>, color: (CalendarEvent) -> Int?): List<Row> {
