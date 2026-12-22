@@ -2132,7 +2132,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** Writes the Tasks tab's view and filters down, so the tab opens as it was left. */
     private fun keepTasksView() {
         val s = _state.value
-        prefs.edit().putString(KEY_TASKS_QUERY, s.query.encodeView()).putString(KEY_TASKS_LAYOUT, keptLayout?.name ?: "").apply()
+        prefs.edit().putString(KEY_TASKS_QUERY, keptView(s.query)).putString(KEY_TASKS_LAYOUT, keptLayout?.name ?: "").apply()
+    }
+
+    /** The filters the overdue widget's list stepped over, and the query it shows instead (both as [TaskQuery.encodeView]). */
+    private var steppedOver: Pair<String, String>? = null
+
+    /** [query] as it is written down: while it is still the widget's list, the owner's own filters stay the kept ones. */
+    private fun keptView(query: TaskQuery): String {
+        val now = query.encodeView()
+        val over = steppedOver ?: return now
+        if (now == over.second) return over.first
+        steppedOver = null
+        return now
     }
 
     /** The view the owner chose last; a calendar opened only to show a date (keep = false) does not replace it. */
@@ -3856,9 +3868,10 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun showOverdueList() {
         setTasksLayout(null, keep = false)
-        _state.update { it.copy(query = it.query.cleared().copy(groupBy = GroupBy.DATE)) }
-        val fold = GroupBy.DATE.name + ":" + DateBucket.OVERDUE.label
-        if (fold in _state.value.foldedGroups) toggleGroup(fold)
+        val own = _state.value.query
+        val all = own.cleared().copy(groupBy = GroupBy.DATE)
+        steppedOver = keptView(own) to all.encodeView()
+        _state.update { it.copy(query = all, foldedGroups = it.foldedGroups - (GroupBy.DATE.name + ":" + DateBucket.OVERDUE.label)) }
     }
 
     fun setTimelineEvents(on: Boolean) {
@@ -5222,7 +5235,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val edited = parsed.copy(
             filePath = task.filePath, fileUri = task.fileUri, lineIndex = task.lineIndex, notes = task.notes, parent = task.parent, list = task.list,
         )
-        fun List<Task>.swap() = map { if (it.key == task.key) edited else it }
+        // A read since then may have moved the line and put another task in its place: the line itself says which it is.
+        val all = _state.value.let { it.tasks + it.parked + it.listItems }
+        val moved = if (all.any { it.key == task.key && it.raw == task.raw }) null else all.filter { it.fileUri == task.fileUri && it.raw == task.raw }.singleOrNull()
+        val shown = if (moved == null) edited else edited.copy(lineIndex = moved.lineIndex)
+        val at = moved?.key ?: task.key
+        fun List<Task>.swap() = map { if (it.key == at) shown else it }
         // From here the screen is ahead of the vault: a full load already running must not put the old line back.
         edits++
         _state.update { it.copy(tasks = it.tasks.swap(), parked = it.parked.swap(), listItems = it.listItems.swap()) }

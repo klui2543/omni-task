@@ -72,6 +72,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -135,6 +136,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     var adding by remember { mutableStateOf<QuickAddRequest?>(null) }
+    // A new sheet for each task a widget opens, so a question left open in the sheet before never acts on this task.
+    var sheetTurn by remember { mutableIntStateOf(0) }
     var bookmarksOpen by rememberSaveable { mutableStateOf(false) }
 
     // Holding + records tasks by voice; the mic is asked for the first time.
@@ -212,6 +215,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                 if (found != null) {
                     leavePages()
                     bookmarksOpen = false
+                    sheetTurn++
                     editingKey = found.key
                     vm.requestTask(if (settled) null else ask.copy(shown = found.key))
                 } else if (settled) {
@@ -328,7 +332,10 @@ fun OmniTaskApp(vm: TaskViewModel) {
         )
     }
 
-    val editing = state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
+    // A task just opened from a widget is followed by its line, not its place, from the very frame the notes are read:
+    // for one frame the place could hold another task, and a title being typed would be written on the wrong one.
+    val asked = state.taskAsk?.takeIf { it.shown != null && it.shown == editingKey && !vm.editedSinceAsk() }
+    val editing = if (asked != null) asked.find(state.allTasks + state.parked) else state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
 
     val fullPage = remember { mutableIntStateOf(0) }
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
@@ -423,7 +430,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         if (wide && twoPane && editing != null) {
             Box(Modifier.width(400.dp).fillMaxHeight().background(C.card).statusBarsPadding()) {
                 CompositionLocalProvider(LocalPane provides true) {
-                    EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open)
+                    key(sheetTurn) { EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open) }
                 }
             }
         }
@@ -477,7 +484,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
     }
 
     if (editing != null && !(wide && twoPane)) {
-        EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open)
+        key(sheetTurn) { EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open) }
     }
     // Waits for the tasks to load, so opening from the notification never shows an empty deck first.
     if (state.askStuck && state.tasks.isNotEmpty()) StuckDeck(state, vm, onOpen = open) { vm.requestStuck(false) }

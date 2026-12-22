@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -145,6 +146,7 @@ fun TasksScreen(
     val showingResults = searching && q.text.isNotBlank()
     // After an event in the results was tapped: the search to go back to, the event, and the view that was open.
     var backTo by remember { mutableStateOf<Triple<String, CalendarEvent, Mode?>?>(null) }
+    var onTop by remember { mutableStateOf(false) }
     // The overdue widget asked for the list. After the effect above, so a tab just opened ends on the list, not on the calendar.
     LaunchedEffect(state.overdueAsk) {
         if (state.overdueAsk) {
@@ -153,8 +155,19 @@ fun TasksScreen(
             sheet = null
             vm.showOverdueList()
             listState.requestScrollToItem(0)
+            onTop = true
             vm.requestOverdue(false)
         }
+    }
+    // The notes are read again as the app comes back: an overdue group new since then (the app stood open overnight)
+    // goes in above the first group, and the list would stay on that one. Until read, and unless scrolled, stay on top.
+    LaunchedEffect(onTop) {
+        if (onTop) listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) onTop = false }
+    }
+    LaunchedEffect(onTop, state.tasks, state.today, state.loading) {
+        if (!onTop) return@LaunchedEffect
+        listState.requestScrollToItem(0)
+        if (!state.loading) onTop = false
     }
     val openEvent: (CalendarEvent) -> Unit = { e ->
         backTo = Triple(q.text, e, layout)

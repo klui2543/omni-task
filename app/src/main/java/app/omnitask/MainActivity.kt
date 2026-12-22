@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
             intent.action = null
             return
         }
+        // Opened again from Recents after the system closed the app: Android hands over the old tap, which is done with.
+        val replayed = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         when (intent?.getStringExtra(EXTRA_ACTION)) {
             ACTION_ADD -> viewModel.requestQuickAdd(QuickAddRequest())
             ACTION_VOICE -> viewModel.requestQuickAdd(QuickAddRequest(voice = true))
@@ -126,11 +128,11 @@ class MainActivity : ComponentActivity() {
                     intent.getBooleanExtra(EXTRA_PICK, false),
                 ),
             )
-            ACTION_OVERDUE -> viewModel.requestOverdue(true)
+            ACTION_OVERDUE -> if (!replayed) viewModel.requestOverdue(true)
             ACTION_TASK -> {
                 val key = intent.getStringExtra(EXTRA_TASK_KEY)
                 val raw = intent.getStringExtra(EXTRA_TASK_RAW)
-                if (key != null && raw != null) viewModel.requestTask(TaskAsk(key, raw))
+                if (!replayed && key != null && raw != null) viewModel.requestTask(TaskAsk(key, raw))
             }
             else -> return
         }

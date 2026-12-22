@@ -2,8 +2,14 @@ package app.omnitask.widget
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.MainActivity
@@ -19,6 +25,7 @@ import app.omnitask.ui.TaskViewModel
 import app.omnitask.ui.UiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,6 +45,17 @@ class OverdueTapTest {
     private fun at(line: Int, raw: String) = TaskLine.parse(raw)!!.copy(fileUri = "note", lineIndex = line)
     private val air = "- [ ] โทรนัดช่างแอร์ 📅 2020-12-18"
     private val car = "- [ ] ต่อประกันรถ 📅 2020-12-19"
+
+    private val lookBefore = NewLook.on
+    private val slimBefore = SlimMode.on
+
+    @After
+    fun putBack() {
+        NewLook.set(app, lookBefore)
+        SlimMode.set(app, slimBefore)
+    }
+
+    private fun kept() = app.getSharedPreferences("omnitask", Context.MODE_PRIVATE).getString("tasks.query", null)
 
     private fun vm(): TaskViewModel {
         NewLook.set(app, true)
@@ -80,6 +98,54 @@ class OverdueTapTest {
         assertTrue("the overdue task is not on it", shows("ต่อประกันรถ"))
         assertEquals(0, vm.state.value.query.activeFilters)
         assertFalse(vm.state.value.overdueAsk)
+    }
+
+    @Test
+    fun theOwnersFilterStaysKeptUntilTheOwnerChangesIt() {
+        val vm = vm()
+        val own = TaskQuery(folders = setOf("Siriraj"))
+        rule.runOnIdle {
+            vm.setQuery(own)
+            vm.showOverdueList()
+            // Another view picked from the widget's list, and the widget tapped again.
+            vm.setTasksLayout(null)
+            vm.showOverdueList()
+            vm.setTasksLayout(null)
+        }
+        assertEquals(own.encodeView(), kept())
+        rule.runOnIdle { vm.setQuery(TaskQuery(folders = setOf("Home"))) }
+        assertEquals(TaskQuery(folders = setOf("Home")).encodeView(), kept())
+    }
+
+    @Test
+    fun aTitleBeingTypedIsNeverWrittenOnTheTaskThatTookTheLine() {
+        val vm = vm()
+        rule.setContent { OmniTheme { OmniTaskApp(vm) } }
+        vm.put { it.copy(tasks = listOf(at(3, air), at(4, car)), tasksRead = false, loading = true) }
+        rule.runOnIdle { vm.requestTask(TaskAsk("note#4", car)) }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("ต่อประกันรถ").onLast().performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("ด่วน ")
+        vm.put { it.copy(tasks = listOf(at(4, air), at(5, car)), tasksRead = true) }
+        // Still being read, so still followed: the sheet has moved with the task and shows no other one.
+        assertTrue(shows("บรรทัด 6"))
+        assertFalse(shows("บรรทัด 5"))
+        val titles = vm.state.value.tasks.associate { it.key to it.title }
+        assertEquals("โทรนัดช่างแอร์", titles["note#4"])
+        assertTrue("the other task's title landed on this one: $titles", titles.getValue("note#5").contains("ต่อประกันรถ"))
+    }
+
+    @Test
+    fun aNewOverdueGroupComesIntoViewWhenTheNotesAreReadAgain() {
+        val vm = vm()
+        rule.setContent { OmniTheme { OmniTaskApp(vm) } }
+        val later = (10..40).map { at(it, "- [ ] งานไม่มีวัน $it") }
+        vm.put { it.copy(tasks = later, tasksRead = true, loading = true) }
+        rule.runOnIdle { vm.requestOverdue(true) }
+        rule.waitForIdle()
+        vm.put { it.copy(tasks = later + at(4, car), loading = false) }
+        rule.onAllNodesWithText("ต่อประกันรถ").onFirst().assertIsDisplayed()
     }
 
     @Test
