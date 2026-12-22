@@ -16,6 +16,7 @@ import app.omnitask.widget.OmniWidgets
 import kotlinx.coroutines.runBlocking
 import app.omnitask.R
 import app.omnitask.data.BehaviorLog
+import app.omnitask.data.RunLogSync
 import app.omnitask.data.TaskLine
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Behavior
@@ -69,6 +70,8 @@ class AlarmReceiver : BroadcastReceiver() {
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
+        // And they read the watch's runs into the run note, last, so a slow read holds nothing else up.
+        runBlocking { RunLogSync.sync(context, background = true) }
     }
 
     /** A block broadcast that leaves the punch reminder unable to show: the app's or the punch channel's, or any once [PunchAlarm.canShow] says so. */

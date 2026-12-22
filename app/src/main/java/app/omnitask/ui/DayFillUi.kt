@@ -142,6 +142,7 @@ fun DayFillSetting(context: Context) {
             DayFillMode.on,
         ) { DayFillMode.setOn(context, it) }
         SleepSetting(context)
+        RunLogSetting(context)
         LookAheadSetting(context)
         LockCardSetting(context)
     }
