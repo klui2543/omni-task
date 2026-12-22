@@ -154,7 +154,10 @@ private fun bookmarkFolders(state: UiState): List<String> = remember(state.bookm
  */
 @Composable
 fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: () -> Unit) {
-    val link = remember(key) { state.bookmarks.firstOrNull { it.key == key } } ?: return
+    // Kept once found. After a restart the links arrive later than the key, so "not found" is not kept.
+    val held = remember(key) { arrayOfNulls<Bookmarks.Link>(1) }
+    if (held[0] == null) held[0] = state.bookmarks.firstOrNull { it.key == key }
+    val link = held[0] ?: return
     val folders = bookmarkFolders(state)
     SheetFrame(onClose) {
         EditForm(link, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(link, title, url, folder, due) }, onClose = onClose)
