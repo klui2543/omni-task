@@ -33,6 +33,7 @@ import app.omnitask.drive.sameName
 import app.omnitask.model.Countdown
 import app.omnitask.model.DateBucket
 import app.omnitask.model.Focus
+import app.omnitask.model.GroupBy
 import app.omnitask.model.NextThing
 import app.omnitask.model.Folders
 import app.omnitask.model.GroupMove
@@ -91,6 +92,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import app.omnitask.model.TaskKind
 import app.omnitask.model.CustomKind
+import app.omnitask.model.TaskAsk
 import app.omnitask.model.TaskQuery
 import app.omnitask.notify.CalendarEvent
 import app.omnitask.model.Task
@@ -235,6 +237,10 @@ data class UiState(
     val calendarDay: LocalDate? = null,
     /** Whether the calendar should bring [calendarDay]'s list into view: when the widget opened the day, not when a page closed. */
     val calendarReveal: Boolean = false,
+    /** The overdue widget's head asked for the task list; the Tasks tab takes it and clears it. */
+    val overdueAsk: Boolean = false,
+    /** A row of the overdue widget asked for this task's details. */
+    val taskAsk: TaskAsk? = null,
     /** The Tasks tab's view (null: the list) and the calendar's span, kept while the app is open, not saved. */
     val tasksLayout: Mode? = null,
     /** Whether the Timeline shows Google Calendar events; kept on this phone. */
@@ -3831,6 +3837,29 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     fun requestMonth(request: MonthRequest?) = _state.update { it.copy(month = request) }
 
     fun requestCalendar(day: LocalDate?, reveal: Boolean = false) = _state.update { it.copy(calendarDay = day, calendarReveal = reveal) }
+
+    fun requestOverdue(on: Boolean) = _state.update { it.copy(overdueAsk = on) }
+
+    fun requestTask(ask: TaskAsk?) {
+        if (ask != null && ask.shown == null) editsAtAsk = edits
+        _state.update { it.copy(taskAsk = ask) }
+    }
+
+    /** [edits] when a widget asked for a task: once the owner changes something, the sheet is theirs and stays put. */
+    private var editsAtAsk = 0
+
+    fun editedSinceAsk(): Boolean = edits != editsAtAsk
+
+    /**
+     * The whole task list with the overdue group open at the top, for the overdue widget (owner, 2026-12-22). The view
+     * and the filters kept for next time stay as they were: only what shows now changes.
+     */
+    fun showOverdueList() {
+        setTasksLayout(null, keep = false)
+        _state.update { it.copy(query = it.query.cleared().copy(groupBy = GroupBy.DATE)) }
+        val fold = GroupBy.DATE.name + ":" + DateBucket.OVERDUE.label
+        if (fold in _state.value.foldedGroups) toggleGroup(fold)
+    }
 
     fun setTimelineEvents(on: Boolean) {
         _state.update { it.copy(timelineEvents = on) }

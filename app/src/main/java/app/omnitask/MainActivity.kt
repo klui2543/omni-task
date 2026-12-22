@@ -27,6 +27,7 @@ import app.omnitask.model.Behavior
 import app.omnitask.model.Lang
 import app.omnitask.model.load
 import app.omnitask.model.Shared
+import app.omnitask.model.TaskAsk
 import app.omnitask.ui.OmniTaskApp
 import app.omnitask.ui.OmniTheme
 import app.omnitask.ui.MonthRequest
@@ -125,6 +126,12 @@ class MainActivity : ComponentActivity() {
                     intent.getBooleanExtra(EXTRA_PICK, false),
                 ),
             )
+            ACTION_OVERDUE -> viewModel.requestOverdue(true)
+            ACTION_TASK -> {
+                val key = intent.getStringExtra(EXTRA_TASK_KEY)
+                val raw = intent.getStringExtra(EXTRA_TASK_RAW)
+                if (key != null && raw != null) viewModel.requestTask(TaskAsk(key, raw))
+            }
             else -> return
         }
         intent.removeExtra(EXTRA_ACTION)
@@ -144,6 +151,12 @@ class MainActivity : ComponentActivity() {
         const val ACTION_MONTH = "month"
         /** From the month widget: the Tasks tab's calendar at [EXTRA_DAY], that day's work listed. */
         const val ACTION_CALENDAR = "calendar"
+        /** From the overdue widget's head: the Tasks tab's list, the overdue group on top. */
+        const val ACTION_OVERDUE = "overdue"
+        /** From a row of the overdue widget: that task's details, by [EXTRA_TASK_KEY] and [EXTRA_TASK_RAW]. */
+        const val ACTION_TASK = "task"
+        const val EXTRA_TASK_KEY = "app.omnitask.TASK_KEY"
+        const val EXTRA_TASK_RAW = "app.omnitask.TASK_RAW"
         const val EXTRA_DAY = "app.omnitask.DAY"
         /** With [ACTION_CALENDAR]: false opens the month view as it is, without scrolling down to the day's list. */
         const val EXTRA_REVEAL = "app.omnitask.REVEAL"

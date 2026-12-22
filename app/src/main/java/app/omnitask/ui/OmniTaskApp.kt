@@ -190,6 +190,50 @@ fun OmniTaskApp(vm: TaskViewModel) {
         }
     }
 
+    // The overdue widget's head asked for the list: go to the Tasks tab, which shows it and clears the request.
+    LaunchedEffect(state.overdueAsk) {
+        if (state.overdueAsk) {
+            leavePages()
+            editingKey = null
+            bookmarksOpen = false
+            screen = Screen.TASKS
+        }
+    }
+
+    // A row of the overdue widget asked for its task. It opens from the kept copy at once, and is looked up again when
+    // the notes are read: a line added on another device since would leave the sheet on the task that took its place.
+    LaunchedEffect(state.taskAsk, state.allTasks, state.parked, state.tasksRead, state.loading) {
+        val ask = state.taskAsk ?: return@LaunchedEffect
+        val settled = state.tasksRead && !state.loading
+        val found = ask.find(state.allTasks + state.parked)
+        fun gone() = tr("ไม่พบงานนี้แล้ว อาจเสร็จหรือถูกย้ายไป", "This task is no longer there. It may be done or moved.")
+        when {
+            ask.shown == null -> {
+                if (found != null) {
+                    leavePages()
+                    bookmarksOpen = false
+                    editingKey = found.key
+                    vm.requestTask(if (settled) null else ask.copy(shown = found.key))
+                } else if (settled) {
+                    vm.showMessage(gone())
+                    vm.requestTask(null)
+                }
+            }
+            // Closed, another task opened from it, or something edited meanwhile: nothing left to follow.
+            editingKey != ask.shown || vm.editedSinceAsk() -> vm.requestTask(null)
+            found != null -> {
+                editingKey = found.key
+                vm.requestTask(if (settled) null else ask.copy(shown = found.key))
+            }
+            // Gone from the notes: closed, rather than left on the task that now stands on its line.
+            else -> {
+                editingKey = null
+                vm.showMessage(gone())
+                vm.requestTask(null)
+            }
+        }
+    }
+
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it)
