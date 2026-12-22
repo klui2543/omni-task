@@ -131,6 +131,29 @@ class PunchWatchTest {
     }
 
     @Test
+    fun aClaimOnThePhoneBeatsASnoozeTappedEarlierHere() {
+        val tap = Tap(inId, t("07:51"), t("08:01"))
+        val base = phone(none, t("06:00"))
+        val w = ringing.tapped(tap).gets(base.with(none.snooze(inId, t("08:01"))))
+        val claimed = w.gets(base.with(none.punched(inId, t("07:55"))))
+        assertEquals(t("08:00"), claimed.next(t("07:56")))
+        assertTrue(claimed.asks(claimed.plan.items.first()))
+    }
+
+    @Test
+    fun outOfReachItGivesUpAnHourIntoTheRound() {
+        var w = ringing.tapped(PunchWatch.punched(inId, t("07:31")))
+        var rings = 0
+        while (true) {
+            val at = w.next(t("08:00"))!!
+            if (at >= t("16:30")) break
+            w = w.rangAt(listOf(inId), at)
+            rings++
+        }
+        assertEquals(9, rings, "08:00, then every ten minutes to 09:20")
+    }
+
+    @Test
     fun aLongSnoozeDoesNotSkipTheLastAsk() {
         assertEquals(t("08:20"), PunchClock.againAt(inId, t("08:00"), claimed = true, 30))
         assertEquals(t("08:30"), PunchClock.againAt(inId, t("08:00"), claimed = false, 30))

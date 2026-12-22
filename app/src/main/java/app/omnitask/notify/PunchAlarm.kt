@@ -104,6 +104,11 @@ object PunchAlarm {
         // A plan made while the watch is asked sees this alarm as due and not shown yet, and brings it again.
         if (!synchronized(showing) { showing.add(id) }) return
         try {
+            // The same alarm set twice by such a plan, just after the first came up.
+            val state = PunchStore.state(context)
+            val shown = state.shown[id]
+            val since = state.snoozed[id]
+            if (!isTest(id) && shown != null && shown > LocalDateTime.now().minusSeconds(50) && (since == null || shown >= since)) return
             showNow(context, id, encoded)
         } finally {
             synchronized(showing) { showing.remove(id) }

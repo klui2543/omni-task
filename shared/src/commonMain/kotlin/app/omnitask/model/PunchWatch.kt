@@ -23,6 +23,9 @@ object PunchWatch {
     /** One ring on the watch buzzes this long at most. */
     const val RING_MINUTES = 10L
 
+    /** Out of the phone's reach, the watch goes on about a punch in until this long after the round starts. */
+    const val GO_ON_MINUTES = 60L
+
     /** The two clocks may differ by this much and still mean the same ring. */
     const val SKEW_SECONDS = 20L
 
@@ -125,7 +128,8 @@ object PunchWatch {
 
         /**
          * When alarm [i] rings here next; null when it does not. The phone's ring now waiting for a tap, its next one and
-         * the end of a snooze tapped here each ring once, so out of reach it rings for the time it knows and then stops. One that [asks] goes on asking.
+         * the end of a snooze tapped here each ring once, so out of reach it rings for the time it knows and then stops. A punch in snoozed here or
+         * asked about goes on, until [GO_ON_MINUTES] into the round.
          */
         private fun nextOf(i: Item): LocalDateTime? {
             val tap = tapOn(i)
@@ -134,7 +138,8 @@ object PunchWatch {
             val until = tap?.until?.takeUnless { i.shown == null && i.at > it }
             val last = rang[i.id]
             val moved = last != null && i.shown == null && i.at > last.plusSeconds(SKEW_SECONDS)
-            val again = last?.takeIf { asks(i) && !moved }?.let { PunchClock.againAt(i.id, it, claimed = true, plan.snoozeMinutes) }
+            val again = last?.takeIf { (asks(i) || tap != null) && !moved }?.let { PunchClock.againAt(i.id, it, asks(i), plan.snoozeMinutes) }
+                ?.takeIf { i.id.startsWith("punch-in-") && it < i.block.start.plusMinutes(GO_ON_MINUTES) }
             return listOfNotNull(i.shown, i.at, until, again)
                 .filter { until == null || it >= until }
                 .filter { last == null || it > last.plusSeconds(SKEW_SECONDS) }
@@ -165,10 +170,10 @@ object PunchWatch {
 
         fun tapped(tap: Tap): Watch = copy(taps = taps.filter { it.id != tap.id } + tap)
 
-        /** A new plan from the phone. A tap on an alarm it no longer has has done its work. */
+        /** A new plan from the phone. A tap on an alarm it no longer has, or has as tapped, has done its work. */
         fun received(plan: Plan): Watch {
             val ids = plan.items.map { it.id }.toSet()
-            return Watch(plan, rang.filterKeys { it in ids }, taps.filter { it.id in ids })
+            return Watch(plan, rang.filterKeys { it in ids }, taps.filter { t -> t.id in ids && plan.items.none { it.id == t.id && it.shown == null && it.at == t.until && it.claimed == t.claim } })
         }
 
         /** Whether alarm [id], ringing here, is over: tapped here, or logged, snoozed or moved on the phone. */
