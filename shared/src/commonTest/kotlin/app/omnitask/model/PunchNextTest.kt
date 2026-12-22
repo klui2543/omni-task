@@ -34,6 +34,21 @@ class PunchNextTest {
     }
 
     @Test
+    fun aPickedEndStillShowsThePunchOut() {
+        val day = t("2026-12-26T00:00")
+        val shift = app.omnitask.notify.CalendarEvent(1, "เวร ER", day, t("2026-12-27T00:00"), allDay = true)
+        val words = Profile(shiftWords = listOf("เวร"))
+        val now = t("2026-12-26T06:00")
+        fun after(state: PunchClock.State): String? {
+            val n = PunchClock.next(on, listOf(shift), words, facts, state, now)!!
+            return PunchClock.after(n, on, listOf(shift), words, facts, state, now, 4)?.let { PunchClock.nextAfter(it, now) }
+        }
+        assertNull(after(PunchClock.State()))
+        val picked = PunchClock.State(ends = mapOf(day.date to kotlinx.datetime.LocalTime(20, 30)))
+        assertEquals("ต่อไป: ออก 20:30", after(picked))
+    }
+
+    @Test
     fun beforeWorkTheCardCountsDownToPunchIn() {
         val n = next("2026-12-21T06:00")!!
         assertEquals(PunchClock.Kind.IN, n.kind)

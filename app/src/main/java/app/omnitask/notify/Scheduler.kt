@@ -201,7 +201,8 @@ object Scheduler {
             PunchCountdown.update(context, null, now)
             return emptyList()
         }
-        val input = readPunch(context, now, PUNCH_READ_DAYS)
+        // Read further than the alarms need: the card's second line looks past a long weekend.
+        val input = readPunch(context, now, CARD_READ_DAYS)
         val (profile, events, facts, read) = input
         PunchStore.setWarning(context, input.warning)
         val onAt = PunchStore.switchedOnAt(context)
@@ -212,13 +213,14 @@ object Scheduler {
         // Without the calendars the plan has the day job only, so a shift reminder ringing is not taken for over.
         PunchAlarm.quietOrphans(context, if (read) alarms.map { it.id }.toSet() else null)
         val next = PunchClock.next(settings, events, profile, facts, planning.ringBy, now)
-        val after = next?.let { PunchClock.after(it, settings, events, profile, facts, planning.ringBy, now, PUNCH_READ_DAYS) }
+        val after = next?.let { PunchClock.after(it, settings, events, profile, facts, planning.ringBy, now, CARD_READ_DAYS - 1) }
         PunchCountdown.update(context, next, now, after)
         return alarms.map { a -> PlannedAlarm(AlarmKind.PUNCH, a.at, a.id, PunchClock.title(a.kind), a.block.encode()) }
     }
 
     /** How many days after today the plan reads the calendars: past its [PunchClock.HORIZON_HOURS] and the longest lead. */
     private const val PUNCH_READ_DAYS = 4L
+    private const val CARD_READ_DAYS = 10L
 
     /** What the punch clock plans from: the profile's shift words, the events and facts read, whether the calendars were [read], and the [warning] the settings show for it. */
     data class PunchInput(val profile: Profile, val events: List<CalendarEvent>, val facts: RealDay.Facts, val read: Boolean, val warning: PunchStore.Warning?)

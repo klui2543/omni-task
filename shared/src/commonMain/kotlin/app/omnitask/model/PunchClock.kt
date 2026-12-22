@@ -330,7 +330,8 @@ object PunchClock {
         n: Next, settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State,
         now: LocalDateTime, days: Long,
     ): Next? {
-        if (n.kind == Kind.IN && n.block.askEnd) return null
+        val ask = n.block.askDay
+        if (n.kind == Kind.IN && ask != null && ask !in state.ends) return null
         val blocks = blocks(now.date.minusDays(1), now.date.plusDays(days), events, profile, facts, state.ends)
         return ahead(settings, blocks, state, now).firstOrNull { it.id != n.id && it.target >= n.target }
     }
@@ -344,6 +345,7 @@ object PunchClock {
         val day = when (n.target.date) {
             now.date -> ""
             now.date.plusDays(1) -> tr("พรุ่งนี้ ", "tomorrow ")
+            now.date.minusDays(1) -> tr("เมื่อวาน ", "yesterday ")
             else -> {
                 val i = n.target.date.dayOfWeek.ordinal
                 tr(THAI_DAYS[i], n.target.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }) + " "

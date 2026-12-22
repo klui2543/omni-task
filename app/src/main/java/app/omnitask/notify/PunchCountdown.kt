@@ -25,7 +25,7 @@ import app.omnitask.time.*
  * The card in the notification shade that counts down to the next punch (owner's pick ก, 2026-12-21: one card, always
  * up while the punch clock switch is on). It is quiet (no sound, no vibration, no full screen: its own low channel,
  * apart from the reminder's), the number runs by itself ([NotificationCompat.Builder.setChronometerCountDown]), and its
- * second line says the alarm is set and when it rings, or why it will not ring as it should ([PunchAlarm.tryBlock]).
+ * second line says the punch after that one, or why the alarm will not ring as it should ([PunchAlarm.tryBlock]).
  * "ทาบแล้ว" logs the punch like the reminder's button does ([PunchAlarm.done]), so a punch made early rings no more and
  * the card moves on to the next one. Every plan ([Scheduler.reschedule]) calls [update], so it follows the calendars.
  */
