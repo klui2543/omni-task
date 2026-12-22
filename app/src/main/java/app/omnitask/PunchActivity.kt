@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,6 +16,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,9 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -120,7 +128,7 @@ class PunchActivity : ComponentActivity() {
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
             OmniTheme {
                 // Keyed by the reminder, so one shown next starts with its own end and the sheet closed.
-                shown?.let { (id, block) -> key(id) { PunchScreen(id, block, { done(id) }, { snooze(id, it) }) } }
+                shown?.let { (id, block) -> key(id) { PunchScreen(id, block, ::hold, { done(id) }, { snooze(id, it) }) } }
             }
         }
     }
@@ -175,10 +183,14 @@ class PunchActivity : ComponentActivity() {
         return true
     }
 
+    /** "ลงเวลาแล้ว" held: quiet meanwhile, and on again when it is let go too soon. */
+    private fun hold(down: Boolean) = if (down) PunchAlarm.hush() else PunchAlarm.buzz(this)
+
     private fun done(id: String) {
         // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.
         // A try ([PunchAlarm.isTest]) only closes: nothing is kept and no real reminder changes.
         PunchAlarm.cancel(this, id)
+        PunchAlarm.tick(this)
         if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendBroadcast(PunchAlarm.intent(this, PunchAlarm.ACTION_DONE, id))
         close()
     }
@@ -233,6 +245,7 @@ private val Ink = Color(0xFFEEF1F6)
 private val Muted = Color(0xFF9AA4B8)
 private val Orange = Color(0xFFFF8A3D)
 private val OnOrange = Color(0xFF1A0D04)
+private val OrangeDim = Color(0xFF7A4320)
 private val Grey = Color(0xFF2C3447)
 private val SheetBg = Color(0xFF1E2330)
 private val ChipBorder = Color(0xFF3A4459)
@@ -240,11 +253,13 @@ private val FieldBg = Color(0xFF11151F)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit, onSnooze: (Int) -> Unit) {
+private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -> Unit, onDone: () -> Unit, onSnooze: (Int) -> Unit) {
     val context = LocalContext.current
     val kind = PunchAlarm.kindOf(id)
     // "ลองเตือนตอนนี้" from the settings: the same screen, marked, and nothing it does is kept.
     val test = PunchAlarm.isTest(id)
+    // A punch in said to be logged, asked about again before work.
+    val ask = remember(id) { id in PunchStore.state(context).claimed }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -282,7 +297,7 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(hhmm(now.hour, now.minute), color = Ink, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.Bold)
-                    Text(PunchClock.title(kind), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(PunchClock.title(kind, ask), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text(PunchClock.mainLine(kind, block, now), Modifier.padding(top = 6.dp), color = Orange, fontSize = 18.sp)
                     WorkBox(block, askDay?.let { mapOf(it to end) }.orEmpty())
                     PunchClock.subLine(kind, block)?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp) }
@@ -302,11 +317,11 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onDone: () -> Unit,
                     }
                 }
             }
-            Pill(tr("ลงเวลาแล้ว", "Logged"), Orange, OnOrange, Modifier.fillMaxWidth(), onDone)
+            HoldPill(PunchClock.doneLabel(ask), onHold, onDone)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(PunchClock.snoozeLabel(snoozeMinutes), Grey, Ink, Modifier.weight(1f)) { onSnooze(snoozeMinutes) }
+                Pill(PunchClock.laterLabel(ask, snoozeMinutes), Grey, Ink, Modifier.weight(1f)) { onSnooze(snoozeMinutes) }
                 val describe = tr("เปลี่ยนเวลาเลื่อน", "Change the snooze length")
-                Pill(tr("เปลี่ยน", "Change"), Grey, Ink, Modifier.semantics { contentDescription = describe }) { sheet = true }
+                if (!ask) Pill(tr("เปลี่ยน", "Change"), Grey, Ink, Modifier.semantics { contentDescription = describe }) { sheet = true }
             }
         }
         if (sheet) {
@@ -418,6 +433,51 @@ private fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifi
         modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = fg, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+}
+
+/**
+ * The orange button (owner's pick A, 2026-12-22): it fills while held and counts once full ([PunchClock.HOLD_MS]); let go
+ * sooner, it empties and nothing happened. [onHold] tells when a hold starts and when it is let go too soon. The time is
+ * the clock's, not an animation's, which the phone's settings can shorten to nothing.
+ */
+@Composable
+private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit) {
+    var held by remember { mutableStateOf(false) }
+    var full by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(held) {
+        full = 0f
+        if (!held) return@LaunchedEffect
+        val from = SystemClock.elapsedRealtime()
+        while (full < 1f) {
+            delay(16)
+            full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
+        }
+        onDone()
+    }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(50)).background(OrangeDim)
+            .drawBehind { drawRect(Orange, size = Size(size.width * full, size.height)) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    held = true
+                    onHold(true)
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        held = false
+                        if (full < 1f) onHold(false)
+                    }
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(PunchClock.holdHint(), color = Color.White, fontSize = 12.sp, maxLines = 1)
+        }
+    }
 }
 
 /** An end time on the punch-in screen: orange when picked. */

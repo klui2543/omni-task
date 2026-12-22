@@ -42,7 +42,11 @@ object PunchAlarm {
 
     private const val TAG = "PunchAlarm"
     const val CHANNEL = "punch"
+
+    /** The same reminder while the watch rings it: it comes up as high, but the phone stays still. */
+    private const val CHANNEL_STILL = "punch-still"
     const val ACTION_DONE = "app.omnitask.PUNCH_DONE"
+    const val ACTION_SKIP = "app.omnitask.PUNCH_SKIP"
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
     const val EXTRA_MINUTES = "minutes"
 
@@ -56,7 +60,12 @@ object PunchAlarm {
             vibrationPattern = VIBRATION
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val still = NotificationChannel(CHANNEL_STILL, tr("ทาบบัตร ตอนนาฬิกาสั่นแทน", "Punch clock, watch buzzing"), NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, still))
     }
 
     fun kindOf(id: String): PunchClock.Kind = if (id.startsWith("punch-in-") || id == testId(PunchClock.Kind.IN)) PunchClock.Kind.IN else PunchClock.Kind.OUT
@@ -87,9 +96,15 @@ object PunchAlarm {
         return PunchClock.isLogged(block, kindOf(id), state)
     }
 
-    /** Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile. */
+    /**
+     * Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile.
+     * It comes up without vibrating while the watch rings it ([PunchToWatch.rings], which waits for the watch).
+     */
     fun show(context: Context, id: String, encoded: String?) {
         val test = isTest(id)
+        val still = channelHigh(context, CHANNEL_STILL) && PunchToWatch.rings(context, id)
+        // "เลื่อน" tapped on the watch while it was asked.
+        if (!test && PunchStore.state(context).snoozed[id]?.let { it > LocalDateTime.now().plusSeconds(5) } == true) return quiet(id)
         if (!test && isLogged(PunchStore.state(context), id, encoded)) {
             PunchLog.add(context, id, PunchLog.Step.SKIPPED_LOGGED)
             return quiet(id)
@@ -114,27 +129,28 @@ object PunchAlarm {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val snooze = action(context, ACTION_SNOOZE, id)
-        // A round whose end is asked on the punch-in screen: "ลงเวลาแล้ว" opens the screen, so the question is not skipped.
-        val logged = if (kind == PunchClock.Kind.IN && block?.askEnd == true) screen else action(context, ACTION_DONE, id)
-        val b = NotificationCompat.Builder(context, CHANNEL)
+        // "ลงเวลาแล้ว" is held ([PunchClock.HOLD_MS]), which only the screen can do, so the notification's opens it. One
+        // that came without its round has no screen and is logged from here.
+        val logged = if (block != null) screen else action(context, ACTION_DONE, id)
+        val ask = id in PunchStore.state(context).claimed
+        val b = NotificationCompat.Builder(context, if (still) CHANNEL_STILL else CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(PunchClock.title(kind))
+            .setContentTitle(PunchClock.title(kind, ask))
             .setContentText(block?.let { PunchClock.mainLine(kind, it, now) }.orEmpty())
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setVibrate(VIBRATION)
             .setFullScreenIntent(screen, true)
             .setContentIntent(screen)
             .setOngoing(true)
             .setAutoCancel(false)
             .setDeleteIntent(snooze)
-            .addAction(0, tr("ลงเวลาแล้ว", "Logged"), logged)
-            .addAction(0, PunchClock.snoozeLabel(PunchStore.snoozeMinutes(context)), snooze)
+            .addAction(0, PunchClock.doneLabel(ask), logged)
+            .addAction(0, PunchClock.laterLabel(ask, PunchStore.snoozeMinutes(context)), snooze)
         if (test) b.setSubText(tr("ลองเตือน", "Test"))
         val n = b.build()
         // Vibrates again and again until the notification is cancelled.
-        n.flags = n.flags or Notification.FLAG_INSISTENT
+        if (!still) n.flags = n.flags or Notification.FLAG_INSISTENT
         val nm = NotificationManagerCompat.from(context)
         // A ring again is a new notification, not an update of the one up: Android opens the full screen only for a
         // notification that is added.
@@ -144,7 +160,7 @@ object PunchAlarm {
         // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
         // full screen, it cannot come up on the screen.
         if (canShow(context)) {
-            ring(context, id, encoded)
+            ring(context, id, encoded, still)
             // A notification gone within [POSTING_MS] is taken for gone only at a plan; this one-off rescan is one.
             Scheduler.scheduleOneOff(context, PlannedAlarm(AlarmKind.RESCAN, now.plusSeconds(RECHECK_SECONDS), "punch-recheck"))
         } else {
@@ -159,10 +175,10 @@ object PunchAlarm {
      * (heads-up and full screen). Android tells nothing when this changes but the block broadcasts ([AlarmReceiver]), so
      * every plan checks it too ([quietOrphans]).
      */
-    fun canShow(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled() && channelHigh(context)
+    fun canShow(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled() && channelHigh(context, CHANNEL)
 
-    private fun channelHigh(context: Context): Boolean {
-        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
+    private fun channelHigh(context: Context, id: String): Boolean {
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(id)
         return channel != null && channel.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
@@ -181,9 +197,20 @@ object PunchAlarm {
         else -> null
     }
 
-    /** "ลงเวลาแล้ว": the round's alarm is over and rings no more. A try only closes. */
-    fun done(context: Context, id: String) {
-        if (!isTest(id)) PunchStore.update(context) { it.logged(id) }
+    /**
+     * "ลงเวลาแล้ว": the round's alarm is over; a punch in well before work is asked about again nearer the start
+     * ([PunchClock.State.punched]). A try only closes.
+     */
+    fun done(context: Context, id: String) = change(context, id) { it.punched(id, LocalDateTime.now()) }
+
+    /** "ข้ามรอบนี้": over for good, and not asked about. */
+    fun skip(context: Context, id: String) = change(context, id) { it.logged(id) }
+
+    /** "ลงเวลาแล้ว" on the watch, which asks about it again at [until]. */
+    fun claim(context: Context, id: String, until: LocalDateTime) = change(context, id) { it.claim(id, until) }
+
+    private fun change(context: Context, id: String, change: (PunchClock.State) -> PunchClock.State) {
+        if (!isTest(id)) PunchStore.update(context, change)
         cancel(context, id)
         tellWatch(context, id)
     }
@@ -194,11 +221,7 @@ object PunchAlarm {
         snoozeUntil(context, id, LocalDateTime.now().plusMinutes(m.toLong()))
     }
 
-    fun snoozeUntil(context: Context, id: String, until: LocalDateTime) {
-        if (!isTest(id)) PunchStore.update(context) { it.snooze(id, until) }
-        cancel(context, id)
-        tellWatch(context, id)
-    }
+    fun snoozeUntil(context: Context, id: String, until: LocalDateTime) = change(context, id) { it.snooze(id, until) }
 
     /** What ended here ends on the watch too. */
     private fun tellWatch(context: Context, id: String) = if (isTest(id)) PunchToWatch.tryOver(context) else PunchToWatch.push(context)
@@ -213,8 +236,11 @@ object PunchAlarm {
         closed.tryEmit(id)
     }
 
-    /** An alarm whose vibration is on: since when (elapsed realtime) and its round ([PunchClock.Block.encode]). */
-    private class Ringing(val since: Long, val round: String?)
+    /**
+     * An alarm that rings: since when (elapsed realtime), its round ([PunchClock.Block.encode]), and whether this phone is
+     * [still] because the watch does the buzzing.
+     */
+    private class Ringing(val since: Long, val round: String?, val still: Boolean)
 
     /** The alarms whose vibration is on, and the vibrator doing it; only [ring] and [quiet] change them. */
     private val ringing = LinkedHashMap<String, Ringing>()
@@ -229,16 +255,23 @@ object PunchAlarm {
     /**
      * Vibrates for alarm [id] as an alarm, over and over, from the app (so the heads-up and silent mode vibrate too)
      * until [cancel]. Starts it afresh each time: the screen going off stops an app's vibration, so the full screen
-     * calls this again when it comes back ([PunchActivity]).
+     * calls this again when it comes back ([PunchActivity]). [still]: the watch buzzes instead, so this phone does not,
+     * unless another alarm here does; left out, it stays as it was.
      */
     @Synchronized
-    fun ring(context: Context, id: String, round: String?) {
-        ringing[id] = Ringing(SystemClock.elapsedRealtime(), round ?: ringing[id]?.round)
-        vibrator?.cancel()
-        vibrator = null
+    fun ring(context: Context, id: String, round: String?, still: Boolean = ringing[id]?.still == true) {
+        ringing[id] = Ringing(SystemClock.elapsedRealtime(), round ?: ringing[id]?.round, still)
+        buzz(context)
+    }
+
+    /** Buzzes afresh while an alarm here rings that the watch does not buzz for. */
+    @Synchronized
+    fun buzz(context: Context) {
+        hush()
+        if (ringing.values.all { it.still }) return
         val v = systemVibrator(context.applicationContext)
         if (v == null || !v.hasVibrator()) {
-            Log.w(TAG, "punch alarm $id: this phone has no vibrator to use")
+            Log.w(TAG, "punch alarm: this phone has no vibrator to use")
             return
         }
         val effect = VibrationEffect.createWaveform(VIBRATION, 0)
@@ -250,13 +283,24 @@ object PunchAlarm {
         vibrator = v
     }
 
+    /** Quiet while "ลงเวลาแล้ว" is held; [buzz] goes on when it is let go too soon. */
+    @Synchronized
+    fun hush() {
+        vibrator?.cancel()
+        vibrator = null
+    }
+
+    /** One short buzz: the hold counted. */
+    fun tick(context: Context) {
+        systemVibrator(context.applicationContext)?.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
     /** Alarm [id] was logged, snoozed or cannot be seen: the vibration stops once no other alarm is ringing. */
     @Synchronized
     fun quiet(id: String) {
         ringing -= id
-        if (ringing.isNotEmpty()) return
-        vibrator?.cancel()
-        vibrator = null
+        if (ringing.values.any { !it.still }) return
+        hush()
     }
 
     /**
@@ -296,7 +340,7 @@ object PunchAlarm {
         val state = PunchStore.state(context)
         val now = LocalDateTime.now()
         val up = context.getSystemService(NotificationManager::class.java).activeNotifications
-            .filter { it.notification.channelId == CHANNEL }.map { it.tag to it.id }.toSet()
+            .filter { it.notification.channelId == CHANNEL || it.notification.channelId == CHANNEL_STILL }.map { it.tag to it.id }.toSet()
         val posting = SystemClock.elapsedRealtime() - POSTING_MS
         ringing.filter { (id, r) ->
             val gone = (tag(id) to id.hashCode()) !in up && r.since < posting

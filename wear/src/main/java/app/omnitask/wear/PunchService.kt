@@ -40,9 +40,11 @@ class PunchService : Service() {
         lastStart = startId
         val id = intent?.data?.schemeSpecificPart
         if (id != null) {
-            val until = LocalDateTime.now().plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())
-            PunchBell.tap(this, id, until.takeIf { intent.action == ACTION_SNOOZE })
+            val now = LocalDateTime.now()
+            val done = intent.action == ACTION_DONE
+            PunchBell.tap(this, if (done) PunchWatch.punched(id, now) else PunchWatch.Tap(id, now, now.plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())))
             check()
+            if (done) Buzz.tick(this)
             return START_NOT_STICKY
         }
         val now = LocalDateTime.now()
@@ -73,7 +75,11 @@ class PunchService : Service() {
         val left = before.filterNot { watch.over(it.id, now) }
         state.value = left
         if (left.isEmpty()) end()
-        else if (left != before) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(left.first()))
+        else if (left != before) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(left.first()))
+            // Quiet for the button held on the one that is over; the next one buzzes.
+            Buzz.hush(this, false)
+        }
     }
 
     private fun notification(item: PunchWatch.Item?): Notification {
@@ -95,12 +101,15 @@ class PunchService : Service() {
             this, 4, Intent(this, PunchRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return b.setContentTitle(PunchClock.title(item.kind))
+        val watch = PunchBell.watch(this)
+        val ask = watch.asks(item)
+        return b.setContentTitle(PunchClock.title(item.kind, ask))
             .setContentText(PunchClock.mainLine(item.kind, item.block, LocalDateTime.now()))
             .setFullScreenIntent(screen, true)
             .setContentIntent(screen)
-            .addAction(0, tr("ลงเวลาแล้ว", "Logged"), action(ACTION_DONE, item.id))
-            .addAction(0, PunchClock.snoozeLabel(PunchBell.watch(this).plan.snoozeMinutes), action(ACTION_SNOOZE, item.id))
+            // Held, which only the screen can do.
+            .addAction(0, PunchClock.doneLabel(ask), screen)
+            .addAction(0, PunchClock.laterLabel(ask, watch.plan.snoozeMinutes), action(ACTION_SNOOZE, item.id))
             .build()
     }
 
@@ -141,6 +150,9 @@ class PunchService : Service() {
 
         /** The reminders ringing now; the ring screen shows the first and closes when there is none. */
         val ringing: StateFlow<List<PunchWatch.Item>> = state
+
+        /** Whether reminder [id] rings here now. */
+        fun rings(id: String): Boolean = state.value.any { it.id == id }
 
         private var live: PunchService? = null
 

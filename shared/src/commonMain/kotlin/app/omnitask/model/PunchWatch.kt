@@ -14,6 +14,10 @@ object PunchWatch {
     /** Where the phone writes its [Plan], and the watch its [Tap]s, each as text under [KEY_TEXT]. */
     const val TO_WATCH = "/punch/plan"
     const val TO_PHONE = "/punch/taps"
+
+    /** The phone asks here whether the watch is ringing the reminder whose id it sends; the answer is [YES] or empty. */
+    const val ASK_RINGING = "/punch/ringing"
+    const val YES = "yes"
     const val KEY_TEXT = "text"
 
     /** One ring on the watch buzzes this long at most. */
@@ -26,16 +30,16 @@ object PunchWatch {
 
     /**
      * One alarm. [at]: when the phone rings it next. [shown]: when the phone rang it, while it waits for a tap there.
-     * It is over at [until] whatever happens.
+     * It is over at [until] whatever happens. [claimed]: said to be logged, and now asked about again.
      */
-    data class Item(val id: String, val at: LocalDateTime, val until: LocalDateTime, val shown: LocalDateTime?, val block: PunchClock.Block) {
+    data class Item(val id: String, val at: LocalDateTime, val until: LocalDateTime, val shown: LocalDateTime?, val block: PunchClock.Block, val claimed: Boolean = false) {
         val kind: PunchClock.Kind get() = if (id.startsWith("punch-in-") || id == "${TEST}in") PunchClock.Kind.IN else PunchClock.Kind.OUT
 
         fun render(): String = "alarm $id $at $until ${shown ?: "-"} ${block.encode()}"
     }
 
     data class Plan(val items: List<Item> = emptyList(), val snoozeMinutes: Int = PunchClock.DEFAULT_SNOOZE) {
-        fun render(): String = (listOf("snooze $snoozeMinutes") + items.map { it.render() }).joinToString("\n")
+        fun render(): String = (listOf("snooze $snoozeMinutes") + items.map { it.render() } + items.filter { it.claimed }.map { "claim ${it.id}" }).joinToString("\n")
 
         /** These alarms as [state] has them now: without the logged ones, a snoozed one at its snooze, one that rang marked so. */
         fun with(state: PunchClock.State): Plan = copy(
@@ -47,7 +51,7 @@ object PunchWatch {
                     shown != null -> i.copy(shown = shown, at = if (i.at > shown) i.at else shown.plusMinutes(snoozeMinutes.toLong()))
                     snoozed != null -> i.copy(shown = null, at = snoozed)
                     else -> i.copy(shown = null)
-                }
+                }.copy(claimed = i.id in state.claimed)
             },
         )
 
@@ -70,30 +74,38 @@ object PunchWatch {
             fun parse(text: String?): Plan {
                 var snooze = PunchClock.DEFAULT_SNOOZE
                 val items = ArrayList<Item>()
+                val claimed = HashSet<String>()
                 text.orEmpty().lines().forEach { line ->
                     val f = line.trim().split(' ')
                     when {
                         f.size == 2 && f[0] == "snooze" -> snooze = PunchClock.minutes(f[1].toIntOrNull(), PunchClock.DEFAULT_SNOOZE)
+                        f.size == 2 && f[0] == "claim" -> claimed += f[1]
                         f.size == 6 && f[0] == "alarm" -> runCatching {
                             val block = PunchClock.Block.decode(f[5]) ?: return@runCatching
                             items += Item(f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].takeIf { it != "-" }?.let(LocalDateTime::parse), block)
                         }
                     }
                 }
-                return Plan(items, snooze)
+                return Plan(items.map { it.copy(claimed = it.id in claimed) }, snooze)
             }
         }
     }
 
-    /** A button tapped on the watch at [at]: "เลื่อน" to [until], or "ลงเวลาแล้ว" when that is null. */
-    data class Tap(val id: String, val at: LocalDateTime, val until: LocalDateTime? = null) {
-        fun render(): String = "tap $id $at ${until ?: "-"}"
+    /**
+     * A button tapped on the watch at [at]: "เลื่อน" to [until], or "ลงเวลาแล้ว" when that is null. [claim]: "ลงเวลาแล้ว"
+     * well before work, to be asked about again at [until].
+     */
+    data class Tap(val id: String, val at: LocalDateTime, val until: LocalDateTime? = null, val claim: Boolean = false) {
+        fun render(): String = "tap $id $at ${until ?: "-"}" + if (claim) " claim" else ""
     }
+
+    /** "ลงเวลาแล้ว" on the watch, as [PunchClock.State.punched] takes it on the phone. */
+    fun punched(id: String, at: LocalDateTime): Tap = PunchClock.askAt(id, at).let { Tap(id, at, it, claim = it != null) }
 
     fun parseTaps(text: String?): List<Tap> = text.orEmpty().lines().mapNotNull { line ->
         val f = line.trim().split(' ')
-        if (f.size != 4 || f[0] != "tap") return@mapNotNull null
-        runCatching { Tap(f[1], LocalDateTime.parse(f[2]), f[3].takeIf { it != "-" }?.let(LocalDateTime::parse)) }.getOrNull()
+        if (f[0] != "tap" || f.size != 4 && !(f.size == 5 && f[4] == "claim")) return@mapNotNull null
+        runCatching { Tap(f[1], LocalDateTime.parse(f[2]), f[3].takeIf { it != "-" }?.let(LocalDateTime::parse), f.size == 5) }.getOrNull()
     }
 
     /**
@@ -130,6 +142,9 @@ object PunchWatch {
         /** The tap here that holds for [i]; every try has the same id, so one tapped before this try was set does not. */
         private fun tapOn(i: Item): Tap? =
             taps.firstOrNull { it.id == i.id }?.takeIf { !i.id.startsWith(TEST) || it.at >= i.at.minusSeconds(SKEW_SECONDS) }
+
+        /** Whether [i] asks about a punch in said to be logged, here or on the phone. */
+        fun asks(i: Item): Boolean = i.claimed || tapOn(i)?.claim == true
 
         /** When to wake next, which is in the past for a ring that is late; null when nothing is ahead. */
         fun next(now: LocalDateTime): LocalDateTime? = plan.items.filter { it.until > now }.mapNotNull(::nextOf).minOrNull()

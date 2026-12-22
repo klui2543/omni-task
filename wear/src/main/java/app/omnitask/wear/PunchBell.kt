@@ -58,9 +58,9 @@ object PunchBell {
             .addOnFailureListener { Log.w(TAG, "could not read the phone's punch plan", it) }
     }
 
-    /** "ลงเวลาแล้ว" ([until] null) or "เลื่อน" tapped here; the phone gets it now, or when it is back in reach. */
-    fun tap(context: Context, id: String, until: LocalDateTime?) {
-        val taps = update(context) { it.tapped(PunchWatch.Tap(id, LocalDateTime.now(), until)) }.taps
+    /** "ลงเวลาแล้ว" or "เลื่อน" done here; the phone gets it now, or when it is back in reach. */
+    fun tap(context: Context, tap: PunchWatch.Tap) {
+        val taps = update(context) { it.tapped(tap) }.taps
         val request = PutDataMapRequest.create(PunchWatch.TO_PHONE).apply {
             dataMap.putString(PunchWatch.KEY_TEXT, taps.joinToString("\n") { it.render() })
         }.asPutDataRequest().setUrgent()

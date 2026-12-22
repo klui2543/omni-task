@@ -57,6 +57,7 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_SNOOZE_HOUR -> snooze(context, intent, LocalDateTime.now().plusHours(1), 60)
             ACTION_SNOOZE_DAY -> snooze(context, intent, LocalDateTime.now().plusDays(1), 24 * 60)
             PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
+            PunchAlarm.ACTION_SKIP -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.skip(context, it) }
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
             // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
             Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)

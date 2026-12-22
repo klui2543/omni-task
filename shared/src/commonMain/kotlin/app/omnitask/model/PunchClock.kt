@@ -90,10 +90,17 @@ object PunchClock {
         val shown: Map<String, LocalDateTime> = emptyMap(),
         val snoozed: Map<String, LocalDateTime> = emptyMap(),
         val ends: Map<LocalDate, LocalTime> = emptyMap(),
+        /** Punch ins said to be logged well before work, asked about again when their snooze ends ([punched]). */
+        val claimed: Set<String> = emptySet(),
     ) {
-        fun logged(id: String) = copy(done = done + id, snoozed = snoozed - id)
+        fun logged(id: String) = copy(done = done + id, snoozed = snoozed - id, claimed = claimed - id)
+
+        /** "ลงเวลาแล้ว" at [at]: logged for good, or for a punch in still to be asked about ([askAt]), quiet until then. */
+        fun punched(id: String, at: LocalDateTime): State = askAt(id, at)?.let { claim(id, it) } ?: logged(id)
+
+        fun claim(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until), claimed = claimed + id)
         fun showedAt(id: String, at: LocalDateTime) = copy(shown = shown + (id to at))
-        fun snooze(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until))
+        fun snooze(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until), claimed = claimed - id)
         fun endOn(day: LocalDate, time: LocalTime) = copy(ends = ends + (day to time))
 
         /**
@@ -111,15 +118,16 @@ object PunchClock {
                 return now < round.end.plusHours(LATE_OUT_HOURS)
             }
             fun keepEnd(d: LocalDate) = d >= cut.date || rounds.any { d >= it.start.date && d <= it.end.date }
-            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys(::keepEnd))
+            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys(::keepEnd), claimed.filter(::keep).toSet())
         }
 
-        /** One entry a line: "done ID", "shown ID TIME", "snooze ID TIME", "end DAY HH:MM". */
+        /** One entry a line: "done ID", "shown ID TIME", "snooze ID TIME", "end DAY HH:MM", "claim ID". */
         fun render(): String = buildList {
             done.sorted().forEach { add("done $it") }
             shown.forEach { (id, at) -> add("shown $id $at") }
             snoozed.forEach { (id, at) -> add("snooze $id $at") }
             ends.forEach { (d, t) -> add("end $d ${hhmm(t.hour, t.minute)}") }
+            claimed.sorted().forEach { add("claim $it") }
         }.joinToString("\n")
 
         companion object {
@@ -131,6 +139,7 @@ object PunchClock {
                     runCatching {
                         when {
                             f.size == 2 && f[0] == "done" -> s = s.copy(done = s.done + f[1])
+                            f.size == 2 && f[0] == "claim" -> s = s.copy(claimed = s.claimed + f[1])
                             f.size == 3 && f[0] == "shown" -> s = s.showedAt(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "snooze" -> s = s.snooze(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "end" -> s = s.endOn(LocalDate.parse(f[1]), LocalTime.parse(f[2]))
@@ -147,6 +156,16 @@ object PunchClock {
         Kind.entries.firstNotNullOfOrNull { k -> id.removePrefix("punch-${k.name.lowercase()}-").takeIf { it != id } }
             ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
+    /** A punch in said to be logged is asked about again this many minutes before the round starts (owner, 2026-12-22, "Both"). */
+    val ASK_AGAIN_MINUTES = listOf(30L, 10L)
+
+    /** When to ask again about alarm [id], tapped as logged at [at]; null for a punch out, a try, or one tapped close to the start. */
+    fun askAt(id: String, at: LocalDateTime): LocalDateTime? {
+        if (!id.startsWith("punch-in-")) return null
+        val start = startOf(id) ?: return null
+        return ASK_AGAIN_MINUTES.map { start.minusMinutes(it) }.firstOrNull { it > at }
+    }
+
     /**
      * Whether alarm [kind] of round [b] counts as logged in [state]: its own id, or for a punch in, the logged punch in
      * of a smaller round whose start lies inside [b] (a shift synced late and the round grew around it). The owner
@@ -156,7 +175,7 @@ object PunchClock {
         if (b.id(kind) in state.done) return true
         if (kind == Kind.OUT) return false
         val prefix = "punch-${Kind.IN.name.lowercase()}-"
-        return state.done.any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it < b.end } == true }
+        return (state.done + (state.claimed - b.id(kind))).any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it < b.end } == true }
     }
 
     /** A lead or snooze the owner set: one from 1 to [MAX_MINUTES], or [default] for anything else (0, below 0, blank). */
@@ -311,6 +330,8 @@ object PunchClock {
         return blocks.flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 if (isLogged(b, kind, state)) return@mapNotNull null
+                // Said to be logged, and not asked about yet: the card goes on to the next punch.
+                if (b.id(kind) in state.claimed && state.snoozed[b.id(kind)]?.let { it > now } == true) return@mapNotNull null
                 if (kind == Kind.OUT && b.askDay != null && b.askDay !in state.ends) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
@@ -565,6 +586,15 @@ object PunchClock {
     // What the full-screen reminder says (the owner's mock, version 5).
 
     fun title(kind: Kind): String = if (kind == Kind.IN) tr("ทาบบัตรเข้างาน", "Punch in") else tr("ทาบบัตรออก", "Punch out")
+
+    /** The reminder's title and its two buttons, which [ask] whether a punch in said to be logged really was. */
+    fun title(kind: Kind, ask: Boolean): String = if (ask) tr("ทาบบัตรแล้วใช่ไหม", "Did you punch in?") else title(kind)
+    fun doneLabel(ask: Boolean): String = if (ask) tr("ทาบแล้ว", "Yes, punched") else tr("ลงเวลาแล้ว", "Logged")
+    fun laterLabel(ask: Boolean, minutes: Int): String = if (ask) tr("ยังไม่ได้ทาบ", "Not yet") else snoozeLabel(minutes)
+
+    /** The orange button counts only after being held this long, so a sleepy tap does not. */
+    const val HOLD_MS = 3000L
+    fun holdHint(): String = tr("กดค้าง 3 วิ", "Hold 3 s")
 
     /** The orange line: "เริ่ม 08:30 อีก 60 นาที" (just "เริ่ม 08:30" once it has started), or "เลิกงานแล้ว" / "เลิกเวรแล้ว". */
     fun mainLine(kind: Kind, block: Block, now: LocalDateTime): String {

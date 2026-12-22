@@ -93,6 +93,54 @@ class PunchWatchTest {
     }
 
     @Test
+    fun aPunchInSaidEarlyIsAskedAboutTwiceBeforeWork() {
+        val first = PunchWatch.punched(inId, t("07:31"))
+        assertEquals(Tap(inId, t("07:31"), t("08:00"), claim = true), first)
+        // On the watch, with no phone.
+        var w = ringing.tapped(first)
+        assertTrue(w.over(inId, t("07:31")))
+        assertEquals(t("08:00"), w.next(t("07:32")))
+        w = w.rangAt(listOf(inId), t("08:00"))
+        assertTrue(w.asks(w.plan.items.first()))
+        w = w.tapped(PunchWatch.punched(inId, t("08:01")))
+        assertEquals(t("08:20"), w.next(t("08:02")))
+        w = w.rangAt(listOf(inId), t("08:20")).tapped(PunchWatch.punched(inId, t("08:20:05")))
+        assertEquals(t("16:30"), w.next(t("08:21")), "tapped less than ten minutes before work, it is logged")
+        assertNull(PunchWatch.punched(job.id(Kind.OUT), t("16:30")).until, "a punch out is not asked about")
+        assertNull(PunchWatch.punched("punch-test-in", t("07:31")).until, "nor is a try")
+    }
+
+    @Test
+    fun aClaimOnThePhoneAsksOnTheWatchToo() {
+        val state = none.showedAt(inId, t("07:30")).punched(inId, t("07:31"))
+        assertEquals(state, PunchClock.State.parse(state.render()))
+        val w = ringing.gets(phone(none, t("06:00")).with(state))
+        assertTrue(w.over(inId, t("07:31")))
+        assertEquals(t("08:00"), w.next(t("07:32")))
+        assertTrue(w.asks(w.plan.items.first()))
+        // Not yet: a plain snooze, and the reminder is itself again.
+        assertFalse(inId in state.snooze(inId, t("08:11")).claimed)
+        assertEquals(setOf(inId), state.punched(inId, t("08:25")).done)
+        assertEquals(emptySet(), state.punched(inId, t("08:25")).claimed)
+    }
+
+    @Test
+    fun theClaimFromTheWatchReachesThePhone() {
+        val tap = PunchWatch.punched(inId, t("07:31"))
+        assertEquals(listOf(tap), PunchWatch.parseTaps(tap.render()))
+        assertEquals(listOf(tap), PunchWatch.news(listOf(tap), none.showedAt(inId, t("07:30")), null, t("07:32")))
+        assertEquals(emptyList(), PunchWatch.news(listOf(tap), none.punched(inId, t("07:31")), null, t("07:32")))
+    }
+
+    @Test
+    fun aRoundThatGrewAroundAClaimIsNotAskedAgain() {
+        val grown = PunchClock.Block(t("02:30"), t("16:30"), hasJob = true)
+        val state = none.punched(inId, t("07:31"))
+        assertTrue(PunchClock.isLogged(grown, Kind.IN, state))
+        assertFalse(PunchClock.isLogged(job, Kind.IN, state))
+    }
+
+    @Test
     fun theLaterSnoozeHoldsOnBoth() {
         val tap = Tap(inId, t("07:31"), t("07:41"))
         val phone = none.showedAt(inId, t("07:30")).snooze(inId, t("07:55"))

@@ -1,12 +1,15 @@
 package app.omnitask.notify
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import app.omnitask.model.PunchClock
 import app.omnitask.model.PunchWatch
 import app.omnitask.time.*
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import java.util.concurrent.TimeUnit
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -44,6 +47,25 @@ object PunchToWatch {
         push(context)
     }
 
+    /**
+     * Whether a watch in reach is ringing reminder [id] now, so this phone can stay still (owner, 2026-12-22). The watch
+     * says so itself: one without Omni, or whose alarm did not come, leaves the ringing to the phone, as does no answer
+     * in time. Waits for the answer, so never call it on the main thread.
+     */
+    fun rings(context: Context, id: String): Boolean = runCatching {
+        val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 2, TimeUnit.SECONDS)
+        val messages = Wearable.getMessageClient(context)
+        val asked = nodes.map { messages.sendRequest(it.id, PunchWatch.ASK_RINGING, id.encodeToByteArray()) }
+        val until = SystemClock.elapsedRealtime() + ANSWER_MS
+        asked.any { a ->
+            val left = (until - SystemClock.elapsedRealtime()).coerceAtLeast(1)
+            runCatching { Tasks.await(a, left, TimeUnit.MILLISECONDS).decodeToString() == PunchWatch.YES }
+                .onFailure { Log.w(TAG, "a watch did not say whether it rings $id", it) }.getOrDefault(false)
+        }
+    }.onFailure { Log.w(TAG, "could not ask the watch about $id", it) }.getOrDefault(false)
+
+    private const val ANSWER_MS = 5_000L
+
     private fun trial(context: Context): PunchWatch.Item? =
         PunchWatch.Plan.parse(PunchStore.watchTry(context)).items.firstOrNull()?.takeIf { it.until > LocalDateTime.now() }
 
@@ -58,7 +80,12 @@ object PunchToWatch {
         val news = PunchWatch.news(PunchWatch.parseTaps(text), PunchStore.state(context), trial(context), LocalDateTime.now())
         news.forEach { t ->
             val until = t.until
-            if (until == null) PunchAlarm.done(context, t.id) else PunchAlarm.snoozeUntil(context, t.id, until)
+            when {
+                // Logged for good by the time it was tapped there, however late it comes here.
+                until == null -> PunchAlarm.skip(context, t.id)
+                t.claim -> PunchAlarm.claim(context, t.id, until)
+                else -> PunchAlarm.snoozeUntil(context, t.id, until)
+            }
         }
         return news.any { !PunchAlarm.isTest(it.id) }
     }
