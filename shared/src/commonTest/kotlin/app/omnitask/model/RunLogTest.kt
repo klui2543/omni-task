@@ -71,6 +71,13 @@ class RunLogTest {
     }
 
     @Test
+    fun aShortPieceDoesNotReplaceTheWholeRun() {
+        val whole = run.copy(cadence = null)
+        val piece = WatchRun(at(20, 5, 40), at(20, 5, 52), 720, 1500.0, 130, 140, 160)
+        assertEquals(listOf(whole), RunLog.distinct(listOf(piece, whole)))
+    }
+
+    @Test
     fun twoRunsInADayAreTwoRows() {
         val out = assertNotNull(merge(null, listOf(run, run.copy(start = at(20, 17, 0), end = at(20, 17, 30), seconds = 1800))))
         assertContains(out, "| 12-20 05:30 |")

@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.omnitask.MainActivity
 import app.omnitask.widget.OmniWidgets
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import app.omnitask.R
 import app.omnitask.data.BehaviorLog
 import app.omnitask.data.RunLogSync
@@ -70,8 +71,12 @@ class AlarmReceiver : BroadcastReceiver() {
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
-        // And they read the watch's runs into the run note, last, so a slow read holds nothing else up.
-        runBlocking { RunLogSync.sync(context, background = true) }
+        // The quiet rescans also read the watch's runs into the run note: last, and for seconds only, since the next
+        // alarm or button waits for this one to finish.
+        if (intent.action == ACTION_ALARM && intent.getStringExtra(Scheduler.EXTRA_KIND) == AlarmKind.RESCAN.name) {
+            runCatching { runBlocking { withTimeoutOrNull(RUN_LOG_MS) { RunLogSync.sync(context, background = true) } } }
+                .onFailure { android.util.Log.w("AlarmReceiver", "run note not synced", it) }
+        }
     }
 
     /** A block broadcast that leaves the punch reminder unable to show: the app's or the punch channel's, or any once [PunchAlarm.canShow] says so. */
@@ -215,6 +220,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val RUN_LOG_MS = 8_000L
         const val ACTION_ALARM = "app.omnitask.ALARM"
         const val ACTION_DONE = "app.omnitask.DONE"
         const val ACTION_SNOOZE_HOUR = "app.omnitask.SNOOZE_HOUR"

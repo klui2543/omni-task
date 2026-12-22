@@ -27,14 +27,13 @@ fun RunLogSetting(context: Context) {
     val app = context.applicationContext
     LaunchedEffect(Unit) { RunLogSync.sync(app, force = true) }
     val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-        RunLogSync.readWhole(app)
         scope.launch { RunLogSync.sync(app, force = true) }
     }
     SettingSwitch(
         tr("บันทึกการวิ่งจากนาฬิกา", "Log runs from the watch"),
         tr(
-            "ผ่าน Health Connect อ่านการวิ่ง ชีพจร จังหวะก้าว และการนอน เขียนลงโน้ตใน vault เองทุกไม่กี่ชั่วโมง",
-            "Through Health Connect: runs, heart rate, cadence and sleep, written into a vault note every few hours",
+            "ผ่าน Health Connect อ่านการวิ่ง ระยะ ชีพจร ชีพจรขณะพัก จังหวะก้าว และการนอน เขียนลงโน้ตใน vault เองทุกไม่กี่ชั่วโมง",
+            "Through Health Connect: runs, distance, heart rate, resting heart rate, cadence and sleep, written into a vault note every few hours",
         ),
         RunLogSync.on,
     ) { v ->
@@ -61,6 +60,10 @@ fun RunLogSetting(context: Context) {
                 if (RunLogSync.missing.isNotEmpty()) add(tr("ไม่พบใน Health Connect: ", "Not in Health Connect: ") + RunLogSync.missing.joinToString(", "))
             }
             Text(lines.joinToString("\n"), muted, color = C.muted, fontSize = TS.caption)
+            if (RunLogSync.denied.isNotEmpty()) Text(
+                tr("ยังไม่ได้อนุญาต: ", "Not allowed yet: ") + RunLogSync.denied.joinToString(", ") + tr(" แตะเพื่ออนุญาต", " (tap to allow)"),
+                tap, color = C.accentText, fontSize = TS.caption,
+            )
             if (!RunLogSync.background) Text(
                 tr("ยังอ่านได้เฉพาะตอนเปิดแอป แตะเพื่ออนุญาตให้อ่านเบื้องหลัง", "Reads only while the app is open: tap to allow background reads"),
                 tap, color = C.accentText, fontSize = TS.caption,

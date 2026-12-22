@@ -43,11 +43,19 @@ object RunLog {
 
     fun path(month: String) = "$DIR/นาฬิกา $month.md"
 
-    /** The same run from two apps is one: runs that overlap keep the one that tells most, then the longest. */
+    /**
+     * The same run from two apps is one: of runs that overlap the longest stands, or one about as long (four fifths)
+     * that tells more. A short piece a phone noticed by itself never takes the place of the whole run.
+     */
     fun distinct(runs: List<WatchRun>): List<WatchRun> {
+        val left = runs.sortedWith(compareByDescending<WatchRun> { it.seconds }.thenBy { it.start }).toMutableList()
         val kept = ArrayList<WatchRun>()
-        val best = compareByDescending<WatchRun> { listOfNotNull(it.meters, it.avgHr, it.cadence).size }.thenByDescending { it.seconds }.thenBy { it.start }
-        for (r in runs.sortedWith(best)) if (kept.none { it.start < r.end && r.start < it.end }) kept += r
+        while (left.isNotEmpty()) {
+            val longest = left.first()
+            val same = left.filter { it.start < longest.end && longest.start < it.end }
+            kept += same.filter { it.seconds * 5 >= longest.seconds * 4 }.maxBy { listOfNotNull(it.meters, it.avgHr, it.cadence).size }
+            left.removeAll(same)
+        }
         return kept.sortedBy { it.start }
     }
 

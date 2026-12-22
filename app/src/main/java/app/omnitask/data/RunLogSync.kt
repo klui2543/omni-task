@@ -36,6 +36,7 @@ import kotlinx.datetime.toKotlinLocalDateTime
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
@@ -50,11 +51,13 @@ object RunLogSync {
     /** When the last whole read was written, epoch millis. */
     private const val DONE = "done"
     private const val TRIED = "tried"
+    /** At most this often with the app closed, and on opening it. */
     private const val EVERY_MS = 3 * 3_600_000L - 10 * 60_000L
+    private const val OPEN_MS = 30 * 60_000L
     /** Health Connect gives an app the 30 days before it was allowed; one less, so the edge never throws. */
     private const val MOST_DAYS = 29L
-    /** Read again this far back each time: a watch that was off its phone sends late. */
-    private const val AGAIN_DAYS = 3L
+    /** With the app closed there are only seconds to read in; opening the app reads all of [MOST_DAYS], for what the watch sent late. */
+    private const val CLOSED_DAYS = 7L
 
     enum class Status { OFF, READING, NO_APP, UPDATE, NO_VAULT, NO_PERMISSION, OK, FAILED }
 
@@ -63,6 +66,15 @@ object RunLogSync {
     private val READS = setOf(NEEDED) + listOf(
         DistanceRecord::class, HeartRateRecord::class, RestingHeartRateRecord::class, StepsCadenceRecord::class, SleepSessionRecord::class,
     ).map { HealthPermission.getReadPermission(it) }
+
+    private fun named(type: KClass<out Record>) = when (type) {
+        DistanceRecord::class -> tr("ระยะ", "distance")
+        HeartRateRecord::class -> tr("ชีพจร", "heart rate")
+        RestingHeartRateRecord::class -> tr("ชีพจรขณะพัก", "resting heart rate")
+        StepsCadenceRecord::class -> tr("จังหวะก้าว", "cadence")
+        else -> tr("การนอน", "sleep")
+    }
+    private val AWAKE = setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED)
     private const val BACKGROUND = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
     var on by mutableStateOf(false)
@@ -78,6 +90,9 @@ object RunLogSync {
         private set
     /** What the last read looked for and did not find, by the words of the note's columns. */
     var missing by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** What the owner did not allow, by the same words: not looked for, so not "missing". */
+    var denied by mutableStateOf<List<String>>(emptyList())
         private set
     /** Whether this phone lets the app read while closed, and was allowed to. */
     var background by mutableStateOf(true)
@@ -98,9 +113,6 @@ object RunLogSync {
         load(context)
     }
 
-    /** After permissions change: the next read goes back as far as it can, for what was not allowed before. */
-    fun readWhole(context: Context) = prefs(context).edit().remove(DONE).remove(TRIED).apply()
-
     fun doneAt(context: Context): Long? = prefs(context).getLong(DONE, 0L).takeIf { it > 0 }
 
     /** What to ask for: the background read too, where the phone has it. */
@@ -114,8 +126,10 @@ object RunLogSync {
         load(context)
         if (!on) return
         turn.withLock {
+            // Turned off while this waited its turn.
+            if (!on) return
             val now = System.currentTimeMillis()
-            if (!force && now - prefs(context).getLong(TRIED, 0L) in 0 until EVERY_MS) {
+            if (!force && now - prefs(context).getLong(TRIED, 0L) in 0 until (if (background) EVERY_MS else OPEN_MS)) {
                 if (status == Status.READING) status = Status.OK
                 return
             }
@@ -127,6 +141,8 @@ object RunLogSync {
                 failure = null
                 if (said == Status.OK) prefs(context).edit().putLong(TRIED, now).putLong(DONE, now).apply()
             } catch (e: CancellationException) {
+                // Too slow for the seconds a closed app gets: not again on every wake.
+                if (background) prefs(context).edit().putLong(TRIED, now).apply()
                 throw e
             } catch (e: Exception) {
                 // Said in Settings; tried again on the next wake.
@@ -153,16 +169,12 @@ object RunLogSync {
         val repo = VaultRepository(context)
         val zone = ZoneId.systemDefault()
         val end = Instant.now()
-        val today = LocalDate.now()
-        val done = doneAt(context)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toKotlinLocalDate() }
-        // A note that is not there (new month, deleted, or a write cut short) is filled from all the phone still has.
-        val whole = done == null || repo.readPath(vault, RunLog.path(RunLog.month(today))).isNullOrBlank()
-        val oldest = today.minusDays(MOST_DAYS)
-        val from = if (whole) oldest else maxOf(oldest, done!!.minusDays(AGAIN_DAYS))
+        val from = LocalDate.now().minusDays(if (closed) CLOSED_DAYS else MOST_DAYS)
         val start = java.time.LocalDate.of(from.year, from.monthNumber, from.dayOfMonth).atStartOfDay(zone).toInstant()
         val range = TimeRangeFilter.between(start, end)
         fun may(type: KClass<out Record>) = HealthPermission.getReadPermission(type) in granted
-        fun local(at: Instant) = java.time.LocalDateTime.ofInstant(at, zone).toKotlinLocalDateTime()
+        // The clock where it was recorded, so a trip abroad does not move a run to another row.
+        fun local(at: Instant, offset: ZoneOffset?) = java.time.LocalDateTime.ofInstant(at, offset ?: zone).toKotlinLocalDateTime()
 
         val found = all(client, ExerciseSessionRecord::class, range)
             .filter { it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING || it.exerciseType == ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL }
@@ -176,7 +188,7 @@ object RunLogSync {
                 // Only what the app that recorded the run wrote: another app's distance over the same time would add up.
                 val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime), setOf(s.metadata.dataOrigin)))
                 WatchRun(
-                    local(s.startTime), local(s.endTime),
+                    local(s.startTime, s.startZoneOffset), local(s.endTime, s.endZoneOffset),
                     (sum[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL] ?: Duration.between(s.startTime, s.endTime)).seconds.toInt(),
                     if (may(DistanceRecord::class)) sum[DistanceRecord.DISTANCE_TOTAL]?.inMeters else null,
                     if (may(HeartRateRecord::class)) sum[HeartRateRecord.BPM_AVG]?.toInt() else null,
@@ -187,33 +199,44 @@ object RunLogSync {
         // The first day may have lost the sleep that began before the read: its sum would be short.
         val sleep = if (!may(SleepSessionRecord::class)) emptyMap() else RunLog.sleepByDay(
             all(client, SleepSessionRecord::class, range).map { s ->
-                val awake = s.stages.filter { it.stage == SleepSessionRecord.STAGE_TYPE_AWAKE || it.stage == SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED }
+                val awake = s.stages.filter { it.stage in AWAKE }
                     .sumOf { Duration.between(it.startTime, it.endTime).seconds } / 60
-                WatchSleep(local(s.startTime), local(s.endTime), awake.toInt())
+                WatchSleep(local(s.startTime, s.startZoneOffset), local(s.endTime, s.endZoneOffset), awake.toInt())
             },
         ).filterKeys { it > from }
         val resting = if (!may(RestingHeartRateRecord::class)) emptyMap() else
-            all(client, RestingHeartRateRecord::class, range).sortedBy { it.time }.associate { local(it.time).date to it.beatsPerMinute.toInt() }
+            all(client, RestingHeartRateRecord::class, range).sortedBy { it.time }.associate { local(it.time, it.zoneOffset).date to it.beatsPerMinute.toInt() }
 
         val months = (found.map { it.start.date } + sleep.keys + resting.keys).map { RunLog.month(it) }.distinct().sorted()
+        // A month whose note cannot be written is said at the end, after the others are in.
+        var broken: String? = null
         for (month in months) {
-            repo.editPath(vault, RunLog.path(month)) { text ->
-                RunLog.merge(text, month, found, sleep, resting)
-                    ?: throw java.io.IOException(tr("เครื่องหมายของ Omni ในโน้ต ${RunLog.path(month)} หายไป ลบส่วนที่เหลือของ Omni ในโน้ตนั้นแล้วลองใหม่", "Omni's markers in ${RunLog.path(month)} are broken: remove what is left of Omni's part and try again"))
+            if (!on) return Status.OFF
+            val path = RunLog.path(month)
+            repo.editPath(vault, path) { text ->
+                // An unreadable note comes back as empty or not there. Writing a new one over it would lose the owner's words.
+                val unread = if (text == null) path.substringAfterLast('/') in repo.namesIn(vault, RunLog.DIR) else text.isBlank()
+                val made = if (unread) null else RunLog.merge(text, month, found, sleep, resting)
+                if (made == null) broken = if (unread) tr("โน้ต $path ว่างหรืออ่านไม่ได้ ถ้าว่างจริงให้ลบโน้ตนั้น แล้ว Omni จะสร้างใหม่", "$path is empty or unreadable: if it is empty, delete it and Omni makes a new one")
+                else tr("เครื่องหมายของ Omni ในโน้ต $path ไม่ครบ ลบส่วนที่เหลือของ Omni ในโน้ตนั้น แล้ว Omni จะเขียนใหม่ (ย้อนหลังได้ไม่เกิน 29 วัน)", "Omni's markers in $path are broken: remove what is left of Omni's part and Omni writes it again (29 days back at most)")
+                made
             }
         }
+        broken?.let { throw java.io.IOException(it) }
         val kept = RunLog.distinct(found)
         days = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt()
         runs = kept.size
-        missing = buildList {
-            if (kept.isNotEmpty()) {
-                if (kept.all { it.meters == null }) add(tr("ระยะ", "distance"))
-                if (kept.all { it.avgHr == null }) add(tr("ชีพจร", "heart rate"))
-                if (kept.all { it.cadence == null }) add(tr("จังหวะก้าว", "cadence"))
+        val asked = listOf(DistanceRecord::class, HeartRateRecord::class, StepsCadenceRecord::class, SleepSessionRecord::class, RestingHeartRateRecord::class)
+        denied = asked.filterNot { may(it) }.map { named(it) }
+        missing = asked.filter { type ->
+            may(type) && when (type) {
+                DistanceRecord::class -> kept.isNotEmpty() && kept.all { it.meters == null }
+                HeartRateRecord::class -> kept.isNotEmpty() && kept.all { it.avgHr == null }
+                StepsCadenceRecord::class -> kept.isNotEmpty() && kept.all { it.cadence == null }
+                SleepSessionRecord::class -> sleep.isEmpty()
+                else -> resting.isEmpty()
             }
-            if (sleep.isEmpty()) add(tr("การนอน", "sleep"))
-            if (resting.isEmpty()) add(tr("ชีพจรขณะพัก", "resting heart rate"))
-        }
+        }.map { named(it) }
         return Status.OK
     }
 
