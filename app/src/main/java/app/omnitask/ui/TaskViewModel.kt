@@ -3893,6 +3893,13 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     /** The day to look at a saved link, which puts it on the calendar; null takes it off. */
     fun setBookmarkDay(link: Bookmarks.Link, day: LocalDate?) = changeBookmark(link, Bookmarks.marked(link, due = day))
 
+    /** The edit page's fields written to the link's line. False when [url] is not a web address. */
+    fun editBookmark(link: Bookmarks.Link, title: String, url: String, folder: String?, due: LocalDate?): Boolean {
+        val to = Bookmarks.edited(link, title, url, folder, due) ?: return false
+        if (to.raw != link.raw.trimEnd()) changeBookmark(link, to)
+        return true
+    }
+
     /** Shown at once, then written to the link's own line; a line gone or changed elsewhere is not overwritten, and the links are read again. */
     private fun changeBookmark(from: Bookmarks.Link, to: Bookmarks.Link) {
         val vault = _state.value.vault ?: return

@@ -109,6 +109,25 @@ object Bookmarks {
     }
 
     /**
+     * [link] as the owner rewrote it on its edit page. Only a field that changed is written anew, so the day it was
+     * shared, the seen tick and what was typed by hand stay. Null when [url] is not a web address.
+     */
+    fun edited(link: Link, title: String, url: String, folder: String?, due: LocalDate?): Link? {
+        val address = url.trim()
+        if (!Regex("(?i)https?://\\S+").matches(address)) return null
+        val fields = link.raw.trimEnd().removePrefix("- ").split(" | ").take(5).toMutableList()
+        val new = line(title, address, folder, "-").removePrefix("- ").split(" | ")
+        if (title.trim() != link.title) fields[0] = new[0]
+        if (address != link.url) {
+            fields[1] = new[1]
+            fields[4] = new[4]
+        }
+        if (folder != link.folder) fields[2] = new[2]
+        val raw = "- " + fields.joinToString(" | ") + (due?.let { " | $DUE $it" } ?: "") + (link.seen?.let { " | $SEEN $it" } ?: "")
+        return parse(raw, link.file, link.index)
+    }
+
+    /**
      * [text] with [from]'s line replaced by [to]'s: at its place, or where the same line sits now when lines moved.
      * Null when that line is gone or was changed elsewhere, so nobody else's edit is overwritten.
      */

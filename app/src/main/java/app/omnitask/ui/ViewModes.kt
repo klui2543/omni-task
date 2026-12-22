@@ -368,7 +368,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     // A saved link with a day is on the calendar that day (owner, 2026-12-22); one with no day stays in the bookmarks.
     fun linksOn(d: LocalDate) = Bookmarks.onDay(state.bookmarks, d)
     val tasksAndEvents = MonthData.work(days, first, ::tasksOn, ::eventsOn, state.today, colorOf = { CalendarStyles.color(it)?.toArgb() })
-    val linkMarks = days.associateWith { d -> linksOn(d).filter { !it.isSeen }.map { MonthData.Mark("🔖 " + it.title, false) } }.filterValues { it.isNotEmpty() }
+    val linkMarks = days.associateWith { d -> linksOn(d).filter { !it.isSeen }.map { MonthData.Mark(it.title, false) } }.filterValues { it.isNotEmpty() }
     val work = tasksAndEvents + linkMarks.mapValues { (d, m) -> tasksAndEvents[d].orEmpty() + m }
     // The frames as the widget draws them: those set by hand and those the emoji rules make from the emoji and the task titles.
     val framed = remember(marks, state.tasks) {

@@ -363,7 +363,7 @@ private fun AllDayPill(item: AllDayItem, size: TextUnit, onLongClick: (() -> Uni
 
 /** An entry in the all-day strip: a calendar event, a task without a time on that day, or a saved link to look at then. */
 private class AllDayItem(val event: CalendarEvent? = null, val task: Task? = null, val link: Bookmarks.Link? = null) {
-    val title: String get() = event?.title ?: task?.title ?: link?.let { "🔖 " + it.title }.orEmpty()
+    val title: String get() = event?.title ?: task?.title ?: link?.title.orEmpty()
 }
 
 /** One block in a day column, in minutes from midnight, already cut to the day. */

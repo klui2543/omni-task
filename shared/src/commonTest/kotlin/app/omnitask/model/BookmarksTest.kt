@@ -3,6 +3,7 @@ package app.omnitask.model
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -139,5 +140,18 @@ class BookmarksTest {
 
     @Test fun aBarInAFolderNameDoesNotBreakTheLine() {
         assertEquals("a-b", Bookmarks.parse(Bookmarks.line("t", "https://x.org", "a|b", "2026-12-01"))!!.folder)
+    }
+
+    @Test
+    fun anEditChangesOnlyWhatWasRewritten() {
+        val link = Bookmarks.parse("- ข้าวผัด | youtube.com | #อาหาร | 2026-12-22 | https://youtube.com/a | ✅ 2026-12-22", "f", 3)!!
+        val renamed = Bookmarks.edited(link, "ข้าว | ผัดกุ้ง", link.url, link.folder, null)!!
+        assertEquals("- ข้าว ผัดกุ้ง | youtube.com | #อาหาร | 2026-12-22 | https://youtube.com/a | ✅ 2026-12-22", renamed.raw)
+        assertEquals(3, renamed.index)
+        val moved = Bookmarks.edited(link, link.title, "https://www.example.org/b", null, null)!!
+        assertEquals("- ข้าวผัด | example.org | - | 2026-12-22 | https://www.example.org/b | ✅ 2026-12-22", moved.raw)
+        assertEquals(link.raw, Bookmarks.edited(link, link.title, link.url, link.folder, null)!!.raw)
+        assertNull(Bookmarks.edited(link, link.title, "not a link", link.folder, null))
+        assertNull(Bookmarks.edited(link, link.title, "https://a.com/x y", link.folder, null))
     }
 }
