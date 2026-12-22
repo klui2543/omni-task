@@ -74,7 +74,7 @@ class AlarmReceiver : BroadcastReceiver() {
         // The quiet rescans also read the watch's runs into the run note: last, and for seconds only, since the next
         // alarm or button waits for this one to finish.
         if (intent.action == ACTION_ALARM && intent.getStringExtra(Scheduler.EXTRA_KIND) == AlarmKind.RESCAN.name) {
-            runCatching { runBlocking { withTimeoutOrNull(RUN_LOG_MS) { RunLogSync.sync(context, background = true) } } }
+            runCatching { runBlocking { withTimeoutOrNull(RUN_LOG_MS) { RunLogSync.sync(context, background = true) } ?: android.util.Log.w("AlarmReceiver", "run note: out of time") } }
                 .onFailure { android.util.Log.w("AlarmReceiver", "run note not synced", it) }
         }
     }

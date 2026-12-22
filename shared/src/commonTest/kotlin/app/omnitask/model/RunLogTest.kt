@@ -78,6 +78,13 @@ class RunLogTest {
     }
 
     @Test
+    fun aLongerSessionThatTellsNothingDoesNotReplaceTheRun() {
+        val watch = WatchRun(at(20, 5, 30), at(20, 6, 10), 2400, 5100.0, 131, 146, 160)
+        val bare = WatchRun(at(20, 5, 20), at(20, 6, 15), 3300)
+        assertEquals(listOf(watch), RunLog.distinct(listOf(bare, watch)))
+    }
+
+    @Test
     fun twoRunsInADayAreTwoRows() {
         val out = assertNotNull(merge(null, listOf(run, run.copy(start = at(20, 17, 0), end = at(20, 17, 30), seconds = 1800))))
         assertContains(out, "| 12-20 05:30 |")

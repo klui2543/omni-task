@@ -173,7 +173,7 @@ object RunLogSync {
         val start = java.time.LocalDate.of(from.year, from.monthNumber, from.dayOfMonth).atStartOfDay(zone).toInstant()
         val range = TimeRangeFilter.between(start, end)
         fun may(type: KClass<out Record>) = HealthPermission.getReadPermission(type) in granted
-        // The clock where it was recorded, so a trip abroad does not move a run to another row.
+        // The clock where it began, for its end too, so a trip abroad does not move a run to another row.
         fun local(at: Instant, offset: ZoneOffset?) = java.time.LocalDateTime.ofInstant(at, offset ?: zone).toKotlinLocalDateTime()
 
         val found = all(client, ExerciseSessionRecord::class, range)
@@ -188,7 +188,7 @@ object RunLogSync {
                 // Only what the app that recorded the run wrote: another app's distance over the same time would add up.
                 val sum = client.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(s.startTime, s.endTime), setOf(s.metadata.dataOrigin)))
                 WatchRun(
-                    local(s.startTime, s.startZoneOffset), local(s.endTime, s.endZoneOffset),
+                    local(s.startTime, s.startZoneOffset), local(s.endTime, s.startZoneOffset),
                     (sum[ExerciseSessionRecord.EXERCISE_DURATION_TOTAL] ?: Duration.between(s.startTime, s.endTime)).seconds.toInt(),
                     if (may(DistanceRecord::class)) sum[DistanceRecord.DISTANCE_TOTAL]?.inMeters else null,
                     if (may(HeartRateRecord::class)) sum[HeartRateRecord.BPM_AVG]?.toInt() else null,
@@ -201,7 +201,7 @@ object RunLogSync {
             all(client, SleepSessionRecord::class, range).map { s ->
                 val awake = s.stages.filter { it.stage in AWAKE }
                     .sumOf { Duration.between(it.startTime, it.endTime).seconds } / 60
-                WatchSleep(local(s.startTime, s.startZoneOffset), local(s.endTime, s.endZoneOffset), awake.toInt())
+                WatchSleep(local(s.startTime, s.startZoneOffset), local(s.endTime, s.startZoneOffset), awake.toInt())
             },
         ).filterKeys { it > from }
         val resting = if (!may(RestingHeartRateRecord::class)) emptyMap() else
@@ -213,13 +213,29 @@ object RunLogSync {
         for (month in months) {
             if (!on) return Status.OFF
             val path = RunLog.path(month)
-            repo.editPath(vault, path) { text ->
-                // An unreadable note comes back as empty or not there. Writing a new one over it would lose the owner's words.
-                val unread = if (text == null) path.substringAfterLast('/') in repo.namesIn(vault, RunLog.DIR) else text.isBlank()
-                val made = if (unread) null else RunLog.merge(text, month, found, sleep, resting)
-                if (made == null) broken = if (unread) tr("โน้ต $path ว่างหรืออ่านไม่ได้ ถ้าว่างจริงให้ลบโน้ตนั้น แล้ว Omni จะสร้างใหม่", "$path is empty or unreadable: if it is empty, delete it and Omni makes a new one")
-                else tr("เครื่องหมายของ Omni ในโน้ต $path ไม่ครบ ลบส่วนที่เหลือของ Omni ในโน้ตนั้น แล้ว Omni จะเขียนใหม่ (ย้อนหลังได้ไม่เกิน 29 วัน)", "Omni's markers in $path are broken: remove what is left of Omni's part and Omni writes it again (29 days back at most)")
-                made
+            try {
+                repo.editPath(vault, path) { text ->
+                    // An unreadable note comes back as empty or not there, and a folder that cannot be listed as empty.
+                    // Writing a new note then would lose the owner's words.
+                    val names = if (text == null) repo.namesIn(vault, RunLog.DIR) else emptyList()
+                    val made = when {
+                        text == null && names.isEmpty() -> { broken = tr("ไม่พบโฟลเดอร์ ${RunLog.DIR} หรืออ่านไม่ได้", "${RunLog.DIR} is missing or unreadable"); null }
+                        text?.isBlank() ?: (path.substringAfterLast('/') in names) -> {
+                            broken = tr("โน้ต $path ว่างหรืออ่านไม่ได้ ถ้าว่างจริงให้ลบโน้ตนั้น แล้ว Omni จะสร้างใหม่", "$path is empty or unreadable: if it is empty, delete it and Omni makes a new one")
+                            null
+                        }
+                        else -> RunLog.merge(text, month, found, sleep, resting) ?: run {
+                            broken = tr("เครื่องหมายของ Omni ในโน้ต $path ไม่ครบ ลบส่วนที่เหลือของ Omni ในโน้ตนั้น แล้ว Omni จะเขียนใหม่ (ย้อนหลังได้ไม่เกิน 29 วัน)", "Omni's markers in $path are broken: remove what is left of Omni's part and Omni writes it again (29 days back at most)")
+                            null
+                        }
+                    }
+                    made
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("RunLogSync", "month not written", e)
+                broken = "$path: ${e.message ?: e.javaClass.simpleName}"
             }
         }
         broken?.let { throw java.io.IOException(it) }
