@@ -160,9 +160,15 @@ private fun bookmarkFolders(state: UiState): List<String> = remember(state.bookm
 @Composable
 private fun followed(key: String?, links: List<Bookmarks.Link>): Bookmarks.Link? {
     val held = remember(key) { arrayOfNulls<Bookmarks.Link>(1) }
-    // After a restart the links arrive later than the key, so "not found" is not kept.
-    val now = held[0]?.let { Bookmarks.follow(links, it) ?: it } ?: links.firstOrNull { it.key == key }
-    SideEffect { held[0] = now }
+    // Folding the phone starts the page again with what is saved: its line, since another link may stand at its place by
+    // then. After a restart the links arrive later than the key, so "not found" is not kept.
+    var line by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    val now = held[0]?.let { Bookmarks.follow(links, it) ?: it }
+        ?: line.let { l -> if (l == null) links.firstOrNull { it.key == key } else links.firstOrNull { "${it.file}\n${it.raw}" == l } }
+    SideEffect {
+        held[0] = now
+        if (now != null) line = "${now.file}\n${now.raw}"
+    }
     return now
 }
 
@@ -180,13 +186,15 @@ fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: 
     var openDay by rememberSaveable(key) { mutableStateOf(false) }
     var choosingFolder by rememberSaveable(key) { mutableStateOf(false) }
     var deleting by remember(key) { mutableStateOf(false) }
+    // Deleted: a title still being typed is not written when the page closes.
+    val gone = remember(key) { booleanArrayOf(false) }
     // The address being typed; null while it is only shown.
     var typedUrl by rememberSaveable(key) { mutableStateOf<String?>(null) }
     SheetFrame(onClose) {
         Row(verticalAlignment = Alignment.Top) {
             SeenRing(link.isSeen) { vm.toggleBookmark(link) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                TitleField(key.orEmpty(), link.title, struck = link.isSeen) { vm.editBookmark(link, it, link.url, link.folder, link.due) }
+                TitleField(key.orEmpty(), link.title, struck = link.isSeen) { if (!gone[0]) vm.editBookmark(link, it, link.url, link.folder, link.due) }
                 val file = link.file.substringAfterLast('/')
                 Text(if (link.index < 0) file else tr("$file บรรทัด ${link.index + 1}", "$file line ${link.index + 1}"), color = C.faint, fontSize = TS.caption)
             }
@@ -248,8 +256,8 @@ fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: 
         onDismissRequest = { deleting = false },
         containerColor = C.raised,
         title = { Text(tr("ลบลิงก์นี้?", "Delete this link?")) },
-        text = { Text(tr("ลบบรรทัดนี้ออกจาก ${link.file.substringAfterLast('/')}", "Removes the line from ${link.file.substringAfterLast('/')}"), color = C.text2) },
-        confirmButton = { TextButton(onClick = { deleting = false; vm.deleteBookmark(link); onClose() }) { Text(tr("ลบ", "Delete"), color = C.red) } },
+        text = { Text(tr("ลบ \"${link.title}\" ออกจาก ${link.file.substringAfterLast('/')}", "Removes \"${link.title}\" from ${link.file.substringAfterLast('/')}"), color = C.text2) },
+        confirmButton = { TextButton(onClick = { gone[0] = true; deleting = false; vm.deleteBookmark(link); onClose() }) { Text(tr("ลบ", "Delete"), color = C.red) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr("ยกเลิก", "Cancel"), color = C.text2) } },
     )
 }

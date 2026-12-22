@@ -1692,7 +1692,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val notes = withContext(Dispatchers.IO) {
-                runCatching { if (waited.isCompleted) waited.await()?.let { before -> ObsidianSync.changed(before, repo.noteStamps(vault)) } else null }.getOrNull()
+                runCatching { if (waited.isCompleted) waited.await()?.let { before -> ObsidianSync.changed(before, repo.noteStamps(vault)) } else null }
+                    .onFailure { android.util.Log.w("TaskViewModel", "new notes not counted", it) }.getOrNull()
             }
             waited.cancel()
             val back = ObsidianSync.Strip.Back(notes)
@@ -4055,7 +4056,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         writeLock.withLock { }
         val before = linkEdits
         val read = withContext(Dispatchers.IO) { runCatching { readBookmarks(vault) } }
-        read.onSuccess { links -> if (linkEdits == before) _state.update { it.copy(bookmarks = links) } }
+        read.onSuccess { links -> if (linkEdits == before && (links.isNotEmpty() || _state.value.bookmarks.isEmpty())) _state.update { it.copy(bookmarks = links) } }
         read.onFailure { e -> _state.update { it.copy(message = tr("อ่าน Bookmark ไม่ได้: ${e.message}", "Cannot read Bookmark: ${e.message}")) } }
     }
 
@@ -4113,13 +4114,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 { e -> tr("เก็บลิงก์ไม่ได้: ${e.message}", "Cannot save the link: ${e.message}") },
             )
             _state.update { it.copy(message = text) }
+            // Before the caller is told: it may close the app, and with it this view model, but the widgets are still redrawn.
+            if (due != null && result.isSuccess) app.omnitask.widget.LiveWidgets.scope.launch { runCatching { OmniWidgets.refresh(getApplication()) } }
             // Called after the write, with whether it worked, so the caller may close the screen without cutting it off.
             onDone?.invoke(text, result.isSuccess)
-            // Read back for its place in the note (two links just added would otherwise pass for the same one), and shown on its day.
-            if (result.isSuccess) {
-                refreshBookmarks(vault)
-                if (due != null) runCatching { OmniWidgets.refresh(getApplication()) }
-            }
+            // Read back for its place in the note (two links just added would otherwise pass for the same one).
+            if (result.isSuccess) refreshBookmarks(vault)
         }
     }
 

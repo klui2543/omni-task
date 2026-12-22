@@ -115,6 +115,8 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
     var linking by remember { mutableStateOf(false) }
     var repeating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    // Deleted: a title still being typed is not written when the page closes.
+    val gone = remember(task.key) { booleanArrayOf(false) }
     var notingStuck by remember { mutableStateOf(false) }
     var stuckLog by remember { mutableStateOf(false) }
     var swapping by remember { mutableStateOf(false) }
@@ -156,7 +158,7 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
         Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.padding(top = 0.dp)) { TaskCheck(task, { vm.toggleDone(task) }, size = 22.dp) }
             Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                TitleField(task.key, task.title) { vm.setTitle(task, it) }
+                TitleField(task.key, task.title) { if (!gone[0]) vm.setTitle(task, it) }
                 Text(
                     tr("${task.filePath.substringAfterLast('/')} บรรทัด ${task.lineIndex + 1}", "${task.filePath.substringAfterLast('/')} line ${task.lineIndex + 1}"),
                     color = C.faint, fontSize = TS.caption,
@@ -394,7 +396,7 @@ fun EditSheet(task: Task, state: UiState, vm: TaskViewModel, onDismiss: () -> Un
                     color = C.text2,
                 )
             },
-            confirmButton = { TextButton(onClick = { deleting = false; vm.deleteTask(task); onDismiss() }) { Text(tr("ลบ", "Delete"), color = C.red) } },
+            confirmButton = { TextButton(onClick = { gone[0] = true; deleting = false; vm.deleteTask(task); onDismiss() }) { Text(tr("ลบ", "Delete"), color = C.red) } },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr("ยกเลิก", "Cancel"), color = C.text2) } },
         )
     }

@@ -511,6 +511,15 @@ class VaultRepository(private val context: Context) {
         return readText(file)
     }
 
+    /**
+     * [readPath] for a widget that reads several files in a row: with Drive connected, one read of the Omni folder made
+     * less than [maxAgeMs] ago answers for all of them, as it does for the tasks (see [loadTasks]).
+     */
+    fun reader(treeUri: Uri, maxAgeMs: Long): (String) -> String? {
+        val texts by lazy { DriveLink.use(context) { it.refresh(maxAgeMs).texts } }
+        return { path -> omniPath(path)?.let { rel -> texts.entries.firstOrNull { sameName(it.key, rel) }?.value } ?: if (omniPath(path) != null) null else readPath(treeUri, path) }
+    }
+
     /** Replaces (or creates, with its folders) a vault file. */
     fun writePath(treeUri: Uri, path: String, text: String) {
         omniPath(path)?.let { rel ->

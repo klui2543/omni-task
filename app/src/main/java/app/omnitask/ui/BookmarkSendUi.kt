@@ -39,8 +39,8 @@ import app.omnitask.model.tr
 import app.omnitask.time.*
 import kotlinx.datetime.LocalDate
 
-/** A link's line in its note, which stays its own while other links are added or ticked. */
-private val Bookmarks.Link.pickId get() = "$file\n$raw"
+/** A link's own line in its note, short enough to save thousands of; it stays the same while other links are added or ticked. */
+private val Bookmarks.Link.pickId get() = "$file ${raw.hashCode()}"
 
 /**
  * Chooses saved links, all, by folder or one by one, and hands them to Claude, to Gemini or on as Markdown with the

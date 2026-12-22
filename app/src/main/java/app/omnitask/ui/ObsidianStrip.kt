@@ -25,12 +25,12 @@ import app.omnitask.model.tr
 @Composable
 fun ObsidianStrip(strip: Strip?, onOpen: () -> Unit, onCheck: () -> Unit, onHide: () -> Unit) {
     if (strip == null) return
-    val came = strip is Strip.Back && strip.notes != 0
+    val came = strip is Strip.Back && (strip.notes ?: 0) > 0
     val text = when (strip) {
         is Strip.Stale -> tr("โน้ตในเครื่องอาจเก่า Obsidian เปิดล่าสุด ${ago(strip.agoMs)}", "The notes here may be old: Obsidian was last open ${ago(strip.agoMs)}")
         Strip.Waiting -> tr("เปิด Obsidian แล้ว รอซิงก์เสร็จแล้วกลับมาที่ Omni", "Obsidian is open: come back to Omni once it has synced")
         is Strip.Back -> when (strip.notes) {
-            null -> tr("กลับมาจาก Obsidian แล้ว อ่านโน้ตใหม่ให้แล้ว", "Back from Obsidian, the notes are read again")
+            null -> tr("กลับมาจาก Obsidian แล้ว แต่นับไม่ได้ว่าได้โน้ตใหม่กี่ไฟล์", "Back from Obsidian; how many notes came in could not be counted")
             0 -> tr("ยังไม่มีโน้ตใหม่จาก Obsidian ถ้ายังซิงก์ไม่เสร็จ แตะเพื่อเปิดอีกครั้ง", "No new notes from Obsidian yet: tap to open it again if it was still syncing")
             else -> tr("อัปเดตแล้ว ได้โน้ตใหม่ ${strip.notes} ไฟล์", "Updated: ${strip.notes} new or changed notes")
         }
@@ -38,13 +38,13 @@ fun ObsidianStrip(strip: Strip?, onOpen: () -> Unit, onCheck: () -> Unit, onHide
     val action = when {
         strip is Strip.Stale -> tr("อัปเดต ›", "Update ›")
         strip is Strip.Waiting -> tr("กลับมาแล้ว", "I am back")
-        came -> null
+        strip is Strip.Back && strip.notes != 0 -> null
         else -> tr("เปิด ›", "Open ›")
     }
     val tint = if (came) C.accentText else C.amber
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (came) C.limeSoft else C.amberSoft)
-            .clickable(onClick = if (strip is Strip.Waiting) onCheck else if (came) onHide else onOpen).padding(horizontal = 12.dp, vertical = 10.dp),
+            .clickable(onClick = if (strip is Strip.Waiting) onCheck else if (strip is Strip.Back && strip.notes != 0) onHide else onOpen).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

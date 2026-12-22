@@ -199,6 +199,7 @@ class BookmarksTest {
             "- ไม่มีที่ | x | - | 2026-12-04 | https://e\n- [D] วิ่ง | x | #run | 2026-12-02 | https://en.wikipedia.org/wiki/Pace_(speed)\n- เกม | x | #watchlist | 2026-12-01 | https://b",
         )
         val sent = Bookmarks.forAi(links)
+        assertTrue(Bookmarks.forAi(listOf(some[2])).endsWith("- [ดูแล้ววันนี้](https://c) (ดูแล้ว)\n"))
         assertTrue(sent.startsWith("ช่วยเลือกว่าฉันควรดูอะไรก่อน จากลิงก์ที่บันทึกไว้ 3 ลิงก์\n"))
         assertTrue(
             sent.endsWith(

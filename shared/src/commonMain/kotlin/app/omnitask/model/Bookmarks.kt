@@ -193,7 +193,7 @@ object Bookmarks {
                 // Square brackets would end the link's name early, and an address with brackets needs < > round it.
                 val name = l.title.replace('[', '(').replace(']', ')')
                 val address = if (l.url.any { it in "()" }) "<${l.url}>" else l.url
-                append("- [").append(name).append("](").append(address).append(")\n")
+                append("- [").append(name).append("](").append(address).append(")").append(if (l.isSeen) tr(" (ดูแล้ว)", " (seen)") else "").append('\n')
             }
         }
     }

@@ -111,10 +111,14 @@ object Scheduler {
     private var lastLinks: List<Bookmarks.Link> = emptyList()
 
     /** Every saved link, for the widgets; when the vault cannot be read, those of the last read, so a dated link does not vanish. */
-    fun loadVaultLinks(context: Context): List<Bookmarks.Link> =
-        runCatching { Bookmarks.all { readVaultFile(context, it) } }
-            .onSuccess { lastLinks = it }
-            .getOrElse { android.util.Log.w("Scheduler", "bookmarks unreadable, the last ones stay", it); lastLinks }
+    fun loadVaultLinks(context: Context): List<Bookmarks.Link> {
+        val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
+        return runCatching { Bookmarks.all(VaultRepository(context).reader(vault, BACKGROUND_FRESH_MS)) }
+            // A folder the phone would not list reads as no links at all: the last ones stay then too.
+            .onSuccess { if (it.isNotEmpty()) lastLinks = it }
+            .onFailure { Log.w("Scheduler", "bookmarks unreadable, the last ones stay", it) }
+            .let { lastLinks }
+    }
 
     /** Ticks the saved link on the line [raw] of [file] as seen, or takes the tick off; false when that line is no longer there. */
     fun toggleVaultLink(context: Context, file: String, raw: String): Boolean {

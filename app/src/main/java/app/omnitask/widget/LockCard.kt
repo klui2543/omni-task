@@ -26,7 +26,7 @@ internal object LockCard {
     fun today(
         date: LocalDate, now: LocalDateTime, tasks: List<Task>, events: List<CalendarEvent>, others: (Long) -> Boolean,
         color: (CalendarEvent) -> Int?,
-    ): TodayWeek.Day = TodayWeek.days(date, now, tasks, events.filterNot { others(it.calendarId) }, 1, color).first()
+    ): TodayWeek.Day = TodayWeek.days(date, now, tasks, events.filterNot { others(it.calendarId) }, 1, color = color).first()
 
     /**
      * Today for the card from the today page's plan (owner's pick ก, 2026-11-01, mock lock-now-next): all-day blocks
