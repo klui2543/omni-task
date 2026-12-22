@@ -95,10 +95,26 @@ class FreeTimeTest {
     fun aShiftPastMidnightTellsItsRealEnd() {
         val all = days(input(shifts + timed(shiftCal, "O9 รอบ 2", "2027-01-12T21:30", "2027-01-13T02:30") + timed(shiftCal, "ต่อเวร", "2027-01-13T02:30", "2027-01-13T08:30")))
         fun at(s: String) = assertNotNull(FreeTime.now(all.filter { it.date >= LocalDateTime.parse(s).date }, LocalDateTime.parse(s)))
-        assertEquals("อยู่เวรถึง 02:30", FreeTime.headline(at("2027-01-12T22:00")))
+        assertEquals("อยู่เวรถึง 08:30", FreeTime.headline(at("2027-01-12T22:00")), "the shift right after it counts on")
         assertEquals(1440, at("2027-01-12T22:00").until, "drawn again at midnight all the same")
-        assertEquals("อยู่เวรถึง 08:30", FreeTime.headline(at("2027-01-13T01:00")), "the shift right after it counts on")
+        assertEquals("อยู่เวรถึง 08:30", FreeTime.headline(at("2027-01-13T01:00")))
         assertEquals("02:30", DayFill.hm(all.on("2027-01-12").bed))
+    }
+
+    @Test
+    fun anEventOverDaysNamesTheDayItEnds() {
+        val all = days(input(shifts + timed(ownCal, "ค่าย", "2027-01-15T18:00", "2027-01-17T20:00")))
+        val now = assertNotNull(FreeTime.now(all.filter { it.date >= d("2027-01-15") }, LocalDateTime.parse("2027-01-15T19:00")))
+        assertEquals("มีนัดถึง อาทิตย์ 20:00", FreeTime.headline(now))
+        assertFalse(all.on("2027-01-15").bedKnown)
+        assertTrue(all.on("2027-01-14").bedKnown && all.on("2026-12-23").bedKnown)
+    }
+
+    @Test
+    fun aShiftWithHoursIsToldBeforeOneWithout() {
+        val all = days(input(shifts + allDay(shiftCal, "I-8", "2026-12-23")))
+        val now = assertNotNull(FreeTime.now(all.filter { it.date >= d("2026-12-23") }, LocalDateTime.parse("2026-12-23T17:00")))
+        assertEquals("อยู่เวรถึง 21:30", FreeTime.headline(now))
     }
 
     @Test

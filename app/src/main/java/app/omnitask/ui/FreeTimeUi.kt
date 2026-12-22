@@ -70,7 +70,7 @@ import kotlinx.datetime.LocalDateTime
 fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifier) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     // Back from another app or a night's sleep: the time is now's at once, not at the next minute.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now(); vm.loadFreeTime() }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
@@ -310,7 +310,7 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
         d.blocks.forEach { b -> add(Triple(b.from, b.to) { Line(if (b.allDay) tr("ทั้งวัน", "All day") else span(FreeTime.Span(b.from, b.to)), b.title) }) }
         d.nap?.let { add(Triple(it.from, it.to) { Line(span(it), tr("นอนชดเชย (เดา)", "Catch-up sleep (a guess)")) }) }
         d.free.forEach { s -> add(Triple(s.from, s.to) { FreeSlot(d, s) }) }
-        add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
+        if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { rows.forEach { it.third() } }
 }

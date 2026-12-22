@@ -100,10 +100,11 @@ class FreeTimeShotsTest {
 
     @Test
     fun drawThePanel() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
         val before = Appearance.themeMode
         val open = mutableStateOf(false)
         try {
-            Appearance.themeMode = ThemeMode.DARK
+            Appearance.setThemeMode(app, ThemeMode.DARK)
             rule.setContent {
                 OmniTheme {
                     Box(Modifier.size(360.dp, 760.dp).background(C.bg).testTag("page")) {
@@ -119,12 +120,12 @@ class FreeTimeShotsTest {
             shot("week-dark")
             rule.onNodeWithText("เดือน").performClick()
             shot("month-dark")
-            rule.runOnIdle { Appearance.themeMode = ThemeMode.LIGHT }
+            rule.runOnIdle { Appearance.setThemeMode(app, ThemeMode.LIGHT) }
             shot("month-light")
             rule.onNodeWithText("สัปดาห์").performClick()
             shot("week-light")
         } finally {
-            Appearance.themeMode = before
+            Appearance.setThemeMode(app, before)
         }
     }
 }

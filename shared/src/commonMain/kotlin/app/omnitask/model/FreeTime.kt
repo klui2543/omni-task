@@ -52,6 +52,8 @@ object FreeTime {
     ) {
         val total: Int get() = free.sumOf { it.len }
         val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
+        /** False on a day whose bedtime is inside something that runs on for days: there is none to tell. */
+        val bedKnown: Boolean get() = blocks.none { !it.allDay && it.from < bed && it.to > bed }
 
         /** This day from minute [now] on: what is past is gone from [free] and grey in the bars. */
         fun from(now: Int): Day = copy(gone = now, free = free.mapNotNull { s -> Span(maxOf(s.from, now), s.to).takeIf { it.len > 0 } })
@@ -74,6 +76,7 @@ object FreeTime {
     /** Days in a row without a full day off that the month view points out. */
     private const val LONG_RUN = 7
     private const val DAY = 24 * 60
+    private const val NEXT_NOON = DAY + 12 * 60
 
     /** The days from [from] to [to], both counted. [inp]'s watch sleeps are not used: the widget cannot read them. */
     fun days(inp: DayFill.Input, from: LocalDate, to: LocalDate): List<Day> {
@@ -115,8 +118,9 @@ object FreeTime {
             Span(ended + HOME_AFTER, ended + HOME_AFTER + NAP)
         }
 
-        // Nobody goes to bed before the day's last shift or event is over (past midnight for one that runs on).
-        val bed = maxOf(fr.bed, blocks.filter { !it.allDay }.maxOfOrNull { it.to } ?: 0)
+        // Nobody goes to bed before the day's last shift or event is over (past midnight for one that runs on; one that
+        // runs past the next noon has its nights inside it).
+        val bed = maxOf(fr.bed, blocks.filter { !it.allDay && it.to <= NEXT_NOON }.maxOfOrNull { it.to } ?: 0)
         val at = Array(DAY) { m -> if (m < fr.wake || m >= bed) Kind.SLEEP else Kind.REST }
         fun fill(from: Int, to: Int, kind: Kind) { for (m in maxOf(0, from) until minOf(DAY, to)) at[m] = kind }
         if (away == null) {
@@ -182,7 +186,7 @@ object FreeTime {
     data class Slot(val day: Day, val span: Span)
 
     /** What is going on at minute [at] of [day], and the next free stretch when it is not free. */
-    data class Now(val day: Day, val at: Int, val piece: Piece, val next: Slot?) {
+    data class Now(val day: Day, val at: Int, val piece: Piece, val next: Slot?, private val tomorrow: Day? = null) {
         val free: Boolean get() = piece.kind == Kind.FREE
         val left: Int get() = piece.to - at
 
@@ -195,13 +199,14 @@ object FreeTime {
         /** When this may stop being true, in minutes of the day: at midnight at the latest, when the day is a new one. */
         val until: Int get() = piece.to
 
-        /** The shift, job or event going on; the one that ends last when they overlap. */
-        val block: Block? get() = day.blocks.filter { it.kind == piece.kind && at >= it.from && at < it.to }.maxByOrNull { it.to }
+        /** The shift, job or event going on; one with hours before one without, and the one that ends last when they overlap. */
+        val block: Block? get() = day.blocks.filter { it.kind == piece.kind && at >= it.from && at < it.to }.maxWithOrNull(compareBy({ !it.allDay }, { it.to }))
 
         /** When it ends for the owner, past midnight too (more than 1440): with one of its kind right after it, that one's end. */
         val ends: Int get() {
             var end = block?.to ?: return piece.to
-            while (true) end = day.blocks.filter { it.kind == piece.kind && !it.allDay && it.from <= end && it.to > end }.maxOfOrNull { it.to } ?: return end
+            val all = day.blocks + tomorrow?.blocks.orEmpty().map { it.copy(from = it.from + DAY, to = it.to + DAY) }
+            while (true) end = all.filter { it.kind == piece.kind && !it.allDay && it.from <= end && it.to > end }.maxOfOrNull { it.to } ?: return end
         }
     }
 
@@ -213,11 +218,12 @@ object FreeTime {
         val next = if (piece.kind == Kind.FREE) null else days.filter { it.date >= now.date }.firstNotNullOfOrNull { d ->
             (if (d === today) d.from(at) else d).free.firstOrNull()?.let { Slot(d, it) }
         }
-        return Now(today, at, piece, next)
+        return Now(today, at, piece, next, days.firstOrNull { it.date == now.date.plusDays(1) })
     }
 
     fun headline(n: Now): String {
-        val to = DayFill.hm(n.ends)
+        // The clock alone would read as today's or tonight's.
+        val to = (if (n.ends > NEXT_NOON) dayName(n.day.date.plusDays((n.ends / DAY).toLong()), n.day.date) + " " else "") + DayFill.hm(n.ends)
         n.day.away?.let { if (n.piece.kind == Kind.EVENT) return it }
         // A shift with no hours in the calendar has no end to tell.
         if (n.piece.kind == Kind.SHIFT && n.block?.allDay == true) return tr("มีเวรวันนี้ ไม่ระบุเวลา", "A shift today, no hours given")
@@ -251,7 +257,7 @@ object FreeTime {
         val run: List<Day>,
         /** The day in [run] with the most free time, for a rest. */
         val rest: Day?,
-        /** Night shifts still to come: mornings after one, today's left out once the day is under way. */
+        /** Night shifts still to come: mornings after one, today's left out once the morning has come. */
         val nights: Int,
         /** The first day the shifts are not posted for. */
         val unknownFrom: LocalDate?,
@@ -269,7 +275,7 @@ object FreeTime {
         if (run.size < LONG_RUN) run = emptyList()
         // In a long run, a rest in its middle breaks it best.
         val middle = if (run.size > 2 * LONG_RUN) run.drop(LONG_RUN).dropLast(3) else run
-        return Month(known.filter { it.dayOff }, run, middle.maxByOrNull { it.total }?.takeIf { it.total > 0 }, days.count { it.afterNight && it.gone == 0 }, days.firstOrNull { !it.posted }?.date)
+        return Month(known.filter { it.dayOff }, run, middle.maxByOrNull { it.total }?.takeIf { it.total > 0 }, days.count { it.afterNight && it.gone < 6 * 60 }, days.firstOrNull { !it.posted }?.date)
     }
 
     // ---- Words, the same on the widget and in the panel ----
