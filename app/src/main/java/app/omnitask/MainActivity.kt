@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                         // Only its buttons close it, so a stray tap does not lose the report before it is copied.
                         CrashDialog(report, closeOutside = false) {
                             CrashLog.clear(this@MainActivity)
+                            tapWaits = true
                             recreate()
                         }
                     }
@@ -80,7 +81,8 @@ class MainActivity : ComponentActivity() {
             }
             OmniTheme { OmniTaskApp(viewModel) }
         }
-        handle(intent, again = savedInstanceState != null)
+        handle(intent, again = savedInstanceState != null && !tapWaits)
+        tapWaits = false
         CrashLog.read(this)?.let { viewModel.showCrash(it) }
     }
 
@@ -141,6 +143,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** The app is made again after its crash report closed: the tap that opened it has not been handled yet. */
+        private var tapWaits = false
+
         const val EXTRA_ACTION = "app.omnitask.ACTION"
         const val EXTRA_REMINDED = "app.omnitask.REMINDED"
         const val ACTION_ADD = "add"

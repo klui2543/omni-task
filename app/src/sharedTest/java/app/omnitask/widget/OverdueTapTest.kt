@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -126,14 +127,16 @@ class OverdueTapTest {
         rule.waitForIdle()
         rule.onAllNodesWithText("ต่อประกันรถ").onLast().performClick()
         rule.waitForIdle()
-        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("ด่วน ")
+        // The title's own box, not the subtask box under it.
+        rule.onNode(hasSetTextAction() and hasText("ต่อประกันรถ")).performTextInput("ด่วน ")
+        rule.waitForIdle()
         vm.put { it.copy(tasks = listOf(at(4, air), at(5, car)), tasksRead = true) }
         // Still being read, so still followed: the sheet has moved with the task and shows no other one.
         assertTrue(shows("บรรทัด 6"))
         assertFalse(shows("บรรทัด 5"))
         val titles = vm.state.value.tasks.associate { it.key to it.title }
         assertEquals("โทรนัดช่างแอร์", titles["note#4"])
-val typed = titles.getValue("note#5")
+        val typed = titles.getValue("note#5")
         assertTrue("what was typed is not on its own task: $titles", "ต่อประกันรถ" in typed && "ด่วน" in typed)
     }
 

@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.omnitask.model.TaskAsk
 import app.omnitask.model.Lang
 import app.omnitask.model.UrgentRule
 import app.omnitask.model.tr
@@ -217,7 +218,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
                     bookmarksOpen = false
                     sheetTurn++
                     editingKey = found.key
-                    vm.requestTask(if (settled) null else ask.copy(shown = found.key))
+                    vm.requestTask(if (settled) null else TaskAsk(found.key, found.raw, shown = found.key))
                 } else if (settled) {
                     vm.showMessage(gone())
                     vm.requestTask(null)
@@ -227,7 +228,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             editingKey != ask.shown -> vm.requestTask(null)
             found != null -> {
                 editingKey = found.key
-                vm.requestTask(if (settled) null else ask.copy(shown = found.key))
+                vm.requestTask(if (settled) null else TaskAsk(found.key, found.raw, shown = found.key))
             }
             // Gone from the notes: closed, rather than left on the task that now stands on its line.
             else -> {
