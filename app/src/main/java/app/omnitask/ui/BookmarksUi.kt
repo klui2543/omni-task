@@ -54,10 +54,7 @@ import kotlinx.datetime.LocalDate
 fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val links = state.bookmarks
-    // The app's folders, the same ones the folder picker offers, and any a link alone sits in.
-    val folders = remember(links, state.tasks, state.parked, state.branchStates) {
-        (allFolders(state) + Bookmarks.folders(links)).flatMap { p -> p.split('/').let { parts -> parts.indices.map { parts.take(it + 1).joinToString("/") } } }.distinct().sorted()
-    }
+    val folders = bookmarkFolders(state)
     val frequent = remember(state.tasks, state.pickedFolders, state.today, links) { frequentFolders(state).map { it.first } }
     // The folder you stand in, "" for the top; a new folder is one you stand in before it holds a link.
     var at by rememberSaveable { mutableStateOf("") }
@@ -65,20 +62,16 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
     var pasted by remember { mutableStateOf("") }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
-    // The link on the edit page, by its place, so folding the phone keeps the page and what was typed.
     var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val editing = remember(editingKey) { links.firstOrNull { it.key == editingKey } }
     fun go(p: String) { at = p; naming = false; query = "" }
     fun unseenText(p: String) = Bookmarks.unseen(links, p).let { tr("$it ยังไม่ดู", "$it not seen") }
     val row: @Composable (Bookmarks.Link) -> Unit = { l ->
         LinkRow(l, { vm.toggleBookmark(l) }, onDay = { pickSystemDate(context, l.due ?: state.today) { d -> vm.setBookmarkDay(l, d) } }, onNoDay = { vm.setBookmarkDay(l, null) }, onEdit = { editingKey = l.key })
     }
 
-    // A page of its own, so it opens at its top; closing it comes back to the list.
-    if (editing != null) {
-        SheetFrame({ editingKey = null }) {
-            EditForm(editing, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(editing, title, url, folder, due) }) { editingKey = null }
-        }
+    // The edit page takes the list's place while it is up; closing it comes back to the list.
+    if (editingKey != null && links.any { it.key == editingKey }) {
+        BookmarkEditSheet(editingKey, state, vm) { editingKey = null }
         return
     }
 
@@ -145,6 +138,26 @@ fun BookmarksSheet(state: UiState, vm: TaskViewModel, onDismiss: () -> Unit) {
         if (here.isNotEmpty()) Hint(if (at.isEmpty()) tr("ลิงก์ที่ไม่มีโฟลเดอร์", "Links with no folder") else tr("ลิงก์ในโฟลเดอร์นี้", "Links in this folder"))
         else if (at.isNotEmpty() && folders.none { it.startsWith("$at/") }) Hint(tr("ยังไม่มีลิงก์ในโฟลเดอร์นี้ วางลิงก์ด้านบนเพื่อเพิ่ม", "No links here yet: paste one above to add it"))
         here.forEach { row(it) }
+    }
+}
+
+/** The app's folders, the same ones the folder picker offers, and any a link alone sits in. */
+@Composable
+private fun bookmarkFolders(state: UiState): List<String> = remember(state.bookmarks, state.tasks, state.parked, state.branchStates) {
+    (allFolders(state) + Bookmarks.folders(state.bookmarks)).flatMap { p -> p.split('/').let { parts -> parts.indices.map { parts.take(it + 1).joinToString("/") } } }.distinct().sorted()
+}
+
+/**
+ * The edit page of the link at [key] ([Bookmarks.Link.key]), opened by the pencil of a row on the bookmarks page or the
+ * calendar; nothing when [key] is null or no link is there. The key is its place, so folding the phone keeps the page
+ * and what was typed.
+ */
+@Composable
+fun BookmarkEditSheet(key: String?, state: UiState, vm: TaskViewModel, onClose: () -> Unit) {
+    val link = remember(key) { state.bookmarks.firstOrNull { it.key == key } } ?: return
+    val folders = bookmarkFolders(state)
+    SheetFrame(onClose) {
+        EditForm(link, folders, state.today, onSave = { title, url, folder, due -> vm.editBookmark(link, title, url, folder, due) }, onClose = onClose)
     }
 }
 
