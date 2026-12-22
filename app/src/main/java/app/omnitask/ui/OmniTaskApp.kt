@@ -158,7 +158,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
         if (granted) vm.startVoice() else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
     }
 
-    // The frames and emoji page and the settings pages are drawn alone, in place of the tabs and their sheets. What a
+    // The settings pages are drawn alone, in place of the tabs and their sheets (the frames and emoji page is drawn over them). What a
     // widget asks for closes them first, or quick add or the calendar would wait behind them.
     fun leavePages() {
         if (state.month != null) vm.requestMonth(null)
@@ -290,10 +290,17 @@ fun OmniTaskApp(vm: TaskViewModel) {
     // this function, which stay where they are: leaving them made the Tasks tab start again from nothing when the page
     // closed, and in the owner's clip (2026-12-22) the calendar did not come back. It goes before the pages below.
     val monthAsk = state.month
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     WidgetLog.attach(LocalContext.current)
     LaunchedEffect(monthAsk) {
         WidgetLog.add("month page: request is now ${monthAsk?.let { "${it.day} pick=${it.pick}" } ?: "none"}")
-        if (monthAsk != null) { notifyOpen = false; settingsOpen = false }
+        if (monthAsk != null) {
+            notifyOpen = false
+            settingsOpen = false
+            // The Tasks tab is under the page, so closing it lands on a tab that was already there.
+            screen = Screen.TASKS
+            focus.clearFocus()
+        }
     }
 
     if (notifyOpen) {
@@ -496,6 +503,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
         }
     }
 
+    // Sheets and dialogs are windows of their own, which would draw above the page; they wait for it to close.
+    if (monthAsk == null) {
     if (editing != null && !(wide && twoPane)) {
         key(sheetTurn) { EditSheet(editing, state, vm, onDismiss = { editingKey = null }, onOpen = open) }
     }
@@ -544,12 +553,11 @@ fun OmniTaskApp(vm: TaskViewModel) {
     }
     if (bookmarksOpen) BookmarksSheet(state, vm) { bookmarksOpen = false }
     VoiceSheet(voice, vm)
-    // Over everything, with a solid back that takes every touch, so nothing under it hears a tap meant for the page.
+    }
+    // Over the tabs, with a solid back; an empty touch handler on the top sibling keeps taps from reaching what is under it.
     monthAsk?.let { r ->
         Box(
-            Modifier.fillMaxSize().background(C.bg).pointerInput(Unit) {
-                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-            },
+            Modifier.fillMaxSize().background(C.bg).pointerInput(Unit) { },
         ) {
             MonthScreen(r, state) { day ->
                 WidgetLog.add("month page: closed at $day")

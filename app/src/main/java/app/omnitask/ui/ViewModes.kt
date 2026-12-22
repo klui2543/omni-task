@@ -314,7 +314,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     val month = YearMonth.parse(shown)
     LaunchedEffect(month) { vm.loadMonth(month.firstDay()) }
     // For the owner's phone: when the month calendar is on screen, to read next to the frames page's lines.
-    LaunchedEffect(Unit) { app.omnitask.widget.WidgetLog.add("month calendar drawn: ${month} selected $sel") }
+    LaunchedEffect(state.month) { app.omnitask.widget.WidgetLog.add("month calendar: ${month} selected $sel, page ${if (state.month == null) "closed" else "open"}") }
     val listState = rememberLazyListState()
     val trayHooks = LocalTrayHooks.current
     if (trayHooks != null) {
