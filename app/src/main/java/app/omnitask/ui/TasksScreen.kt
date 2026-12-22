@@ -135,6 +135,7 @@ fun TasksScreen(
             started = true
         }
         pagesReady = true
+        app.omnitask.widget.WidgetLog.add("tasks tab: pages ready, layout ${vm.state.value.tasksLayout}")
     }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var searching by remember { mutableStateOf(q.text.isNotEmpty()) }
