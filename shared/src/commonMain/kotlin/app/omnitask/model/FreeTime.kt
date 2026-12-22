@@ -119,8 +119,8 @@ object FreeTime {
         }
 
         // Nobody goes to bed before the day's last shift or event is over (past midnight for one that runs on; one that
-        // runs past the next noon has its nights inside it).
-        val bed = maxOf(fr.bed, blocks.filter { !it.allDay && it.to <= NEXT_NOON }.maxOfOrNull { it.to } ?: 0)
+        // runs past the next noon, or a whole day and more, has its nights inside it).
+        val bed = maxOf(fr.bed, blocks.filter { !it.allDay && it.to <= NEXT_NOON && it.to - it.from < DAY }.maxOfOrNull { it.to } ?: 0)
         val at = Array(DAY) { m -> if (m < fr.wake || m >= bed) Kind.SLEEP else Kind.REST }
         fun fill(from: Int, to: Int, kind: Kind) { for (m in maxOf(0, from) until minOf(DAY, to)) at[m] = kind }
         if (away == null) {
@@ -223,7 +223,7 @@ object FreeTime {
 
     fun headline(n: Now): String {
         // The clock alone would read as today's or tonight's.
-        val to = (if (n.ends > NEXT_NOON) dayName(n.day.date.plusDays((n.ends / DAY).toLong()), n.day.date) + " " else "") + DayFill.hm(n.ends)
+        val to = (if (n.ends > NEXT_NOON || n.ends - n.at > DAY) dayName(n.day.date.plusDays((n.ends / DAY).toLong()), n.day.date) + " " else "") + DayFill.hm(n.ends)
         n.day.away?.let { if (n.piece.kind == Kind.EVENT) return it }
         // A shift with no hours in the calendar has no end to tell.
         if (n.piece.kind == Kind.SHIFT && n.block?.allDay == true) return tr("มีเวรวันนี้ ไม่ระบุเวลา", "A shift today, no hours given")

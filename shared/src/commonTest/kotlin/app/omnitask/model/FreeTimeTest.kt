@@ -107,6 +107,12 @@ class FreeTimeTest {
         val now = assertNotNull(FreeTime.now(all.filter { it.date >= d("2027-01-15") }, LocalDateTime.parse("2027-01-15T19:00")))
         assertEquals("มีนัดถึง อาทิตย์ 20:00", FreeTime.headline(now))
         assertFalse(all.on("2027-01-15").bedKnown)
+        for (start in listOf("2027-01-15T18:00", "2027-01-16T08:00")) {
+            val short = days(input(shifts + timed(ownCal, "ค่าย", start, "2027-01-17T11:00")))
+            val sat = assertNotNull(FreeTime.now(short.filter { it.date >= d("2027-01-16") }, LocalDateTime.parse("2027-01-16T09:00")))
+            assertEquals("มีนัดถึง พรุ่งนี้ 11:00", FreeTime.headline(sat))
+            assertFalse(short.on("2027-01-16").bedKnown)
+        }
         assertTrue(all.on("2027-01-14").bedKnown && all.on("2026-12-23").bedKnown)
     }
 
