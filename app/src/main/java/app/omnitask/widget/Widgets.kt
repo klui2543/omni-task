@@ -207,8 +207,9 @@ class TickAction : ActionCallback {
         val raw = parameters[RAW] ?: return
         withContext(Dispatchers.IO) {
             val same = Scheduler.loadVaultTasks(context).filter { it.raw == raw }
-            // A key holds the line's number: when the note has moved since the drawing, the same line is still the one.
-            val task = same.firstOrNull { it.key == parameters[KEY] } ?: same.firstOrNull() ?: return@withContext
+            // A key holds the line's number: when the note has moved since the drawing, the same line and round is the one.
+            val key = parameters[KEY].orEmpty()
+            val task = same.firstOrNull { it.key == key } ?: same.firstOrNull { it.todayCopy == key.endsWith("@today") } ?: same.firstOrNull() ?: return@withContext
             val repo = VaultRepository(context)
             if (task.isOpen) BehaviorLog.record(context, Behavior.of(Behavior.DONE, task, LocalDateTime.now(), BehaviorLog.SRC))
             runCatching {
