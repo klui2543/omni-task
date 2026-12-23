@@ -59,12 +59,17 @@ object PunchBell {
     }
 
     /** "ลงเวลาแล้ว" or "เลื่อน" done here; the phone gets it now, or when it is back in reach. */
-    fun tap(context: Context, tap: PunchWatch.Tap) {
-        val taps = update(context) { it.tapped(tap) }.taps
+    fun tap(context: Context, tap: PunchWatch.Tap) = tell(context, update(context) { it.tapped(tap) })
+
+    /** A snooze length picked here: in force at once, and the phone takes it over. */
+    fun pick(context: Context, minutes: Int) = tell(context, update(context) { it.picked(minutes, LocalDateTime.now()) })
+
+    // One item holds both, as writing it replaces what is still on its way.
+    private fun tell(context: Context, watch: PunchWatch.Watch) {
         val request = PutDataMapRequest.create(PunchWatch.TO_PHONE).apply {
-            dataMap.putString(PunchWatch.KEY_TEXT, taps.joinToString("\n") { it.render() })
+            dataMap.putString(PunchWatch.KEY_TEXT, watch.outbox())
         }.asPutDataRequest().setUrgent()
-        Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the tap did not go to the phone", it) }
+        Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "it did not go to the phone", it) }
     }
 
     private fun schedule(context: Context, watch: PunchWatch.Watch) {

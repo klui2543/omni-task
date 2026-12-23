@@ -24,7 +24,7 @@ object PunchToWatch {
     @Synchronized
     fun plan(context: Context, alarms: List<PunchClock.Alarm>, read: Boolean, now: LocalDateTime) {
         val last = PunchWatch.Plan.parse(PunchStore.watchPlan(context))
-        val plan = PunchWatch.Plan.of(alarms, PunchStore.state(context), PunchStore.snoozeMinutes(context), last, read, now)
+        val plan = PunchWatch.Plan.of(alarms, PunchStore.state(context), PunchStore.snoozeMinutes(context), last, read, now, PunchStore.snoozePickedAt(context))
         PunchStore.keepWatchPlan(context, plan.render())
         push(context)
     }
@@ -32,7 +32,8 @@ object PunchToWatch {
     /** Sends the last plan again with what was logged and snoozed since. */
     @Synchronized
     fun push(context: Context) {
-        val plan = PunchWatch.Plan.parse(PunchStore.watchPlan(context)).copy(snoozeMinutes = PunchStore.snoozeMinutes(context)).with(PunchStore.state(context))
+        val plan = PunchWatch.Plan.parse(PunchStore.watchPlan(context))
+            .copy(snoozeMinutes = PunchStore.snoozeMinutes(context), pickedAt = PunchStore.snoozePickedAt(context)).with(PunchStore.state(context))
         val text = plan.copy(items = plan.items + listOfNotNull(trial(context))).render()
         runCatching {
             val request = PutDataMapRequest.create(PunchWatch.TO_WATCH).apply { dataMap.putString(PunchWatch.KEY_TEXT, text) }.asPutDataRequest().setUrgent()
@@ -79,6 +80,9 @@ object PunchToWatch {
 
     /** Buttons tapped on the watch, maybe a while ago: does here what they did there. True when a new plan is needed. */
     fun taps(context: Context, text: String?): Boolean {
+        // A snooze length picked there, unless one was picked here since. It comes again with later taps.
+        val pick = PunchWatch.parsePick(text)?.takeIf { p -> PunchStore.snoozePickedAt(context).let { it == null || p.at > it } }
+        if (pick != null) PunchStore.setSnoozeMinutes(context, pick.minutes, pick.at)
         val news = PunchWatch.news(PunchWatch.parseTaps(text), PunchStore.state(context), trial(context), LocalDateTime.now())
         news.forEach { t ->
             val until = t.until
@@ -89,6 +93,6 @@ object PunchToWatch {
                 else -> PunchAlarm.snoozeUntil(context, t.id, until)
             }
         }
-        return news.any { !PunchAlarm.isTest(it.id) }
+        return pick != null || news.any { !PunchAlarm.isTest(it.id) }
     }
 }

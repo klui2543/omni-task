@@ -41,8 +41,21 @@ object PunchWatch {
         fun render(): String = "alarm $id $at $until ${shown ?: "-"} ${block.encode()}"
     }
 
-    data class Plan(val items: List<Item> = emptyList(), val snoozeMinutes: Int = PunchClock.DEFAULT_SNOOZE) {
-        fun render(): String = (listOf("snooze $snoozeMinutes") + items.map { it.render() } + items.filter { it.claimed }.map { "claim ${it.id}" }).joinToString("\n")
+    /** A snooze length picked on the watch at [at] (held "เลื่อน", owner 2026-12-23), for the phone to take over. */
+    data class Pick(val minutes: Int, val at: LocalDateTime) {
+        fun render(): String = "pick $minutes $at"
+    }
+
+    fun parsePick(text: String?): Pick? = text.orEmpty().lines().firstNotNullOfOrNull { line ->
+        val f = line.trim().split(' ')
+        if (f.size != 3 || f[0] != "pick") return@firstNotNullOfOrNull null
+        val minutes = f[1].toIntOrNull()?.takeIf { it in 1..PunchClock.MAX_MINUTES } ?: return@firstNotNullOfOrNull null
+        runCatching { Pick(minutes, LocalDateTime.parse(f[2])) }.getOrNull()
+    }
+
+    /** [pickedAt]: when [snoozeMinutes] was last picked, on either device; null when never. */
+    data class Plan(val items: List<Item> = emptyList(), val snoozeMinutes: Int = PunchClock.DEFAULT_SNOOZE, val pickedAt: LocalDateTime? = null) {
+        fun render(): String = (listOf("snooze $snoozeMinutes") + listOfNotNull(pickedAt?.let { "picked $it" }) + items.map { it.render() } + items.filter { it.claimed }.map { "claim ${it.id}" }).joinToString("\n")
 
         /** These alarms as [state] has them now: without the logged ones, a snoozed one at its snooze, one that rang marked so. */
         fun with(state: PunchClock.State): Plan = copy(
@@ -63,14 +76,14 @@ object PunchWatch {
              * The plan to send for the [alarms] the phone just set. When the calendars were not [read] those are the day
              * job's only, so the alarms of the [last] plan stay beside them.
              */
-            fun of(alarms: List<PunchClock.Alarm>, state: PunchClock.State, snoozeMinutes: Int, last: Plan, read: Boolean, now: LocalDateTime): Plan {
+            fun of(alarms: List<PunchClock.Alarm>, state: PunchClock.State, snoozeMinutes: Int, last: Plan, read: Boolean, now: LocalDateTime, pickedAt: LocalDateTime? = null): Plan {
                 val items = alarms.map { a ->
                     val until = if (a.kind == PunchClock.Kind.IN) a.block.end else a.block.end.plusHours(PunchClock.LATE_OUT_HOURS)
                     Item(a.id, a.at, until, null, a.block)
                 }
                 val ids = items.map { it.id }.toSet()
                 val kept = if (read) emptyList() else last.items.filter { it.id !in ids && it.until > now }
-                return Plan(items + kept, snoozeMinutes).with(state)
+                return Plan(items + kept, snoozeMinutes, pickedAt).with(state)
             }
 
             /** Reads [render]'s lines; a line it cannot read is left out. */
@@ -78,18 +91,20 @@ object PunchWatch {
                 var snooze = PunchClock.DEFAULT_SNOOZE
                 val items = ArrayList<Item>()
                 val claimed = HashSet<String>()
+                var pickedAt: LocalDateTime? = null
                 text.orEmpty().lines().forEach { line ->
                     val f = line.trim().split(' ')
                     when {
                         f.size == 2 && f[0] == "snooze" -> snooze = PunchClock.minutes(f[1].toIntOrNull(), PunchClock.DEFAULT_SNOOZE)
                         f.size == 2 && f[0] == "claim" -> claimed += f[1]
+                        f.size == 2 && f[0] == "picked" -> pickedAt = runCatching { LocalDateTime.parse(f[1]) }.getOrNull()
                         f.size == 6 && f[0] == "alarm" -> runCatching {
                             val block = PunchClock.Block.decode(f[5]) ?: return@runCatching
                             items += Item(f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].takeIf { it != "-" }?.let(LocalDateTime::parse), block)
                         }
                     }
                 }
-                return Plan(items.map { it.copy(claimed = it.id in claimed) }, snooze)
+                return Plan(items.map { it.copy(claimed = it.id in claimed) }, snooze, pickedAt)
             }
         }
     }
@@ -123,8 +138,19 @@ object PunchWatch {
         until > now && state.snoozed[t.id].let { it == null || until > it }
     }
 
-    /** What the watch keeps: the phone's last [plan], when each alarm last [rang] here, and the [taps] the phone may not have yet. */
-    data class Watch(val plan: Plan = Plan(), val rang: Map<String, LocalDateTime> = emptyMap(), val taps: List<Tap> = emptyList()) {
+    /**
+     * What the watch keeps: the phone's last [plan], when each alarm last [rang] here, and the [taps] and the snooze
+     * length [pick]ed here that the phone may not have yet.
+     */
+    data class Watch(val plan: Plan = Plan(), val rang: Map<String, LocalDateTime> = emptyMap(), val taps: List<Tap> = emptyList(), val pick: Pick? = null) {
+
+        /** The snooze length in force here. */
+        val snoozeMinutes: Int get() = pick?.minutes ?: plan.snoozeMinutes
+
+        fun picked(minutes: Int, at: LocalDateTime): Watch = copy(pick = Pick(minutes, at))
+
+        /** What the phone has to hear. */
+        fun outbox(): String = (taps.map { it.render() } + listOfNotNull(pick?.render())).joinToString("\n")
 
         /**
          * When alarm [i] rings here next; null when it does not. The phone's ring now waiting for a tap, its next one and
@@ -138,7 +164,7 @@ object PunchWatch {
             val until = tap?.until?.takeUnless { i.shown == null && i.at > it }
             val last = rang[i.id]
             val moved = last != null && i.shown == null && i.at > last.plusSeconds(SKEW_SECONDS)
-            val again = last?.takeIf { (asks(i) || tap != null) && !moved }?.let { PunchClock.againAt(i.id, it, asks(i), plan.snoozeMinutes) }
+            val again = last?.takeIf { (asks(i) || tap != null) && !moved }?.let { PunchClock.againAt(i.id, it, asks(i), snoozeMinutes) }
                 ?.takeIf { i.id.startsWith("punch-in-") && it < i.block.start.plusMinutes(GO_ON_MINUTES) }
             return listOfNotNull(i.shown, i.at, until, again)
                 .filter { until == null || it >= until }
@@ -173,7 +199,13 @@ object PunchWatch {
         /** A new plan from the phone. A tap on an alarm it no longer has, or has as tapped, has done its work. */
         fun received(plan: Plan): Watch {
             val ids = plan.items.map { it.id }.toSet()
-            return Watch(plan, rang.filterKeys { it in ids }, taps.filter { t -> t.id in ids && plan.items.none { it.id == t.id && it.shown == null && it.at == t.until && it.claimed == t.claim } })
+            return Watch(
+                plan,
+                rang.filterKeys { it in ids },
+                taps.filter { t -> t.id in ids && plan.items.none { it.id == t.id && it.shown == null && it.at == t.until && it.claimed == t.claim } },
+                // The phone has a pick as late as this one, so it has heard it, or picked again since.
+                pick?.takeIf { p -> plan.pickedAt.let { it == null || p.at > it } },
+            )
         }
 
         /** Whether alarm [id], ringing here, is over: tapped here, or logged, snoozed or moved on the phone. */
@@ -186,7 +218,7 @@ object PunchWatch {
         }
 
         fun render(): String =
-            (listOf(plan.render()) + rang.map { (id, at) -> "rang $id $at" } + taps.map { it.render() }).joinToString("\n")
+            (listOf(plan.render()) + rang.map { (id, at) -> "rang $id $at" } + taps.map { it.render() } + listOfNotNull(pick?.render())).joinToString("\n")
 
         companion object {
             fun parse(text: String?): Watch {
@@ -194,7 +226,7 @@ object PunchWatch {
                     val f = line.trim().split(' ')
                     if (f.size != 3 || f[0] != "rang") null else runCatching { f[1] to LocalDateTime.parse(f[2]) }.getOrNull()
                 }.toMap()
-                return Watch(Plan.parse(text), rang, parseTaps(text))
+                return Watch(Plan.parse(text), rang, parseTaps(text), parsePick(text))
             }
         }
     }
