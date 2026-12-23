@@ -15,7 +15,8 @@ import kotlinx.datetime.LocalDateTime
 /**
  * Reads what the free time view is made from ([FreeTime]), the one way for the home screen widget and the secretary
  * page's panel, so both say the same: the calendars as the punch clock reads them ([Scheduler.readPunch], shift
- * calendars included even when switched off in Omni's list), and the wake and bed times of the profile note.
+ * calendars included even when switched off in Omni's list), the wake and bed times of the profile note, and the sleeps the watch
+ * recorded ([RunLogSync.sleeps]).
  */
 object FreeTimeSource {
     private const val TAG = "FreeTime"
@@ -40,7 +41,7 @@ object FreeTimeSource {
         val input = Scheduler.readPunch(context, now, (last.toEpochDays() - today.toEpochDays()) + 2L, from, strict = true)
         if (!input.read) return Read.NoCalendar
         val memory = DayFill.decode(context.getSharedPreferences(DayFillMode.PREFS, Context.MODE_PRIVATE).getString(DayFillMode.MEMORY, null)) ?: DayFill.Memory()
-        val inp = DayFill.Input(emptyList(), input.events, profile(context, input.profile), input.facts, now, memory)
+        val inp = DayFill.Input(emptyList(), input.events, profile(context, input.profile), input.facts, now, memory, sleeps = RunLogSync.sleeps(context))
         return Read.Ok(FreeTime.days(inp, today, last), noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS)
     }
 

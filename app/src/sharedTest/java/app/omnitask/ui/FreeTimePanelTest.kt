@@ -53,7 +53,7 @@ class FreeTimePanelTest {
         open.value = true
         show()
         repeat(4) { rule.onNodeWithContentDescription("ถัดไป").performClick(); rule.waitForIdle() }
-        assertTrue(shown("เสาร์ 26 ธ.ค.") && shown("13:30 ถึง 19:00") && shown("นอนชดเชย (เดา)"))
+        assertTrue(shown("เสาร์ 26 ธ.ค.") && shown("13:30 ถึง 19:00") && shown("นอนชดเชย (จากนาฬิกา)"))
         // The key: only what the bar shows.
         assertTrue(shown("นอนชดเชย") && shown("ช่วงผ่อน"))
         assertFalse(shown("งานประจำ"))

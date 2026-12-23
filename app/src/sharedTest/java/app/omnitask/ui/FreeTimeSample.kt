@@ -5,6 +5,7 @@ import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.Profile
 import app.omnitask.model.RealDay
+import app.omnitask.model.SleepSession
 import app.omnitask.notify.CalendarEvent
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -24,7 +25,11 @@ object FreeTimeSample {
         val facts = RealDay.Facts(
             job = RealDay.Job.WEEKDAYS, daysOff = mapOf(LocalDate.parse("2026-12-31") to "วันสิ้นปี", LocalDate.parse("2027-01-01") to "วันขึ้นปีใหม่"), shiftCalendars = setOf(7L),
         )
-        val input = DayFill.Input(emptyList(), shifts + dentist, Profile(wake = LocalTime(7, 0), sleep = LocalTime(22, 30)), facts, now)
+        val input = DayFill.Input(
+            emptyList(), shifts + dentist, Profile(wake = LocalTime(7, 0), sleep = LocalTime(22, 30)), facts, now,
+            // As the watch would have it once Saturday's catch-up sleep is over, so the day view has one to draw.
+            sleeps = listOf(SleepSession(LocalDateTime.parse("2026-12-26T09:30"), LocalDateTime.parse("2026-12-26T13:30"))),
+        )
         return FreeTimeSource.Read.Ok(FreeTime.days(input, now.date, LocalDate.parse("2027-01-31")), noHolidays = false)
     }
 }

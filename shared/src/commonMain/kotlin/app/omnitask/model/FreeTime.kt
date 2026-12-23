@@ -9,8 +9,8 @@ import app.omnitask.time.*
  * The owner's free time (owner, 2026-12-22: "how much free time I have and when"), for the home screen widget and the
  * panel on top of the secretary page, so both always say the same. Each day starts from the day plan's own frame
  * ([DayFill.frame]: wake, bedtime, the early night before a night shift, the day job, the shifts) on the profile's
- * hours, and adds what only this view needs: the sleep after a night shift on a day off (a guess, said as one), and
- * which days the shift calendar has not reached. It only reads; nothing is written to the calendar or the notes.
+ * hours, and adds what only this view needs: the sleep after a night shift as the watch recorded it (never guessed:
+ * owner, 2026-12-23, "better to not guess my sleep time"), and which days the shift calendar has not reached. It only reads; nothing is written to the calendar or the notes.
  */
 object FreeTime {
 
@@ -66,9 +66,8 @@ object FreeTime {
     /** Hours of a shift with no times in the calendar, and of a day away. */
     private const val UNTIMED_FROM = 8 * 60 + 30
     private const val UNTIMED_TO = 21 * 60 + 30
-    /** After a night shift on a day off: home an hour later, then four hours of sleep (after รอบ 3, 09:30 to 13:30). */
-    private const val HOME_AFTER = 60
-    private const val NAP = 4 * 60
+    /** A sleep that starts later than this after a night shift is the next night's. */
+    private const val CATCH_UP_BY = 18 * 60
     private const val SHIFT_END = 8 * 60 + 30
     /** The bars of the day and week views. */
     const val BAR_FROM = 8 * 60
@@ -78,13 +77,13 @@ object FreeTime {
     private const val DAY = 24 * 60
     private const val NEXT_NOON = DAY + 12 * 60
 
-    /** The days from [from] to [to], both counted. [inp]'s watch sleeps are not used: the widget cannot read them. */
+    /** The days from [from] to [to], both counted. [inp]'s watch sleeps only fill the mornings after a night shift: wake and bed stay the profile's. */
     fun days(inp: DayFill.Input, from: LocalDate, to: LocalDate): List<Day> {
         val plain = DayFill.Input(emptyList(), inp.events, inp.profile, inp.facts, inp.now, inp.memory)
         val posted = RealDay.posted(inp.events.filter { !it.allDay || untimedShift(it, inp) }, inp.profile, inp.facts)
         // A shift calendar with nothing in it was not read, or has nothing posted yet: not a month without shifts.
         val nothingPosted = posted.last == null && (inp.facts.shiftCalendars - inp.facts.othersCalendars).isNotEmpty()
-        return generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.map { day(it, plain, !nothingPosted && posted.covers(it)) }.toList()
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.map { day(it, plain, inp.sleeps.orEmpty(), !nothingPosted && posted.covers(it)) }.toList()
     }
 
     /**
@@ -94,7 +93,7 @@ object FreeTime {
     private fun untimedShift(e: CalendarEvent, inp: DayFill.Input) = e.allDay && !inp.facts.isOthers(e) &&
         (e.calendarId in inp.facts.shiftCalendars || inp.profile.shiftWords.any { it.isNotBlank() && e.title.trim().startsWith(it, ignoreCase = true) })
 
-    private fun day(date: LocalDate, inp: DayFill.Input, posted: Boolean): Day {
+    private fun day(date: LocalDate, inp: DayFill.Input, sleeps: List<SleepSession>, posted: Boolean): Day {
         val fr = DayFill.frame(date, inp)
         val afterNight = fr.mode == DayFill.Mode.AFTER_NIGHT
         val away = if (LookAhead.away(date, inp)) fr.allDay.firstOrNull { RealDay.isDayAway(it, inp.facts) }?.title?.trim() ?: tr("ไม่อยู่บ้าน", "Away") else null
@@ -111,11 +110,12 @@ object FreeTime {
                 add(Block(DayFill.minutesOf(e.begin, date), DayFill.minutesOf(e.end, date), kind, if (kind == Kind.SHIFT) RealDay.nameOf(e, inp.profile, inp.facts) else e.title))
             }
         }
-        val nap = if (!afterNight || fr.job || away != null) null else {
+        val slept = if (!afterNight || away != null) emptyList() else {
             // The night shift that ended this morning; one with no hours is taken to end when รอบ 3 does.
             val ended = taking.filter { RealDay.isNight(it, inp.profile, inp.facts) && it.begin < date.atTime(RealDay.NIGHT_END) && it.end.date == date }
                 .maxOfOrNull { DayFill.minutesOf(it.end, date) } ?: SHIFT_END
-            Span(ended + HOME_AFTER, ended + HOME_AFTER + NAP)
+            sleeps.map { Span(DayFill.minutesOf(it.start, date), DayFill.minutesOf(it.end, date)) }
+                .filter { it.to > ended && it.from < CATCH_UP_BY && it.len > 0 }
         }
 
         // Nobody goes to bed before the day's last shift or event is over (past midnight for one that runs on; one that
@@ -125,13 +125,13 @@ object FreeTime {
         fun fill(from: Int, to: Int, kind: Kind) { for (m in maxOf(0, from) until minOf(DAY, to)) at[m] = kind }
         if (away == null) {
             // The morning before the day job is getting ready, not free time.
-            val start = maxOf(fr.start, if (fr.job) DayFill.minutesOf(date.atTime(inp.facts.job!!.from), date) else 0, nap?.to ?: 0)
+            val start = maxOf(fr.start, if (fr.job) DayFill.minutesOf(date.atTime(inp.facts.job!!.from), date) else 0)
             fill(start, fr.end, Kind.FREE)
             fr.busy.forEach { (a, b) -> clear(at, a, b) }
             // A shift with no hours could be any of them: none of the day is told as free.
             if (blocks.any { it.allDay }) clear(at, 0, DAY)
         }
-        if (nap != null) fill(nap.from, nap.to, Kind.NAP)
+        slept.forEach { fill(it.from, it.to, Kind.NAP) }
         listOf(Kind.JOB, Kind.EVENT, Kind.SHIFT).forEach { k -> blocks.filter { it.kind == k }.forEach { fill(it.from, it.to, k) } }
 
         val pieces = runs(at).map { if (it.kind == Kind.FREE && it.to - it.from < MIN_FREE) it.copy(kind = Kind.REST) else it }
@@ -232,7 +232,7 @@ object FreeTime {
             Kind.JOB -> tr("ทำงานถึง $to", "At work until $to")
             Kind.SHIFT -> tr("อยู่เวรถึง $to", "On shift until $to")
             Kind.EVENT -> tr("มีนัดถึง $to", "Busy until $to")
-            Kind.NAP -> tr("ควรได้นอนถึง $to (เดา)", "Sleep until $to (a guess)")
+            Kind.NAP -> tr("นอนถึง $to", "Asleep until $to")
             Kind.SLEEP -> tr("เวลานอน", "Time to sleep")
             Kind.REST, Kind.PAST -> tr("ช่วงผ่อนถึง $to", "Winding down until $to")
         }

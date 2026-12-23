@@ -155,7 +155,7 @@ private fun color(kind: Kind): Color = when (kind) {
     Kind.REST, Kind.SLEEP, Kind.PAST -> C.freeTime.rest
 }
 
-/** A stretch in its colour; the guessed sleep is striped, so it does not read as something in the calendar. */
+/** A stretch in its colour; the watch's sleep is striped, so it does not read as something in the calendar. */
 @Composable
 private fun Fill(kind: Kind, modifier: Modifier) {
     if (kind != Kind.NAP) { Box(modifier.background(color(kind))); return }
@@ -305,10 +305,10 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
     Bar(FreeTime.bar(d))
     Ends(DayFill.hm(FreeTime.BAR_FROM), DayFill.hm((FreeTime.BAR_FROM + FreeTime.BAR_TO) / 2), DayFill.hm(FreeTime.BAR_TO))
     Key(listOf(d))
-    // The day in order: what takes time, the guessed sleep, the free stretches and bedtime.
+    // The day in order: what takes time, the watch's sleep, the free stretches and bedtime.
     val rows = buildList<Triple<Int, Int, @Composable () -> Unit>> {
         d.blocks.forEach { b -> add(Triple(b.from, b.to) { Line(if (b.allDay) tr("ทั้งวัน", "All day") else span(FreeTime.Span(b.from, b.to)), b.title) }) }
-        d.nap?.let { add(Triple(it.from, it.to) { Line(span(it), tr("นอนชดเชย (เดา)", "Catch-up sleep (a guess)")) }) }
+        d.nap?.let { add(Triple(it.from, it.to) { Line(span(it), tr("นอนชดเชย (จากนาฬิกา)", "Catch-up sleep (from the watch)")) }) }
         d.free.forEach { s -> add(Triple(s.from, s.to) { FreeSlot(d, s) }) }
         if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }

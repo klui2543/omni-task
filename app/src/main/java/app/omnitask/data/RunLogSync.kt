@@ -20,6 +20,9 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import app.omnitask.model.RunLog
+import app.omnitask.model.SleepSession
+import app.omnitask.widget.FreeTimeWidget
+import kotlinx.datetime.LocalDateTime
 import app.omnitask.model.WatchRun
 import app.omnitask.model.WatchSleep
 import app.omnitask.model.tr
@@ -51,6 +54,9 @@ object RunLogSync {
     /** When the last whole read was written, epoch millis. */
     private const val DONE = "done"
     private const val TRIED = "tried"
+    private const val SLEEPS = "sleeps"
+    /** Sleeps kept on the phone for the free time view, which only asks about the last few mornings. */
+    private const val KEPT_DAYS = 4L
     /** At most this often with the app closed, and on opening it. */
     private const val EVERY_MS = 3 * 3_600_000L - 10 * 60_000L
     private const val OPEN_MS = 30 * 60_000L
@@ -111,6 +117,24 @@ object RunLogSync {
         failure = null
         runs = null
         load(context)
+    }
+
+    /** The watch's sleeps as last read, for the free time view; none while the switch is off or nothing was read. */
+    fun sleeps(context: Context): List<SleepSession> {
+        val p = prefs(context)
+        if (!p.getBoolean(ON, false)) return emptyList()
+        return p.getString(SLEEPS, null).orEmpty().lines().mapNotNull { line ->
+            runCatching { line.split(' ').let { (a, b) -> SleepSession(LocalDateTime.parse(a), LocalDateTime.parse(b)) } }.getOrNull()
+        }
+    }
+
+    /** True when what is kept has changed. */
+    private fun keep(context: Context, sleeps: List<WatchSleep>): Boolean {
+        val since = LocalDate.now().minusDays(KEPT_DAYS)
+        val text = sleeps.filter { it.end.date >= since }.sortedBy { it.start }.joinToString("\n") { "${it.start} ${it.end}" }
+        if (text == prefs(context).getString(SLEEPS, "")) return false
+        prefs(context).edit().putString(SLEEPS, text).apply()
+        return true
     }
 
     fun doneAt(context: Context): Long? = prefs(context).getLong(DONE, 0L).takeIf { it > 0 }
@@ -196,14 +220,15 @@ object RunLogSync {
                     if (may(StepsCadenceRecord::class)) sum[StepsCadenceRecord.RATE_AVG]?.roundToInt() else null,
                 )
             }
-        // The first day may have lost the sleep that began before the read: its sum would be short.
-        val sleep = if (!may(SleepSessionRecord::class)) emptyMap() else RunLog.sleepByDay(
+        val sessions = if (!may(SleepSessionRecord::class)) emptyList() else
             all(client, SleepSessionRecord::class, range).map { s ->
                 val awake = s.stages.filter { it.stage in AWAKE }
                     .sumOf { Duration.between(it.startTime, it.endTime).seconds } / 60
                 WatchSleep(local(s.startTime, s.startZoneOffset), local(s.endTime, s.startZoneOffset), awake.toInt())
-            },
-        ).filterKeys { it > from }
+            }
+        if (keep(context, sessions)) FreeTimeWidget.refresh(context)
+        // The first day may have lost the sleep that began before the read: its sum would be short.
+        val sleep = RunLog.sleepByDay(sessions).filterKeys { it > from }
         val resting = if (!may(RestingHeartRateRecord::class)) emptyMap() else
             all(client, RestingHeartRateRecord::class, range).sortedBy { it.time }.associate { local(it.time, it.zoneOffset).date to it.beatsPerMinute.toInt() }
 
