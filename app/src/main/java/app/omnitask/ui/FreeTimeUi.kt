@@ -86,7 +86,7 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
     LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
-    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner)
+    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it; if (!it) vm.freeAsks = false }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner)
 }
 
 /** The strip and the panel for [read] at [now]; apart from the view model, so tests can draw it. */
@@ -467,7 +467,7 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolea
         deep.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
         if (partner) FreeTime.togetherDays(days).firstOrNull().let {
             // None so far on days whose shifts are still to come is not "none": the note under the box says why.
-            if (it != null || days.all { d -> d.posted && !d.unsure }) Together(
+            if (it != null || days.all { d -> d.posted && !(d.unsure && d.free.isNotEmpty()) }) Together(
                 if (it == null) tr("ไม่มีช่วงว่างตรงกับแฟน", "No free time shared with your partner")
                 else tr("ว่างตรงกับแฟนมากสุด ${name(it)} รวม ${FreeTime.dur(it.bothTotal)}", "Most time with your partner ${name(it)}, ${FreeTime.dur(it.bothTotal)}"),
             )
@@ -517,7 +517,7 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
         }
         if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
         if (partner) FreeTime.togetherDays(days).size.let {
-            if (it > 0 || days.all { d -> d.posted && !d.unsure }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
+            if (it > 0 || days.all { d -> d.posted && !(d.unsure && d.free.isNotEmpty()) }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
         }
     }
     m.unknownFrom?.let { NotPostedFrom(it) }

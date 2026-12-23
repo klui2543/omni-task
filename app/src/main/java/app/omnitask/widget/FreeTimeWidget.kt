@@ -137,7 +137,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         val today = fitting(all, left)
         left -= today.sumOf { it.height.toDouble() }.toFloat() + HEADING
         // Tomorrow follows only a whole list of today, an empty one too: past bedtime it is all there is to tell.
-        val next = if (small || tomorrow == null || today.lastOrNull() !== all.lastOrNull()) emptyList() else fitting(lines(tomorrow), left)
+        val next = if (small || tomorrow == null || today.lastOrNull() !== all.lastOrNull()) emptyList() else fitting(lines(tomorrow, bed = !ask), left)
         if (today.isEmpty() && next.isEmpty()) Spacer(GlanceModifier.defaultWeight())
         if (bar.isNotEmpty()) Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
             Bar(bar, width, if (small) 20f else 24f)
@@ -189,8 +189,8 @@ class FreeTimeWidget : GlanceAppWidget() {
         return if (cut.isEmpty()) cut else cut + Line("", tr("อีก $more รายการ", "$more more"), "", Kind.REST)
     }
 
-    /** What is left of [d] in order: what takes time, the free stretches, bedtime. */
-    private fun lines(d: FreeTime.Day): List<Line> {
+    /** What is left of [d] in order: what takes time, the free stretches, and with [bed] bedtime (tomorrow's gives way to the question). */
+    private fun lines(d: FreeTime.Day, bed: Boolean = true): List<Line> {
         fun span(a: Int, b: Int) = DayFill.hm(a) + tr(" ถึง ", " to ") + DayFill.hm(b)
         val rows = d.blocks.filter { it.to > d.gone }.map { it.from to Line(if (it.allDay) tr("ทั้งวัน", "All day") else span(it.from, it.to), it.title, "", it.kind) } +
             d.pieces.filter { it.kind == Kind.NAP && it.to > d.gone }.map { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (จากนาฬิกา)", "Sleep (from the watch)"), "", Kind.NAP) } +
@@ -200,7 +200,7 @@ class FreeTimeWidget : GlanceAppWidget() {
                 val theirs = if (d.unsure) listOf(tr("แฟน: ยังไม่แน่ใจ", "Partner: not sure yet")) else emptyList()
                 f.from to Line(span(f.from, f.to), FreeTime.name(Kind.FREE), FreeTime.dur(f.len), Kind.FREE, both.take(3) + theirs)
             } +
-            listOfNotNull(if (d.bedKnown && d.bed > d.gone) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", Kind.REST) else null)
+            listOfNotNull(if (bed && d.bedKnown && d.bed > d.gone) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", Kind.REST) else null)
         return rows.sortedBy { it.first }.map { it.second }
     }
 

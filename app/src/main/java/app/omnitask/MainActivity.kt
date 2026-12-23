@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
             ACTION_FREE, ACTION_FREE_ASKS -> {
                 viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
                 viewModel.freeOpen = true
-                if (intent.getStringExtra(EXTRA_ACTION) == ACTION_FREE_ASKS) viewModel.freeAsks = true
+                viewModel.freeAsks = intent.getStringExtra(EXTRA_ACTION) == ACTION_FREE_ASKS
             }
             ACTION_STUCK -> viewModel.requestStuck(true)
             ACTION_CALENDAR -> viewModel.requestCalendar(
