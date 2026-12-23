@@ -281,9 +281,10 @@ object PunchAlarm {
 
     /** Takes the notification down, which stops its vibration, stops the alarm vibration for it, and closes the full screen showing it. */
     fun cancel(context: Context, id: String) {
-        NotificationManagerCompat.from(context).cancel(tag(id), id.hashCode())
         letGo()
+        // First, so a vibration about to start ([buzzInstead]) cannot put the notification back up after it is taken down.
         quiet(id)
+        NotificationManagerCompat.from(context).cancel(tag(id), id.hashCode())
         closed.tryEmit(id)
     }
 
