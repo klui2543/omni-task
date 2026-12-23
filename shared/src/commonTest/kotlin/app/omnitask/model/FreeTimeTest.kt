@@ -119,6 +119,20 @@ class FreeTimeTest {
     }
 
     @Test
+    fun besideTheHeadlineTodayGoesUnsaid() {
+        fun at(s: String) = FreeTime.side(assertNotNull(FreeTime.now(days(), LocalDateTime.parse(s))))
+        assertEquals(FreeTime.Side("เหลือ", null, "7 ชม.", null), at("2026-12-22T17:00"))
+        assertEquals(FreeTime.Side("ว่างอีกที", "16:45", "นาน 7 ชม. 15 น.", null), at("2026-12-22T12:00"))
+    }
+
+    @Test
+    fun besideTheHeadlineAnotherDayIsNamed() {
+        val all = days(input(shifts + timed(ownCal, "ค่าย", "2027-01-15T18:00", "2027-01-17T11:00")))
+        val now = assertNotNull(FreeTime.now(all.filter { it.date >= d("2027-01-16") }, LocalDateTime.parse("2027-01-16T09:00")))
+        assertEquals("ว่างอีกที พรุ่งนี้", assertNotNull(FreeTime.side(now)).lead)
+    }
+
+    @Test
     fun aShiftPastMidnightTellsItsRealEnd() {
         val all = days(input(shifts + timed(shiftCal, "O9 รอบ 2", "2027-01-12T21:30", "2027-01-13T02:30") + timed(shiftCal, "ต่อเวร", "2027-01-13T02:30", "2027-01-13T08:30")))
         fun at(s: String) = assertNotNull(FreeTime.now(all.filter { it.date >= LocalDateTime.parse(s).date }, LocalDateTime.parse(s)))
