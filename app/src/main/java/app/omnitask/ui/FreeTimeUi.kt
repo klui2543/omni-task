@@ -57,7 +57,6 @@ import app.omnitask.data.FreeTimeSource
 import app.omnitask.data.FreeTimeSource.Partner
 import app.omnitask.data.RunLogSync
 import app.omnitask.model.Countdown
-import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.FreeTime.Fit
 import app.omnitask.model.FreeTime.Kind
@@ -141,11 +140,11 @@ private fun Strip(n: FreeTime.Now, open: Boolean, modifier: Modifier, onClick: (
         }
         val bar = n.bar
         if (!open && !typing && bar.isNotEmpty()) {
-            Bar(bar, labelRest = true)
-            Ends(DayFill.hm(bar.first().from), DayFill.hm(bar.last().to))
-            // A stretch too short for its word gets its name here, so no colour is left to guess.
+            Bar(bar)
+            Ends(FreeTime.hm(bar.first().from), FreeTime.hm(bar.last().to))
+            // A stretch without its word in it gets its name here, so no colour is left to guess.
             val whole = bar.sumOf { it.to - it.from }
-            val told = bar.filter { fits(it, whole) }.map { it.kind }.toSet()
+            val told = bar.filter { fits(it, whole) && FreeTime.short(it.kind).isNotEmpty() }.map { it.kind }.toSet()
             val untold = bar.map { it.kind }.distinct() - told
             if (untold.isNotEmpty()) Marks { untold.forEach { k -> Mark({ Fill(k, it) }, FreeTime.name(k)) } }
         }
@@ -163,7 +162,7 @@ private fun color(kind: Kind): Color = when (kind) {
     Kind.SHIFT -> C.freeTime.shift
     Kind.EVENT -> C.freeTime.event
     Kind.NAP -> C.freeTime.nap
-    Kind.REST, Kind.SLEEP, Kind.PAST -> C.freeTime.rest
+    Kind.REST, Kind.NIGHT, Kind.PAST -> C.freeTime.rest
 }
 
 /** A stretch in its colour; the watch's sleep is striped, so it does not read as something in the calendar. */
@@ -217,13 +216,13 @@ private fun fits(p: FreeTime.Piece, whole: Int) = (p.to - p.from) * 100 >= whole
 
 /** A day as one bar; a stretch says what it is when the word fits. */
 @Composable
-private fun Bar(pieces: List<FreeTime.Piece>, modifier: Modifier = Modifier, height: Int = 26, labelRest: Boolean = false) {
+private fun Bar(pieces: List<FreeTime.Piece>, modifier: Modifier = Modifier, height: Int = 26) {
     Row(modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(7.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         val whole = pieces.sumOf { it.to - it.from }
         pieces.forEach { p ->
             Box(Modifier.weight((p.to - p.from).toFloat()).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Fill(p.kind, Modifier.fillMaxSize())
-                val label = if (p.kind == Kind.REST && !labelRest) "" else FreeTime.short(p.kind)
+                val label = FreeTime.short(p.kind)
                 if (label.isNotEmpty() && fits(p, whole)) Text(
                     label, color = if (p.kind == Kind.FREE) C.freeTime.onFree else C.freeTime.on, fontSize = TS.micro, maxLines = 1,
                     fontWeight = if (p.kind == Kind.FREE) FontWeight.SemiBold else FontWeight.Normal,
@@ -252,7 +251,7 @@ private fun Key(days: List<FreeTime.Day>) {
         listOf(Kind.FREE, Kind.JOB, Kind.SHIFT, Kind.NAP, Kind.EVENT).filter { it in shown }.forEach { k -> Mark({ Fill(k, it) }, FreeTime.name(k)) }
         // One grey for both.
         val rest = when {
-            Kind.PAST in shown && Kind.REST in shown -> tr("ผ่านแล้ว หรือช่วงผ่อน", "Past, or winding down")
+            Kind.PAST in shown && Kind.REST in shown -> tr("ผ่านแล้ว หรือไม่นับว่าง", "Past, or not counted as free")
             Kind.PAST in shown -> FreeTime.name(Kind.PAST)
             else -> FreeTime.name(Kind.REST)
         }
@@ -381,7 +380,7 @@ private fun color(fit: Fit): Color = when (fit) {
     Fit.UNKNOWN -> C.amber
 }
 
-private fun span(s: FreeTime.Span) = DayFill.hm(s.from) + tr(" ถึง ", " to ") + DayFill.hm(s.to)
+private fun span(s: FreeTime.Span) = FreeTime.hm(s.from) + tr(" ถึง ", " to ") + FreeTime.hm(s.to)
 
 @Composable
 private fun NotPosted(d: LocalDate) = Note(tr("ตารางเวรของวันที่ ${FreeTime.dateName(d)} ยังไม่ออก ตัวเลขยังไม่รวมเวร", "The shifts for ${FreeTime.dateName(d)} are not posted yet, so they are not counted"))
@@ -403,14 +402,13 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
     )
     if (!d.posted) NotPosted(d.date)
     DayBar(d)
-    Ends(DayFill.hm(FreeTime.BAR_FROM), DayFill.hm((FreeTime.BAR_FROM + FreeTime.BAR_TO) / 2), DayFill.hm(FreeTime.BAR_TO))
+    Ends(FreeTime.hm(FreeTime.BAR_FROM), FreeTime.hm((FreeTime.BAR_FROM + FreeTime.BAR_TO) / 2), FreeTime.hm(FreeTime.BAR_TO))
     Key(listOf(d))
-    // The day in order: what takes time, the watch's sleep, the free stretches and bedtime.
+    // The day in order: what takes time, the watch's sleep and the free stretches.
     val rows = buildList<Triple<Int, Int, @Composable () -> Unit>> {
         d.blocks.forEach { b -> add(Triple(b.from, b.to) { Line(if (b.allDay) tr("ทั้งวัน", "All day") else span(FreeTime.Span(b.from, b.to)), b.title) }) }
         d.pieces.filter { it.kind == FreeTime.Kind.NAP }.forEach { p -> add(Triple(p.from, p.to) { Line(span(FreeTime.Span(p.from, p.to)), tr("นอนชดเชย (จากนาฬิกา)", "Catch-up sleep (from the watch)")) }) }
         d.free.forEach { s -> add(Triple(s.from, s.to) { FreeSlot(d, s) }) }
-        if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { rows.forEach { it.third() } }
     // What takes nothing off is told apart from what does ([FreeSlot]).

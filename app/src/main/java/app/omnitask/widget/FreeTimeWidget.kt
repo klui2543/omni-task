@@ -41,7 +41,6 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import app.omnitask.MainActivity
 import app.omnitask.data.FreeTimeSource
 import app.omnitask.model.Appearance
-import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.FreeTime.Kind
 import app.omnitask.model.Lang
@@ -58,7 +57,7 @@ import kotlinx.datetime.LocalDateTime
 
 /**
  * "ตอนนี้ว่างไหม" on the home screen (owner's pick 1, 2026-12-22): free until when and how much of it is left, or when
- * it is free again, over a bar of the time to bed. The big line is a clock time, so it stays right until it changes,
+ * it is free again, over a bar of the time to midnight. The big line is a clock time, so it stays right until it changes,
  * and then the widget is redrawn ([nextChange]); what is left is as of the time in its head. A tap opens the free time
  * panel in the app. The numbers are the panel's ([FreeTimeSource]). Drawn in the app ([LiveWidgets]).
  */
@@ -136,16 +135,16 @@ class FreeTimeWidget : GlanceAppWidget() {
         val all = if (small) emptyList() else lines(rest)
         val today = fitting(all, left)
         left -= today.sumOf { it.height.toDouble() }.toFloat() + HEADING
-        // Tomorrow follows only a whole list of today, an empty one too: past bedtime it is all there is to tell.
-        val next = if (small || tomorrow == null || today.lastOrNull() !== all.lastOrNull()) emptyList() else fitting(lines(tomorrow, bed = !ask), left)
+        // Tomorrow follows only a whole list of today, an empty one too: late at night it is all there is to tell.
+        val next = if (small || tomorrow == null || today.lastOrNull() !== all.lastOrNull()) emptyList() else fitting(lines(tomorrow), left)
         if (today.isEmpty() && next.isEmpty()) Spacer(GlanceModifier.defaultWeight())
         if (bar.isNotEmpty()) Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
             Bar(bar, width, if (small) 20f else 24f)
             if (pink) BothLine(rest.both, bar.first().from, bar.last().to, width)
             Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp)) {
-                Label(DayFill.hm(bar.first().from), cp { it.muted }, 12.sp)
+                Label(FreeTime.hm(bar.first().from), cp { it.muted }, 12.sp)
                 Spacer(GlanceModifier.defaultWeight())
-                Label(DayFill.hm(bar.last().to), cp { it.muted }, 12.sp)
+                Label(FreeTime.hm(bar.last().to), cp { it.muted }, 12.sp)
             }
         }
         if (today.isNotEmpty()) Column(GlanceModifier.fillMaxWidth()) { today.forEach { DayLine(it) } }
@@ -189,9 +188,9 @@ class FreeTimeWidget : GlanceAppWidget() {
         return if (cut.isEmpty()) cut else cut + Line("", tr("อีก $more รายการ", "$more more"), "", Kind.REST)
     }
 
-    /** What is left of [d] in order: what takes time, the free stretches, and with [bed] bedtime (tomorrow's gives way to the question). */
-    private fun lines(d: FreeTime.Day, bed: Boolean = true): List<Line> {
-        fun span(a: Int, b: Int) = DayFill.hm(a) + tr(" ถึง ", " to ") + DayFill.hm(b)
+    /** What is left of [d] in order: what takes time, the free stretches. */
+    private fun lines(d: FreeTime.Day): List<Line> {
+        fun span(a: Int, b: Int) = FreeTime.hm(a) + tr(" ถึง ", " to ") + FreeTime.hm(b)
         val rows = d.blocks.filter { it.to > d.gone }.map { it.from to Line(if (it.allDay) tr("ทั้งวัน", "All day") else span(it.from, it.to), it.title, "", it.kind) } +
             d.pieces.filter { it.kind == Kind.NAP && it.to > d.gone }.map { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (จากนาฬิกา)", "Sleep (from the watch)"), "", Kind.NAP) } +
             d.free.map { f ->
@@ -199,8 +198,7 @@ class FreeTimeWidget : GlanceAppWidget() {
                 // No pink line on a day still to be answered about: said, as the panel does.
                 val theirs = if (d.unsure) listOf(tr("แฟน: ยังไม่แน่ใจ", "Partner: not sure yet")) else emptyList()
                 f.from to Line(span(f.from, f.to), FreeTime.name(Kind.FREE), FreeTime.dur(f.len), Kind.FREE, both.take(3) + theirs)
-            } +
-            listOfNotNull(if (bed && d.bedKnown && d.bed > d.gone) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", Kind.REST) else null)
+            }
         return rows.sortedBy { it.first }.map { it.second }
     }
 
@@ -264,7 +262,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         Kind.SHIFT -> p.freeTime.shift
         Kind.EVENT -> p.freeTime.event
         Kind.NAP -> p.freeTime.nap
-        Kind.REST, Kind.SLEEP, Kind.PAST -> p.freeTime.rest
+        Kind.REST, Kind.NIGHT, Kind.PAST -> p.freeTime.rest
     }
 
     companion object {

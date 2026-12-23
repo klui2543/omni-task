@@ -40,12 +40,13 @@ class FreeTimePanelTest {
     @Test
     fun theStripOpensAndFolds() {
         show()
-        rule.onNodeWithText("ว่างถึง 20:30").assertIsDisplayed()
-        assertTrue(shown("เหลือ 3 ชม. 30 น."))
+        rule.onNodeWithText("ว่างถึง 24:00").assertIsDisplayed()
+        assertTrue(shown("เหลือ 7 ชม."))
         assertFalse(shown("สัปดาห์"))
         rule.onNodeWithText("ดูเพิ่ม").performClick()
         rule.waitForIdle()
-        assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 20:30") && shown("งานเบาหรือพัก") && shown("เข้านอน"))
+        assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 24:00") && shown("งานเบาหรือพัก"))
+        assertFalse("no bedtime is told", shown("นอน") || shown("ผ่อน"))
         assertFalse("the two buttons the owner took out", shown("ใส่งาน") || shown("กันไว้พัก"))
         rule.onNodeWithText("พับ").performScrollTo().performClick()
         rule.waitForIdle()
@@ -57,9 +58,9 @@ class FreeTimePanelTest {
         open.value = true
         show()
         repeat(4) { rule.onNodeWithContentDescription("ถัดไป").performClick(); rule.waitForIdle() }
-        assertTrue(shown("เสาร์ 26 ธ.ค.") && shown("13:30 ถึง 19:00") && shown("นอนชดเชย (จากนาฬิกา)"))
+        assertTrue(shown("เสาร์ 26 ธ.ค.") && shown("13:30 ถึง 24:00") && shown("นอนชดเชย (จากนาฬิกา)"))
         // The key: only what the bar shows.
-        assertTrue(shown("นอนชดเชย") && shown("ช่วงผ่อน"))
+        assertTrue(shown("นอนชดเชย") && shown("ไม่นับว่าง"))
         assertFalse(shown("งานประจำ"))
     }
 
@@ -68,7 +69,7 @@ class FreeTimePanelTest {
         open.value = true
         show()
         tap("สัปดาห์")
-        assertTrue(shown("วันทำงานลึกที่ดีที่สุด") && shown("ศุกร์ 25 ธ.ค.") && shown("16:45 ถึง 20:00"))
+        assertTrue(shown("วันทำงานลึกที่ดีที่สุด") && shown("ศุกร์ 25 ธ.ค.") && shown("16:45 ถึง 24:00"))
         tap("27 ธ.ค.")
         assertTrue(shown("อาทิตย์ 27 ธ.ค."))
     }
@@ -88,8 +89,8 @@ class FreeTimePanelTest {
     fun theTimeWithThePartnerIsToldInEveryView() {
         open.value = true
         show()
-        // 19:00 to 20:00 is theirs, and the half hour after it is too short.
-        assertTrue(shown("แฟนว่างด้วย 17:00 ถึง 19:00"))
+        // 19:00 to 20:00 is theirs.
+        assertTrue(shown("แฟนว่างด้วย 17:00 ถึง 19:00, 20:00 ถึง 24:00"))
         tap("สัปดาห์")
         assertTrue(shown("ว่างตรงกับแฟนมากสุด"))
         tap("เดือน")

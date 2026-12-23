@@ -17,7 +17,7 @@ import kotlinx.datetime.LocalDateTime
 /**
  * Reads what the free time view is made from ([FreeTime]), the one way for the home screen widget and the secretary
  * page's panel, so both say the same: the calendars as the punch clock reads them ([Scheduler.readPunch], shift
- * calendars included even when switched off in Omni's list), the wake and bed times of the profile note, and the sleeps the watch
+ * calendars included even when switched off in Omni's list), the profile note, and the sleeps the watch
  * recorded ([RunLogSync.sleeps]).
  */
 object FreeTimeSource {
