@@ -336,7 +336,7 @@ object FreeTime {
     /** Null when no free time is in sight: that sentence has no time to set apart, and stays under the headline. */
     fun side(n: Now): Side? {
         fun note(d: Day) = if (d.posted) null else tr("ยังไม่รวมเวร", "shifts not posted")
-        if (n.free) return Side(tr("เหลือ", "Left"), null, dur(n.left), note(n.day))
+        if (n.free) return Side(tr("เหลืออีก", "Left"), null, dur(n.left), note(n.day))
         val s = n.next ?: return null
         val day = if (s.day.date == n.day.date) "" else " " + dayName(s.day.date, n.day.date)
         return Side(tr("ว่างอีกที", "Free again") + day, hm(s.span.from), tr("นาน ${dur(s.span.len)}", "for ${dur(s.span.len)}"), note(s.day))

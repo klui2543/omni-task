@@ -121,7 +121,7 @@ class FreeTimeTest {
     @Test
     fun besideTheHeadlineTodayGoesUnsaid() {
         fun at(s: String) = FreeTime.side(assertNotNull(FreeTime.now(days(), LocalDateTime.parse(s))))
-        assertEquals(FreeTime.Side("เหลือ", null, "7 ชม.", null), at("2026-12-22T17:00"))
+        assertEquals(FreeTime.Side("เหลืออีก", null, "7 ชม.", null), at("2026-12-22T17:00"))
         assertEquals(FreeTime.Side("ว่างอีกที", "16:45", "นาน 7 ชม. 15 น.", null), at("2026-12-22T12:00"))
     }
 

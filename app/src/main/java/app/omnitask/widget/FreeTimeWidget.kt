@@ -61,8 +61,9 @@ import kotlinx.datetime.LocalDateTime
 /**
  * "ตอนนี้ว่างไหม" on the home screen (owner's pick 1, 2026-12-22): free until when and how much of it is left, or when
  * it is free again, over a bar of the time to midnight. The big line is a clock time, so it stays right until it changes,
- * and then the widget is redrawn ([nextChange]); what is left is as of the time in its head. A tap opens the free time
- * panel in the app. The numbers are the panel's ([FreeTimeSource]). Drawn in the app ([LiveWidgets]).
+ * and then the widget is redrawn ([nextChange]); what is left is as of the time in its head, or of the bar's first
+ * clock time where the head is one row. A tap opens the free time panel in the app. The numbers are the panel's
+ * ([FreeTimeSource]). Drawn in the app ([LiveWidgets]).
  *
  * It tells today only, and under the bar the work left for today to put in the free time (owner, 2026-12-24: "I want to
  * show only today", "use space with not useful things"): nothing the bar says is said again, and the card is as tall as
@@ -132,12 +133,13 @@ class FreeTimeWidget : GlanceAppWidget() {
         val headline = FreeTime.headline(n)
         val bar = n.bar
         // Headline on the left, when it is free again or what is left on the right, in one row (owner's pick ก,
-        // 2026-12-24). The bar's first clock time says when this was drawn; without a bar, or where the two do not fit
-        // side by side, they are stacked with the time in the head.
-        val side = if (small || bar.isEmpty()) null else FreeTime.side(n)
-        val beside = side != null && letters(headline) * 12f + SIDE_GAP + sideWidth(side) <= width
+        // 2026-12-24); the bar's first clock time then says when this was drawn. Where the two do not fit side by side,
+        // the drawing's time sits beside the headline or above it, and the sentence under it.
+        val scale = context.resources.configuration.fontScale
+        val side = if (small) null else FreeTime.side(n)?.takeIf { (letters(headline) * 12f + sideWidth(it)) * scale + SIDE_GAP <= width }
+        val beside = side != null || !small && letters(headline) * 12f + 52f <= width
         val lines = if (beside || letters(headline) * (if (small) 9.4f else 12f) <= width) 1 else 2
-        if (side != null && beside) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (side != null) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Label(headline, ink, 23.sp, bold = true, modifier = GlanceModifier.defaultWeight())
             Column(GlanceModifier.padding(start = SIDE_GAP.dp), horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -148,17 +150,22 @@ class FreeTimeWidget : GlanceAppWidget() {
                 side.note?.let { Label(it, cp { p -> p.amber }, 12.sp) }
             }
         } else {
-            Label(tr("เวลาว่าง ณ ", "Free time at ") + at, cp { it.accentText }, 12.sp, bold = true)
-            Label(headline, ink, if (small) 18.sp else 23.sp, bold = true, maxLines = 2)
+            if (beside) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Label(headline, ink, 23.sp, bold = true, modifier = GlanceModifier.defaultWeight())
+                Label(tr("ณ ", "at ") + at, cp { it.muted }, 12.sp, modifier = GlanceModifier.padding(start = 8.dp, bottom = 4.dp))
+            } else {
+                Label(tr("เวลาว่าง ณ ", "Free time at ") + at, cp { it.accentText }, 12.sp, bold = true)
+                Label(headline, ink, if (small) 18.sp else 23.sp, bold = true, maxLines = 2)
+            }
             Label(FreeTime.detail(n), cp { it.text2 }, if (small) 12.sp else 13.sp, maxLines = 2)
         }
         val rest = n.day.from(n.at)
         // A widget two cells tall has a thinner bar, so the count of the work left still fits under it.
         val thick = if (small) 20f else if (room < 170f) 24f else 28f
-        val head = if (side != null && beside) {
-            maxOf(32f, (if (side.note == null) 2 else 3) * SIDE_LINE)
+        val head = if (side != null) {
+            (if (side.note == null) 2 else 3) * SIDE_LINE * scale
         } else {
-            17f + lines * (if (small) 24f else 32f) + (if (letters(FreeTime.detail(n)) * 7f > width) 36f else 18f)
+            (if (beside) 0f else 17f) + lines * (if (small) 24f else 32f) + (if (letters(FreeTime.detail(n)) * 7f > width) 36f else 18f)
         }
         // What is over after the head and the bar with its clock times.
         var left = room - head - (if (bar.isEmpty()) 0f else thick + 26f)
@@ -333,7 +340,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         private const val PAD_SMALL = 10f
         private const val ROW_BOTH = 17f
         /** A line beside the headline, and the gap between them. */
-        private const val SIDE_LINE = 18f
+        private const val SIDE_LINE = 20f
         private const val SIDE_GAP = 8f
         private const val ASK = 40f
         private const val LIST_TOP = 4f

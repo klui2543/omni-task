@@ -118,4 +118,4 @@
 นาฬิกา: ขึ้นจอไม่ได้ให้มือถือสั่นด้วย | wear/src/main/java/app/omnitask/wear/WakeListener.kt | PunchService.missing(this) == null
 # Klui เลือก 24 ธ.ค. "แบบนาฬิกาปลุก เฉพาะทาบบัตร" (OPPO กักตัวปลุกแบบเดิมตอนล็อกจอ)
 เตือนทาบบัตร: ตั้งแบบนาฬิกาปลุก | app/src/main/java/app/omnitask/notify/Scheduler.kt | am.setAlarmClock(
-วิดเจ็ตเวลาว่าง: หัวสองฝั่งแถวเดียว (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | val side = if (small || bar.isEmpty()) null else FreeTime.side(n)
+วิดเจ็ตเวลาว่าง: หัวสองฝั่งแถวเดียว (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | val side = if (small) null else FreeTime.side(n)
