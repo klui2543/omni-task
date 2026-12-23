@@ -99,3 +99,4 @@
 เตือนทาบบัตร: ถามซ้ำก่อนเริ่มงาน | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun askAt(
 # Klui 22 ธ.ค.: "if connect to the watch phone stay Still, if not phone do the work instead"
 เตือนทาบบัตร: มือถือเงียบตอนนาฬิกาสั่นอยู่ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | PunchToWatch.rings(context, id)
+เตือนทาบบัตรออก: ตั้งนาทีหลังเลิกก่อนเตือน | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | เตือนออกหลังเลิก

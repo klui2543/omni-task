@@ -20,6 +20,7 @@ object PunchStore {
     private const val PREFS = "omni-punch"
     private const val KEY_ON = "on"
     private const val KEY_LEAD = "leadMinutes"
+    private const val KEY_OUT_DELAY = "outDelayMinutes"
     private const val KEY_SWITCHED_ON = "switchedOnAt"
     private const val KEY_STATE = "state"
     private const val KEY_SNOOZE = "snoozeMinutes"
@@ -44,18 +45,22 @@ object PunchStore {
     /** The lead as kept; [PunchClock.lead] turns a bad one into the default. */
     fun leadMinutes(context: Context): Int = prefs(context).getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD)
 
+    /** The punch out delay as kept; [PunchClock.outDelay] turns a bad one into on time. */
+    fun outDelayMinutes(context: Context): Int = prefs(context).getInt(KEY_OUT_DELAY, 0)
+
     /**
-     * Keeps the switch and the lead. Turning the switch on keeps when it was turned on, for the first plan that reads
+     * Keeps the switch, the lead and the punch out delay. Turning the switch on keeps when it was turned on, for the first plan that reads
      * the calendars to count as done only the punch in of a round that had already started then and a punch out whose
      * time had already passed ([PunchClock.switchedOn]); every other punch rings, one whose lead has passed included.
      */
     @Synchronized
-    fun saveSwitch(context: Context, on: Boolean, leadMinutes: Int) {
+    fun saveSwitch(context: Context, on: Boolean, leadMinutes: Int, outDelayMinutes: Int) {
         val p = prefs(context)
         val turnedOn = on && !p.getBoolean(KEY_ON, false)
         val edit = p.edit()
         if (p.getBoolean(KEY_ON, false) != on) edit.putBoolean(KEY_ON, on)
         if (p.getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD) != leadMinutes) edit.putInt(KEY_LEAD, leadMinutes)
+        if (p.getInt(KEY_OUT_DELAY, 0) != outDelayMinutes) edit.putInt(KEY_OUT_DELAY, outDelayMinutes)
         if (turnedOn) edit.putString(KEY_SWITCHED_ON, LocalDateTime.now().toString())
         if (!on) edit.remove(KEY_SWITCHED_ON)
         edit.commit()

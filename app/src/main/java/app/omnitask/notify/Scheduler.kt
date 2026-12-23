@@ -60,6 +60,7 @@ object Scheduler {
             // Kept apart from these preferences, which go to the vault ([PunchStore]).
             punchOn = PunchStore.isOn(context),
             punchLeadMinutes = PunchStore.leadMinutes(context),
+            punchOutDelayMinutes = PunchStore.outDelayMinutes(context),
         )
     }
 
@@ -82,7 +83,7 @@ object Scheduler {
             .putString(KEY_SETTINGS + "leads", s.calendarLeads.distinct().sorted().joinToString(","))
             .remove(KEY_SETTINGS + "lead")
             .apply()
-        PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes)
+        PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes, s.punchOutDelayMinutes)
     }
 
     /**

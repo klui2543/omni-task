@@ -201,6 +201,40 @@ class PunchClockTest {
         assertEquals(5, PunchClock.minutes(5, PunchClock.DEFAULT_SNOOZE))
     }
 
+    // Owner 2026-12-23, ก: one delay after the end for every punch out, "we might not end on time".
+    @Test
+    fun aPunchOutRingsTheDelayAfterTheJobOrTheShiftEnds() {
+        val later = on.copy(punchOutDelayMinutes = 30)
+        assertEquals(listOf("IN 2026-12-21T07:30", "OUT 2026-12-21T17:00"), onDay(plan(emptyList(), "2026-12-21T06:00", settings = later), "2026-12-21"))
+        val shift = listOf(timed(1, shiftCal, "O9 รอบ 2", "2026-12-21T16:30", "2026-12-21T20:30"))
+        assertEquals(listOf("IN 2026-12-21T07:30", "OUT 2026-12-21T21:00"), onDay(plan(shift, "2026-12-21T06:00", settings = later), "2026-12-21"))
+        // After the end and before the ring: nothing rings now, and the card still counts to the end itself.
+        val waiting = plan(emptyList(), "2026-12-21T16:40", PunchClock.State(done = setOf("punch-in-2026-12-21T08:30")), later)
+        assertEquals(t("2026-12-21T17:00"), waiting.first { it.kind == PunchClock.Kind.OUT }.at)
+        val next = PunchClock.next(later, emptyList(), profile, facts, PunchClock.State(done = setOf("punch-in-2026-12-21T08:30")), t("2026-12-21T16:40"))!!
+        assertEquals(t("2026-12-21T16:30") to t("2026-12-21T17:00"), next.target to next.ringAt)
+    }
+
+    @Test
+    fun aDelayOfZeroOrABadOneRingsOnTime() {
+        fun outAt(delay: Int) = plan(emptyList(), "2026-12-21T05:00", settings = on.copy(punchOutDelayMinutes = delay))
+            .first { it.kind == PunchClock.Kind.OUT && it.block.start.date == day("2026-12-21") }.at
+        assertEquals(t("2026-12-21T16:30"), outAt(0))
+        assertEquals(t("2026-12-21T16:30"), outAt(-5))
+        assertEquals(t("2026-12-21T16:30"), outAt(100_000))
+        assertEquals(t("2026-12-21T17:45"), outAt(75))
+        assertEquals(0, NotifySettings().punchOutDelayMinutes)
+    }
+
+    @Test
+    fun switchingOnBetweenTheEndAndTheDelayedRingStillRings() {
+        val later = on.copy(punchOutDelayMinutes = 30)
+        fun outAfterSwitchOn(at: String) = PunchClock.switchedOn(later, emptyList(), profile, facts, PunchClock.State(), t(at))
+            .done.contains("punch-out-2026-12-21T08:30")
+        assertFalse(outAfterSwitchOn("2026-12-21T16:40"))
+        assertTrue(outAfterSwitchOn("2026-12-21T17:10"))
+    }
+
     @Test
     fun theScreenSaysWhatTheMockSays() {
         val b = blocksOn(emptyList(), "2026-12-21").single()

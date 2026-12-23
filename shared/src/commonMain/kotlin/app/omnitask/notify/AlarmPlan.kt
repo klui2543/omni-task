@@ -26,6 +26,8 @@ data class NotifySettings(
     val punchOn: Boolean = false,
     /** How long before a round starts to remind to punch in, in minutes. */
     val punchLeadMinutes: Int = 60,
+    /** How long after work ends the punch out rings (0: on time). */
+    val punchOutDelayMinutes: Int = 0,
 ) {
     companion object {
         val WEEKLY_DAY: DayOfWeek = DayOfWeek.SUNDAY
