@@ -130,23 +130,38 @@ class FreeTimeWidget : GlanceAppWidget() {
     private fun Now(context: Context, n: FreeTime.Now, at: String, unread: Boolean, waiting: Int, tasks: List<DayPlan.DayTask>?, width: Float, small: Boolean, room: Float) {
         val ink = cp { if (n.free) it.freeTime.text else it.text }
         val headline = FreeTime.headline(n)
-        // The clock of the drawing sits beside the big line only where the whole big line fits next to it.
-        val beside = !small && letters(headline) * 12f + 52f <= width
+        val bar = n.bar
+        // Headline on the left, when it is free again or what is left on the right, in one row (owner's pick ก,
+        // 2026-12-24). The bar's first clock time says when this was drawn; without a bar, or where the two do not fit
+        // side by side, they are stacked with the time in the head.
+        val side = if (small || bar.isEmpty()) null else FreeTime.side(n)
+        val beside = side != null && letters(headline) * 12f + SIDE_GAP + sideWidth(side) <= width
         val lines = if (beside || letters(headline) * (if (small) 9.4f else 12f) <= width) 1 else 2
-        if (beside) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        if (side != null && beside) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Label(headline, ink, 23.sp, bold = true, modifier = GlanceModifier.defaultWeight())
-            Label(tr("ณ ", "at ") + at, cp { it.muted }, 12.sp, modifier = GlanceModifier.padding(start = 8.dp, bottom = 4.dp))
+            Column(GlanceModifier.padding(start = SIDE_GAP.dp), horizontalAlignment = Alignment.End) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Label(side.lead, cp { it.text2 }, 13.sp)
+                    side.time?.let { Label(it, cp { p -> p.freeTime.text }, 15.sp, bold = true, modifier = GlanceModifier.padding(start = 4.dp)) }
+                }
+                Label(side.under, cp { it.text2 }, 13.sp)
+                side.note?.let { Label(it, cp { p -> p.amber }, 12.sp) }
+            }
         } else {
             Label(tr("เวลาว่าง ณ ", "Free time at ") + at, cp { it.accentText }, 12.sp, bold = true)
             Label(headline, ink, if (small) 18.sp else 23.sp, bold = true, maxLines = 2)
+            Label(FreeTime.detail(n), cp { it.text2 }, if (small) 12.sp else 13.sp, maxLines = 2)
         }
-        Label(FreeTime.detail(n), cp { it.text2 }, if (small) 12.sp else 13.sp, maxLines = 2)
-        val bar = n.bar
         val rest = n.day.from(n.at)
         // A widget two cells tall has a thinner bar, so the count of the work left still fits under it.
         val thick = if (small) 20f else if (room < 170f) 24f else 28f
-        // What is over after the big line, what is left and the bar with its clock times.
-        var left = room - (if (beside) 0f else 17f) - lines * (if (small) 24f else 32f) - (if (letters(FreeTime.detail(n)) * 7f > width) 36f else 18f) - (if (bar.isEmpty()) 0f else thick + 26f)
+        val head = if (side != null && beside) {
+            maxOf(32f, (if (side.note == null) 2 else 3) * SIDE_LINE)
+        } else {
+            17f + lines * (if (small) 24f else 32f) + (if (letters(FreeTime.detail(n)) * 7f > width) 36f else 18f)
+        }
+        // What is over after the head and the bar with its clock times.
+        var left = room - head - (if (bar.isEmpty()) 0f else thick + 26f)
         // Said, or no pink line would read as never free together.
         if (unread && left >= 17f) {
             Label(tr("อ่านปฏิทินของแฟนไม่ได้", "Partner's calendar not read"), cp { it.amber }, 12.sp)
@@ -215,6 +230,13 @@ class FreeTimeWidget : GlanceAppWidget() {
             }
         }
     }
+
+    /** The width the right-hand lines of the head need. */
+    private fun sideWidth(side: FreeTime.Side): Float = maxOf(
+        letters(side.lead) * 7f + (side.time?.let { 4f + it.length * 9f } ?: 0f),
+        letters(side.under) * 7f,
+        side.note?.let { letters(it) * 7f } ?: 0f,
+    )
 
     /** How many letters of [text] take width: Thai marks above and below a letter do not. */
     private fun letters(text: String) = text.count { it.category != CharCategory.NON_SPACING_MARK }
@@ -310,6 +332,9 @@ class FreeTimeWidget : GlanceAppWidget() {
         private const val PAD = 12f
         private const val PAD_SMALL = 10f
         private const val ROW_BOTH = 17f
+        /** A line beside the headline, and the gap between them. */
+        private const val SIDE_LINE = 18f
+        private const val SIDE_GAP = 8f
         private const val ASK = 40f
         private const val LIST_TOP = 4f
         /** A [TaskRow] with its gap, and the line under them that says how many more. */

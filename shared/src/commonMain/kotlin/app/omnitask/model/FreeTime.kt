@@ -326,6 +326,22 @@ object FreeTime {
         return tr("ว่างอีกที $whenText นาน ${dur(s.span.len)}", "Free again $whenText for ${dur(s.span.len)}") + posted(s.day)
     }
 
+    /**
+     * [detail] cut into the short lines that sit beside the headline (owner's pick ก, 2026-12-24): [lead] with the clock
+     * time [time] it is free again (null while free now), [under] how long, and [note] when the shifts of that day are
+     * not posted. Today goes unsaid beside the headline.
+     */
+    data class Side(val lead: String, val time: String?, val under: String, val note: String?)
+
+    /** Null when no free time is in sight: that sentence has no time to set apart, and stays under the headline. */
+    fun side(n: Now): Side? {
+        fun note(d: Day) = if (d.posted) null else tr("ยังไม่รวมเวร", "shifts not posted")
+        if (n.free) return Side(tr("เหลือ", "Left"), null, dur(n.left), note(n.day))
+        val s = n.next ?: return null
+        val day = if (s.day.date == n.day.date) "" else " " + dayName(s.day.date, n.day.date)
+        return Side(tr("ว่างอีกที", "Free again") + day, hm(s.span.from), tr("นาน ${dur(s.span.len)}", "for ${dur(s.span.len)}"), note(s.day))
+    }
+
     // ---- Week and month ----
 
     /** The days with free time and their shifts known, the most first. */
