@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
 
@@ -16,6 +17,8 @@ import java.io.File
  * takes Android 11's all files access; Omni looks there for APK files only.
  */
 object NewVersion {
+    private const val TAG = "NewVersion"
+
     /** The APK to offer: where it is, and the version it would bring. */
     data class Found(val path: String, val name: String, val code: Long)
 
@@ -25,26 +28,33 @@ object NewVersion {
     /** Before Android 11 there is no such access to ask for, and nothing is looked for. */
     val possible: Boolean get() = Build.VERSION.SDK_INT >= 30
 
-    fun allowed(): Boolean = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+    /** Null when Android cannot say (no storage volume, as under the unit tests): then nothing is shown or asked. */
+    fun allowed(): Boolean? {
+        if (Build.VERSION.SDK_INT < 30) return false
+        return runCatching { Environment.isExternalStorageManager() }
+            .onFailure { Log.w(TAG, "cannot tell whether files may be read", it) }.getOrNull()
+    }
 
     /** Android's page where the owner turns the access on for this app. */
-    fun openAccessPage(context: Context) {
-        if (Build.VERSION.SDK_INT < 30) return
+    fun openAccessPage(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
         val own = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-        runCatching { context.startActivity(own) }
-            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+        return runCatching { context.startActivity(own) }
+            .recoverCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            .onFailure { Log.w(TAG, "could not open the files access page", it) }.isSuccess
     }
 
     /** The newest APK of this app in Download (or a folder right under it) that is newer than the installed one. */
     @Synchronized
     fun find(context: Context): Found? {
-        if (!allowed()) return null
+        if (allowed() != true) return null
         val pm = context.packageManager
         val installed = PackageInfoCompat.getLongVersionCode(pm.getPackageInfo(context.packageName, 0))
         @Suppress("DEPRECATION")
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return downloads.walkTopDown().maxDepth(2)
-            .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+            // A leading dot is Android's own name for a file in the bin or still downloading.
+            .filter { it.isFile && !it.name.startsWith(".") && it.extension.equals("apk", ignoreCase = true) }
             .mapNotNull { file ->
                 val key = "${file.path}|${file.length()}|${file.lastModified()}"
                 if (!read.containsKey(key)) read[key] = look(context, file)

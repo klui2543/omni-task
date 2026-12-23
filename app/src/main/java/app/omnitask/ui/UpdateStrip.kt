@@ -1,6 +1,9 @@
 package app.omnitask.ui
 
 import android.content.Intent
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,16 +47,21 @@ fun UpdateStrip() {
     val allowed = remember(checked) { NewVersion.allowed() }
     var found by remember { mutableStateOf<NewVersion.Found?>(null) }
     LaunchedEffect(checked) {
-        found = withContext(Dispatchers.IO) { runCatching { NewVersion.find(context.applicationContext) }.getOrNull() }
+        found = withContext(Dispatchers.IO) { runCatching { NewVersion.find(context.applicationContext) }
+                .onFailure { Log.w("NewVersion", "could not look in Download", it) }.getOrNull() }
     }
     val new = found
     val now = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
-    if (!allowed) {
+    if (allowed == false) {
         Strip(
             tr("ให้ Omni หารุ่นใหม่เอง", "Let Omni find new versions"),
             tr("ต้องอนุญาตให้ดูไฟล์ในโฟลเดอร์ Download", "It needs to see the files in Download"),
             tr("อนุญาต ›", "Allow ›"),
-        ) { NewVersion.openAccessPage(context) }
+        ) {
+            if (!NewVersion.openAccessPage(context)) {
+                Toast.makeText(context, tr("เปิดหน้าสิทธิ์ของ Android ไม่ได้", "Could not open Android's permission page"), Toast.LENGTH_LONG).show()
+            }
+        }
     } else if (new != null) {
         Strip(
             tr("มีรุ่นใหม่ ${new.name}", "New version ${new.name}"),
@@ -67,12 +75,13 @@ fun UpdateStrip() {
 private fun Strip(title: String, sub: String, action: String, onTap: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(C.accentSoft)
+            .border(1.dp, C.accent, RoundedCornerShape(12.dp))
             .clickable(onClick = onTap).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = C.text, fontSize = TS.caption, fontWeight = FontWeight.Bold)
+            Text(title, color = C.text, fontSize = TS.body, fontWeight = FontWeight.Bold)
             Text(sub, color = C.text2, fontSize = TS.caption)
         }
         Text(action, color = C.accent, fontSize = TS.caption, fontWeight = FontWeight.Bold)
