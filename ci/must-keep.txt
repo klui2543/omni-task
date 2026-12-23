@@ -111,3 +111,4 @@
 ตั้งค่า: สวิตช์ ปฏิทินของแฟน ในช่องแก้ของแต่ละปฏิทิน | app/src/main/java/app/omnitask/ui/CalendarStyles.kt | toggleable(partner, role = Role.Switch)
 แผงเวลาว่าง: ถามใช่หรือไม่ใช่เรื่องรายการทั้งวันของแฟน (Klui 23 ธ.ค.) | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | if (asks.isNotEmpty()) Asks(asks, asksOpen, onAsks, onAnswer)
 วิดเจ็ตเวลาว่าง: บรรทัดถามเรื่องแฟน | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | AskLine(context, waiting)
+แถบมีรุ่นใหม่: หา APK ใน Download แล้วลงผ่าน Omni | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | UpdateStrip()
