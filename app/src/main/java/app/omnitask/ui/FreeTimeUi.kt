@@ -86,12 +86,12 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
     LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
-    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot)
+    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot, vm::answerPartner)
 }
 
 /** The strip and the panel for [read] at [now]; apart from the view model, so tests can draw it. */
 @Composable
-fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
+fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp, onAnswer: (String, Boolean?) -> Unit = { _, _ -> }) {
     val side = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when (read) {
         null -> if (open) Reading(side)
@@ -110,7 +110,7 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
             if (open && LocalPageOnScreen.current) BackHandler { onOpen(false) }
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
-                if (open) Panel(read, state, side)
+                if (open) Panel(read, state, side, onAnswer)
                 if (open) Spacer(Modifier.height(foot))
             }
         }
@@ -261,7 +261,7 @@ private fun Key(days: List<FreeTime.Day>) {
 private enum class View { DAY, WEEK, MONTH }
 
 @Composable
-private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modifier) {
+private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modifier, onAnswer: (String, Boolean?) -> Unit) {
     var view by rememberSaveable { mutableStateOf(View.DAY) }
     var day by rememberSaveable { mutableIntStateOf(0) }
     var week by rememberSaveable { mutableIntStateOf(0) }
@@ -281,6 +281,8 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
                 ) { Text(name, color = if (on) C.onAccent else C.text2, fontSize = TS.body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }
             }
         }
+        val asks = remember(days) { FreeTime.asks(days) }
+        if (asks.isNotEmpty()) Asks(asks, onAnswer)
         when (view) {
             View.DAY -> {
                 val i = day.coerceIn(0, days.lastIndex)
@@ -303,6 +305,56 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
         }
     }
 }
+
+/**
+ * The partner's all-day entries whose names do not say whether they take the day (owner's pick 1, 2026-12-23): one line
+ * with how many wait, opened, each with yes and no; an answer can be changed.
+ */
+@Composable
+private fun Asks(asks: List<FreeTime.Ask>, onAnswer: (String, Boolean?) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val waiting = asks.count { it.answer == null }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).border(1.dp, if (waiting > 0) C.freeTime.both else C.cardBorder, shape).clickable { open = !open }
+            .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (waiting > 0) tr("แฟนมี $waiting รายการที่ไม่แน่ใจ", "Not sure about $waiting of your partner's entries") else tr("ตอบเรื่องแฟนครบแล้ว", "All answered about your partner"),
+            Modifier.weight(1f), color = C.text, fontSize = TS.body,
+        )
+        Text(if (open) tr("ปิด", "Close") else if (waiting > 0) tr("ตอบ", "Answer") else tr("ดู", "See"), Modifier.padding(start = 8.dp), color = C.freeTime.both, fontSize = TS.body)
+    }
+    if (open) asks.forEach { a ->
+        val date = Planner.SHORT_DAYS[a.date.dayOfWeek.ordinal] + " " + FreeTime.dateName(a.date)
+        Column(Modifier.fillMaxWidth().clip(shape).background(C.bg).border(1.dp, C.cardBorder, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (a.answer == null) {
+                Text(a.title, color = C.text, fontSize = TS.body, fontWeight = FontWeight.SemiBold)
+                Text(date + tr(" ทั้งวัน", ", all day"), color = C.muted, fontSize = TS.caption)
+                Text(tr("แฟนไม่ว่างใช่ไหม", "Is your partner busy?"), color = C.text, fontSize = TS.body)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnswerButton(tr("ใช่ ไม่ว่าง", "Yes, busy"), C.freeTime.both, C.freeTime.onFree, Modifier.weight(1f)) { onAnswer(a.title, true) }
+                    AnswerButton(tr("ไม่ใช่ ยังว่าง", "No, free"), C.raised, C.text, Modifier.weight(1f)) { onAnswer(a.title, false) }
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(a.title, color = C.text, fontSize = TS.body)
+                    Text(date + " " + if (a.answer == true) tr("แฟนไม่ว่าง", "busy") else tr("แฟนยังว่าง", "free"), color = if (a.answer == true) C.freeTime.both else C.muted, fontSize = TS.caption)
+                }
+                Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable { onAnswer(a.title, null) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(tr("แก้", "Change"), color = C.accentText, fontSize = TS.body)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnswerButton(text: String, back: Color, ink: Color, modifier: Modifier, onClick: () -> Unit) =
+    Box(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).background(back).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(text, color = ink, fontSize = TS.body, fontWeight = FontWeight.SemiBold)
+    }
 
 @Composable
 private fun Note(text: String) = Text(text, color = C.amber, fontSize = TS.caption)
@@ -357,8 +409,10 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
         if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { rows.forEach { it.third() } }
-    if (d.theirs.isNotEmpty()) Text(
-        tr("แฟนมีรายการทั้งวัน: ", "Partner's all-day entries: ") + d.theirs.joinToString(", ") + tr(" (ไม่ได้หักเวลา)", " (not taken off)"),
+    // What takes nothing off is told apart from what does ([FreeSlot]).
+    val idle = d.theirs.filter { it.takes == false }
+    if (idle.isNotEmpty()) Text(
+        tr("แฟนมีรายการทั้งวัน: ", "Partner's all-day entries: ") + idle.joinToString(", ") { it.title } + tr(" (ไม่ได้หักเวลา)", " (not taken off)"),
         color = C.muted, fontSize = TS.caption, maxLines = 3, overflow = TextOverflow.Ellipsis,
     )
 }
@@ -379,6 +433,13 @@ private fun FreeSlot(d: FreeTime.Day, s: FreeTime.Span) =
         val fit = FreeTime.fit(d, s.len)
         Text(FreeTime.name(fit), color = color(fit), fontSize = TS.caption)
         if (d.both.any { it.from >= s.from && it.to <= s.to }) Together(together(d, s))
+        val busy = d.theirs.filter { it.takes == true }
+        val theirs = when {
+            d.unsure -> tr("แฟน: ยังไม่แน่ใจ", "Partner: not sure yet")
+            busy.isNotEmpty() -> tr("แฟนไม่ว่าง: ", "Partner busy: ") + busy.joinToString(", ") { it.title }
+            else -> null
+        }
+        if (theirs != null) Text(theirs, color = C.muted, fontSize = TS.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 
 @Composable

@@ -30,6 +30,15 @@ object FreeTime {
     /** Something that takes the owner's time, as the day view lists it; [from] can be before the day and [to] after it. */
     data class Block(val from: Int, val to: Int, val kind: Kind, val title: String, val allDay: Boolean = false)
 
+    /**
+     * An all-day entry of the partner's. [takes]: whether it takes their time; null while that is not known, and then
+     * nothing of the day is said to be free for both. [asked]: its name does not say, so the owner is asked.
+     */
+    data class Theirs(val title: String, val takes: Boolean?, val asked: Boolean = false)
+
+    /** A question for the owner: is the partner busy with [title], first on [date]? [answer] is what was said, if anything. */
+    data class Ask(val title: String, val date: LocalDate, val answer: Boolean?)
+
     data class Day(
         val date: LocalDate,
         /** The whole day from 00:00 to 24:00, in order, with no holes. */
@@ -49,13 +58,15 @@ object FreeTime {
         val posted: Boolean,
         /** Minutes of the day already gone (today only). */
         val gone: Int = 0,
-        /** The parts of [free] in which the partner has nothing timed either, [MIN_FREE] minutes or more ([withPartner]). */
+        /** The parts of [free] in which the partner has nothing either, [MIN_FREE] minutes or more ([withPartner]). */
         val both: List<Span> = emptyList(),
-        /** The partner's all-day entries: told by name and taken off nothing, as they do not say whether they take the day. */
-        val theirs: List<String> = emptyList(),
+        /** The partner's all-day entries. */
+        val theirs: List<Theirs> = emptyList(),
     ) {
         val total: Int get() = free.sumOf { it.len }
         val bothTotal: Int get() = both.sumOf { it.len }
+        /** Something of the partner's that day still waits for the owner's answer. */
+        val unsure: Boolean get() = theirs.any { it.takes == null }
         val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
         /** False on a day whose bedtime is inside something that runs on for days: there is none to tell. */
         val bedKnown: Boolean get() = blocks.none { !it.allDay && it.from < bed && it.to > bed }
@@ -72,6 +83,9 @@ object FreeTime {
     const val DEEP = 180
     /** Hours of a shift with no times in the calendar, and of a day away. */
     private const val UNTIMED_FROM = 8 * 60 + 30
+    /** The partner's shift with no times: as the one that had them, 12 December 2026. */
+    private const val THEIR_SHIFT_FROM = 8 * 60 + 30
+    private const val THEIR_SHIFT_TO = 16 * 60 + 30
     private const val UNTIMED_TO = 21 * 60 + 30
     /** A sleep that starts later than this after a night shift is the next night's. */
     private const val CATCH_UP_BY = 18 * 60
@@ -176,15 +190,52 @@ object FreeTime {
      */
     fun labelSaysPartner(label: String): Boolean = PARTNER_WORDS.any { label.contains(it, ignoreCase = true) }
 
-    /** [days] with what is free for the partner too, whose calendars hold [events]. Only their timed entries take time. */
-    fun withPartner(days: List<Day>, events: List<CalendarEvent>): List<Day> = days.map { d ->
+    /** What the name of an all-day entry of the partner's says (owner, 2026-12-23: "let me tick yes or no if not sure"). */
+    internal enum class Whole { DAY, SHIFT, NOTHING, ASK }
+
+    private val PAYING = listOf("จ่าย", "ชำระ", "ตัดรอบ", "ค่างวด")
+    private val AWAY = listOf("กลับบ้าน", "ทริป", "เที่ยว", "ต่างจังหวัด", "ต่างประเทศ", "ลางาน", "ลาพัก", "ลาป่วย", "ลากิจ", "วันลา", "พักร้อน")
+    private val AWAY_ENGLISH = Regex("""\b(trip|vacation|leave)\b""", RegexOption.IGNORE_CASE)
+    /** Beside "เวร" these can mean there is none, or only something about it. */
+    private val NO_SHIFT = listOf("หยุด", "ไม่มี", "แลก", "ขาย", "ตาราง")
+
+    internal fun whole(title: String): Whole = when {
+        "เวร" in title -> if (NO_SHIFT.any { it in title }) Whole.ASK else Whole.SHIFT
+        PAYING.any { it in title } -> Whole.NOTHING
+        AWAY.any { it in title } || AWAY_ENGLISH.containsMatchIn(title) -> Whole.DAY
+        "วันหยุด" in title -> Whole.NOTHING
+        else -> Whole.ASK
+    }
+
+    /** An entry's name as the owner's answers are kept, so the same name later is not asked again. */
+    fun askKey(title: String): String = title.trim().lowercase()
+
+    /** What to ask about [days], each name once, on the first day it touches time the owner has free; answered ones too. */
+    fun asks(days: List<Day>): List<Ask> = days.filter { it.free.isNotEmpty() }
+        .flatMap { d -> d.theirs.filter { it.asked }.map { Ask(it.title, d.date, it.takes) } }.distinctBy { askKey(it.title) }
+
+    /**
+     * [days] with what is free for the partner too, whose calendars hold [events]. A timed entry takes its time. An
+     * all-day one takes what its name says, a shift the hours of the day job, or else what the owner said in [answers]
+     * (by [askKey]: true for busy that whole day).
+     */
+    fun withPartner(days: List<Day>, events: List<CalendarEvent>, answers: Map<String, Boolean> = emptyMap()): List<Day> = days.map { d ->
         val on = events.filter { it.begin < d.date.plusDays(1).atStartOfDay() && it.end > d.date.atStartOfDay() }
-        val both = on.filter { !it.allDay && it.end > it.begin }.fold(d.free) { left, e ->
-            val from = DayFill.minutesOf(e.begin, d.date)
-            val to = DayFill.minutesOf(e.end, d.date)
-            left.flatMap { s -> listOf(Span(s.from, minOf(s.to, from)), Span(maxOf(s.from, to), s.to)).filter { it.len > 0 } }
+        val named = on.filter { it.allDay }.map { it.title.trim() }.distinct().map { it to whole(it) }
+        val theirs = named.map { (title, says) ->
+            when (says) {
+                Whole.DAY, Whole.SHIFT -> Theirs(title, true)
+                Whole.NOTHING -> Theirs(title, false)
+                Whole.ASK -> Theirs(title, answers[askKey(title)], asked = true)
+            }
         }
-        d.copy(both = both.filter { it.len >= MIN_FREE }, theirs = on.filter { it.allDay }.map { it.title.trim() }.distinct())
+        val allDay = named.zip(theirs).any { (n, t) -> t.takes == null || t.takes && n.second != Whole.SHIFT }
+        val taken = on.filter { !it.allDay && it.end > it.begin }.map { Span(DayFill.minutesOf(it.begin, d.date), DayFill.minutesOf(it.end, d.date)) } +
+            if (named.any { it.second == Whole.SHIFT }) listOf(Span(THEIR_SHIFT_FROM, THEIR_SHIFT_TO)) else emptyList()
+        val both = if (allDay) emptyList() else taken.fold(d.free) { left, t ->
+            left.flatMap { s -> listOf(Span(s.from, minOf(s.to, t.from)), Span(maxOf(s.from, t.to), s.to)).filter { it.len > 0 } }
+        }
+        d.copy(both = both.filter { it.len >= MIN_FREE }, theirs = theirs)
     }
 
     /** The days with time together, the most first; a day whose shifts are not posted may still fill up, so it is left out. */

@@ -231,22 +231,54 @@ class FreeTimeTest {
         )
         val with = FreeTime.withPartner(days(), theirs)
         fun both(s: String) = with.on(s).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }
-        assertEquals("08:45-10:00, 13:00-17:00", both("2026-12-26"), "the half hour after 18:30 is too short")
+        assertEquals("", both("2026-12-26"), "กลับบ้าน takes its whole days")
+        val timed = FreeTime.withPartner(days(), theirs.filter { !it.allDay })
+        assertEquals("08:45-10:00, 13:00-17:00", timed.on("2026-12-26").both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }, "the half hour after 18:30 is too short")
         assertEquals("16:45-18:00", both("2026-12-24"), "an entry past midnight takes both evenings")
-        assertEquals("17:00-20:00", both("2026-12-25"))
+        assertEquals("17:00-20:00", timed.on("2026-12-25").both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) })
         assertEquals("", both("2026-12-23"), "a day the owner has nothing free has nothing together")
-        assertEquals(listOf("กลับบ้าน"), with.on("2026-12-26").theirs)
+        assertEquals(listOf(FreeTime.Theirs("กลับบ้าน", true)), with.on("2026-12-26").theirs)
         assertEquals(emptyList(), with.on("2026-12-27").theirs)
         assertEquals(days().map { it.free }, with.map { it.free }, "the owner's own numbers stay")
-        assertEquals("15:00-17:00", with.on("2026-12-26").from(15 * 60).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) })
-        assertEquals("13:00-17:00", with.on("2026-12-26").from(9 * 60 + 50).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }, "ten minutes left is not an hour together")
+        assertEquals("15:00-17:00", timed.on("2026-12-26").from(15 * 60).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) })
+        assertEquals("13:00-17:00", timed.on("2026-12-26").from(9 * 60 + 50).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }, "ten minutes left is not an hour together")
         val moment = FreeTime.withPartner(days(), listOf(timed(partnerCal, "เตือน", "2026-12-26T09:20", "2026-12-26T09:20")))
         assertEquals(moment.on("2026-12-26").free, moment.on("2026-12-26").both, "an entry with no length takes nothing")
-        assertEquals(d("2026-12-26"), FreeTime.togetherDays(with.filter { it.date <= d("2026-12-26") }).first().date)
+        assertEquals(d("2026-12-26"), FreeTime.togetherDays(timed.filter { it.date <= d("2026-12-26") }).first().date)
         // With January's shifts not out yet, its days may still fill up.
         val december = FreeTime.withPartner(days(input(shifts.filter { it.begin.date < d("2027-01-01") })), theirs)
         assertTrue(december.any { !it.posted && it.both.isNotEmpty() })
         assertTrue(FreeTime.togetherDays(december).let { t -> t.isNotEmpty() && t.all { it.posted } })
+    }
+
+    @Test
+    fun anAllDayEntryOfThePartnersIsReadByItsNameOrAsked() {
+        // The names in the partner's own calendar, December 2026 to February 2027.
+        listOf("จ่าย shopee", "จ่ายบัตร Kbank 2 ใบ", "ตัดรอบ ttb", "จ่ายค่าทริป", "วันหยุด").forEach { assertEquals(FreeTime.Whole.NOTHING, FreeTime.whole(it), it) }
+        listOf("กลับบ้าน", "ไปเที่ยววันหยุด", "Japan trip").forEach { assertEquals(FreeTime.Whole.DAY, FreeTime.whole(it), it) }
+        assertEquals(FreeTime.Whole.SHIFT, FreeTime.whole("ซ้อมเวร"))
+        listOf("Ambu กินเลี้ยง", "ปีใหม่ฝ่าย", "ตีแบดพี่ๆ", "หยุดเวร", "Stripe").forEach { assertEquals(FreeTime.Whole.ASK, FreeTime.whole(it), it) }
+    }
+
+    @Test
+    fun nothingIsSharedOnADayStillToAnswerAndTheAnswerDecides() {
+        val theirs = listOf(allDay(partnerCal, "Ambu กินเลี้ยง", "2026-12-26"), allDay(partnerCal, "ambu กินเลี้ยง ", "2027-01-09"), allDay(partnerCal, "จ่าย shopee", "2026-12-25"))
+        val asked = FreeTime.withPartner(days(), theirs)
+        assertTrue(asked.on("2026-12-26").let { it.unsure && it.both.isEmpty() })
+        assertEquals(asked.on("2026-12-25").free, asked.on("2026-12-25").both, "a payment takes nothing")
+        assertEquals(listOf(FreeTime.Ask("Ambu กินเลี้ยง", d("2026-12-26"), null)), FreeTime.asks(asked), "one name is one question")
+        val key = FreeTime.askKey("Ambu กินเลี้ยง")
+        val busy = FreeTime.withPartner(days(), theirs, mapOf(key to true))
+        assertTrue(busy.on("2026-12-26").let { !it.unsure && it.both.isEmpty() } && busy.on("2027-01-09").both.isEmpty())
+        assertEquals(true, FreeTime.asks(busy).single().answer, "an answered one stays, to be changed")
+        val free = FreeTime.withPartner(days(), theirs, mapOf(key to false))
+        assertEquals(free.on("2026-12-26").free, free.on("2026-12-26").both)
+    }
+
+    @Test
+    fun aShiftOfThePartnersWithNoTimesTakesTheHoursOfADay() {
+        val with = FreeTime.withPartner(days(), listOf(allDay(partnerCal, "ซ้อมเวร", "2027-01-09")))
+        assertTrue(with.on("2027-01-09").both.let { it.isNotEmpty() && it.all { s -> s.to <= 8 * 60 + 30 || s.from >= 16 * 60 + 30 } })
     }
 
     @Test

@@ -54,7 +54,7 @@ object FreeTimeSource {
         if (partnerMissing(context)) return Read.Ok(days, noHolidays, Partner.UNREAD)
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
-        return Read.Ok(FreeTime.withPartner(days, events), noHolidays, Partner.READ)
+        return Read.Ok(FreeTime.withPartner(days, events, PartnerAnswers.all(context)), noHolidays, Partner.READ)
     }
 
     /**

@@ -67,6 +67,7 @@ import app.omnitask.data.Gemini
 import app.omnitask.model.AiMemory
 import app.omnitask.data.AiKey
 import app.omnitask.data.AiLibrary
+import app.omnitask.data.PartnerAnswers
 import app.omnitask.model.AiIndex
 import app.omnitask.model.Swap
 import app.omnitask.notify.Digest
@@ -124,6 +125,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.omnitask.time.*
+import app.omnitask.widget.FreeTimeWidget
 
 const val DEFAULT_ARCHIVE_DAYS = 7
 
@@ -893,6 +895,14 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val read = withContext(Dispatchers.IO) { FreeTimeSource.load(getApplication(), LocalDateTime.now(), partner = true) }
             freeTime = read
         }
+    }
+
+    /** The owner's answer about an all-day entry of the partner's (null: ask again); the panel and the widget follow. */
+    fun answerPartner(title: String, busy: Boolean?) {
+        val context = getApplication<android.app.Application>()
+        PartnerAnswers.set(context, title, busy)
+        loadFreeTime()
+        viewModelScope.launch(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { FreeTimeWidget.refresh(context) }
     }
 
     /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */

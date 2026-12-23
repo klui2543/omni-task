@@ -177,8 +177,8 @@ class FreeTimeWidget : GlanceAppWidget() {
             d.pieces.filter { it.kind == Kind.NAP && it.to > d.gone }.map { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (จากนาฬิกา)", "Sleep (from the watch)"), "", Kind.NAP) } +
             d.free.map { f ->
                 val both = d.both.filter { it.from >= f.from && it.to <= f.to }.mapIndexed { i, b -> (if (i == 0) tr("แฟนว่างด้วย ", "Partner free too ") else tr("และ ", "and ")) + span(b.from, b.to) }
-                // An all-day entry of theirs does not say whether it takes the day, so it is told, as the panel does.
-                val theirs = if (both.isEmpty() || d.theirs.isEmpty()) emptyList() else listOf(tr("แต่แฟนมีรายการทั้งวัน", "but an all-day entry of theirs"))
+                // No pink line on a day still to be answered about: said, as the panel does.
+                val theirs = if (d.unsure) listOf(tr("แฟน: ยังไม่แน่ใจ", "Partner: not sure yet")) else emptyList()
                 f.from to Line(span(f.from, f.to), FreeTime.name(Kind.FREE), FreeTime.dur(f.len), Kind.FREE, both.take(3) + theirs)
             } +
             listOfNotNull(if (d.bedKnown && d.bed > d.gone) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", Kind.REST) else null)

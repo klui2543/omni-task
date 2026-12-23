@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.model.FreeTime
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -25,8 +27,10 @@ class FreeTimePanelTest {
 
     private val open = mutableStateOf(false)
 
+    private var said: Pair<String, Boolean?>? = null
+
     private fun show(read: FreeTimeSource.Read = FreeTimeSample.read()) {
-        rule.setContent { OmniTheme { FreeTimeCards(read, FreeTimeSample.now, open.value, { open.value = it }) } }
+        rule.setContent { OmniTheme { FreeTimeCards(read, FreeTimeSample.now, open.value, { open.value = it }, onAnswer = { t, b -> said = t to b }) } }
         rule.waitForIdle()
     }
 
@@ -90,6 +94,28 @@ class FreeTimePanelTest {
         assertTrue(shown("ว่างตรงกับแฟนมากสุด"))
         tap("เดือน")
         assertTrue(shown("ว่างตรงกับแฟน") && shown("แฟนว่างด้วย 1 ชม. ขึ้นไป"))
+    }
+
+    @Test
+    fun anEntryThatIsNotClearIsAskedInOnePlaceAndTheAnswerCanBeChanged() {
+        open.value = true
+        val read = FreeTimeSample.read()
+        val today = read.days.first().date
+        fun with(takes: Boolean?) = read.copy(days = read.days.map { if (it.date == today) it.copy(both = emptyList(), theirs = listOf(FreeTime.Theirs("ตีแบดพี่ๆ", takes, asked = true))) else it })
+        val shownRead = mutableStateOf(with(null))
+        rule.setContent { OmniTheme { FreeTimeCards(shownRead.value, FreeTimeSample.now, true, {}, onAnswer = { t, b -> said = t to b; shownRead.value = with(b) }) } }
+        rule.waitForIdle()
+        assertTrue(shown("แฟนมี 1 รายการที่ไม่แน่ใจ") && shown("แฟน: ยังไม่แน่ใจ"))
+        assertFalse("only once opened", shown("แฟนไม่ว่างใช่ไหม"))
+        tap("ตอบ")
+        tap("ใช่ ไม่ว่าง")
+        assertEquals("ตีแบดพี่ๆ" to true, said)
+        assertTrue(shown("ตอบเรื่องแฟนครบแล้ว") && shown("แฟนไม่ว่าง: ตีแบดพี่ๆ"))
+        tap("แก้")
+        assertEquals("ตีแบดพี่ๆ" to null, said)
+        tap("ไม่ใช่ ยังว่าง")
+        assertEquals("ตีแบดพี่ๆ" to false, said)
+        assertTrue(shown("ไม่ได้หักเวลา"))
     }
 
     @Test
