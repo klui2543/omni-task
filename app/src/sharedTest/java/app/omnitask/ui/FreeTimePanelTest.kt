@@ -110,12 +110,17 @@ class FreeTimePanelTest {
         tap("ตอบ")
         tap("ใช่ ไม่ว่าง")
         assertEquals("ตีแบดพี่ๆ" to true, said)
-        assertTrue(shown("ตอบเรื่องแฟนครบแล้ว") && shown("แฟนไม่ว่าง: ตีแบดพี่ๆ"))
+        assertTrue(shown("ตอบครบแล้ว") && shown("แฟนไม่ว่าง: ตีแบดพี่ๆ"))
         tap("แก้")
         assertEquals("ตีแบดพี่ๆ" to null, said)
         tap("ไม่ใช่ ยังว่าง")
         assertEquals("ตีแบดพี่ๆ" to false, said)
         assertTrue(shown("ไม่ได้หักเวลา"))
+        // An untimed shift and a free evening after it do not contradict each other.
+        shownRead.value = read.copy(days = read.days.map { if (it.date == today) it.copy(theirs = listOf(FreeTime.Theirs("ซ้อมเวร", true, shift = true))) else it })
+        rule.waitForIdle()
+        assertTrue(shown("แฟนว่างด้วย 17:00"))
+        assertFalse(shown("แฟนไม่ว่าง: ซ้อมเวร"))
     }
 
     @Test

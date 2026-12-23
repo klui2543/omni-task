@@ -255,9 +255,9 @@ class FreeTimeTest {
     fun anAllDayEntryOfThePartnersIsReadByItsNameOrAsked() {
         // The names in the partner's own calendar, December 2026 to February 2027.
         listOf("จ่าย shopee", "จ่ายบัตร Kbank 2 ใบ", "ตัดรอบ ttb", "จ่ายค่าทริป", "วันหยุด").forEach { assertEquals(FreeTime.Whole.NOTHING, FreeTime.whole(it), it) }
-        listOf("กลับบ้าน", "ไปเที่ยววันหยุด", "Japan trip").forEach { assertEquals(FreeTime.Whole.DAY, FreeTime.whole(it), it) }
+        listOf("กลับบ้าน", "ไปเที่ยววันหยุด", "Japan trip", "ลา", "ลา 2 วัน").forEach { assertEquals(FreeTime.Whole.DAY, FreeTime.whole(it), it) }
         assertEquals(FreeTime.Whole.SHIFT, FreeTime.whole("ซ้อมเวร"))
-        listOf("Ambu กินเลี้ยง", "ปีใหม่ฝ่าย", "ตีแบดพี่ๆ", "หยุดเวร", "Stripe").forEach { assertEquals(FreeTime.Whole.ASK, FreeTime.whole(it), it) }
+        listOf("Ambu กินเลี้ยง", "ปีใหม่ฝ่าย", "ตีแบดพี่ๆ", "หยุดเวร", "เวรดึก", "จ่ายค่าเวร", "จ่ายยา", "ลาบ", "Stripe").forEach { assertEquals(FreeTime.Whole.ASK, FreeTime.whole(it), it) }
     }
 
     @Test
@@ -266,11 +266,14 @@ class FreeTimeTest {
         val asked = FreeTime.withPartner(days(), theirs)
         assertTrue(asked.on("2026-12-26").let { it.unsure && it.both.isEmpty() })
         assertEquals(asked.on("2026-12-25").free, asked.on("2026-12-25").both, "a payment takes nothing")
-        assertEquals(listOf(FreeTime.Ask("Ambu กินเลี้ยง", d("2026-12-26"), null)), FreeTime.asks(asked), "one name is one question")
+        assertEquals(listOf(FreeTime.Ask("Ambu กินเลี้ยง", d("2026-12-26"), null, more = 1)), FreeTime.asks(asked), "one name is one question")
         val key = FreeTime.askKey("Ambu กินเลี้ยง")
         val busy = FreeTime.withPartner(days(), theirs, mapOf(key to true))
         assertTrue(busy.on("2026-12-26").let { !it.unsure && it.both.isEmpty() } && busy.on("2027-01-09").both.isEmpty())
         assertEquals(true, FreeTime.asks(busy).single().answer, "an answered one stays, to be changed")
+        val home = FreeTime.withPartner(days(), theirs + allDay(partnerCal, "กลับบ้าน", "2026-12-26"))
+        assertTrue(home.on("2026-12-26").let { !it.unsure && it.both.isEmpty() }, "busy anyway: nothing to ask that day")
+        assertEquals(d("2027-01-09"), FreeTime.asks(home).single().date)
         val free = FreeTime.withPartner(days(), theirs, mapOf(key to false))
         assertEquals(free.on("2026-12-26").free, free.on("2026-12-26").both)
     }

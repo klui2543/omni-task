@@ -321,13 +321,15 @@ private fun Asks(asks: List<FreeTime.Ask>, onAnswer: (String, Boolean?) -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (waiting > 0) tr("แฟนมี $waiting รายการที่ไม่แน่ใจ", "Not sure about $waiting of your partner's entries") else tr("ตอบเรื่องแฟนครบแล้ว", "All answered about your partner"),
+            if (waiting > 0) tr("แฟนมี $waiting รายการที่ไม่แน่ใจ", "Not sure about $waiting of your partner's entries") else tr("ตอบครบแล้ว", "All answered"),
             Modifier.weight(1f), color = C.text, fontSize = TS.body,
         )
         Text(if (open) tr("ปิด", "Close") else if (waiting > 0) tr("ตอบ", "Answer") else tr("ดู", "See"), Modifier.padding(start = 8.dp), color = C.freeTime.both, fontSize = TS.body)
     }
     if (open) asks.forEach { a ->
-        val date = Planner.SHORT_DAYS[a.date.dayOfWeek.ordinal] + " " + FreeTime.dateName(a.date)
+        val date = Planner.SHORT_DAYS[a.date.dayOfWeek.ordinal] + " " + FreeTime.dateName(a.date) +
+            // One answer is for every day with this name, so they are told.
+            if (a.more > 0) tr(" และอีก ${a.more} วัน", " and ${a.more} more days") else ""
         Column(Modifier.fillMaxWidth().clip(shape).background(C.bg).border(1.dp, C.cardBorder, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (a.answer == null) {
                 Text(a.title, color = C.text, fontSize = TS.body, fontWeight = FontWeight.SemiBold)
@@ -432,11 +434,12 @@ private fun FreeSlot(d: FreeTime.Day, s: FreeTime.Span) =
         }
         val fit = FreeTime.fit(d, s.len)
         Text(FreeTime.name(fit), color = color(fit), fontSize = TS.caption)
-        if (d.both.any { it.from >= s.from && it.to <= s.to }) Together(together(d, s))
+        val shared = d.both.any { it.from >= s.from && it.to <= s.to }
+        if (shared) Together(together(d, s))
         val busy = d.theirs.filter { it.takes == true }
         val theirs = when {
             d.unsure -> tr("แฟน: ยังไม่แน่ใจ", "Partner: not sure yet")
-            busy.isNotEmpty() -> tr("แฟนไม่ว่าง: ", "Partner busy: ") + busy.joinToString(", ") { it.title }
+            !shared && busy.isNotEmpty() -> tr("แฟนไม่ว่าง: ", "Partner busy: ") + busy.joinToString(", ") { it.title }
             else -> null
         }
         if (theirs != null) Text(theirs, color = C.muted, fontSize = TS.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -462,7 +465,7 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolea
         deep.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
         if (partner) FreeTime.togetherDays(days).firstOrNull().let {
             // None so far on days whose shifts are still to come is not "none": the note under the box says why.
-            if (it != null || days.all { d -> d.posted }) Together(
+            if (it != null || days.all { d -> d.posted && !d.unsure }) Together(
                 if (it == null) tr("ไม่มีช่วงว่างตรงกับแฟน", "No free time shared with your partner")
                 else tr("ว่างตรงกับแฟนมากสุด ${name(it)} รวม ${FreeTime.dur(it.bothTotal)}", "Most time with your partner ${name(it)}, ${FreeTime.dur(it.bothTotal)}"),
             )
@@ -512,7 +515,7 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
         }
         if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
         if (partner) FreeTime.togetherDays(days).size.let {
-            if (it > 0 || days.all { d -> d.posted }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
+            if (it > 0 || days.all { d -> d.posted && !d.unsure }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
         }
     }
     m.unknownFrom?.let { NotPostedFrom(it) }

@@ -33,11 +33,12 @@ object FreeTime {
     /**
      * An all-day entry of the partner's. [takes]: whether it takes their time; null while that is not known, and then
      * nothing of the day is said to be free for both. [asked]: its name does not say, so the owner is asked.
+     * [shift]: it takes only the hours of a shift, not the whole day.
      */
-    data class Theirs(val title: String, val takes: Boolean?, val asked: Boolean = false)
+    data class Theirs(val title: String, val takes: Boolean?, val asked: Boolean = false, val shift: Boolean = false)
 
-    /** A question for the owner: is the partner busy with [title], first on [date]? [answer] is what was said, if anything. */
-    data class Ask(val title: String, val date: LocalDate, val answer: Boolean?)
+    /** A question for the owner: is the partner busy with [title], first on [date] and on [more] days after it? [answer] is what was said, if anything. */
+    data class Ask(val title: String, val date: LocalDate, val answer: Boolean?, val more: Int = 0)
 
     data class Day(
         val date: LocalDate,
@@ -65,8 +66,8 @@ object FreeTime {
     ) {
         val total: Int get() = free.sumOf { it.len }
         val bothTotal: Int get() = both.sumOf { it.len }
-        /** Something of the partner's that day still waits for the owner's answer. */
-        val unsure: Boolean get() = theirs.any { it.takes == null }
+        /** Something of the partner's that day still waits for the owner's answer, and nothing else takes the whole day. */
+        val unsure: Boolean get() = theirs.any { it.takes == null } && theirs.none { it.takes == true && !it.shift }
         val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
         /** False on a day whose bedtime is inside something that runs on for days: there is none to tell. */
         val bedKnown: Boolean get() = blocks.none { !it.allDay && it.from < bed && it.to > bed }
@@ -196,13 +197,15 @@ object FreeTime {
     private val PAYING = listOf("จ่าย", "ชำระ", "ตัดรอบ", "ค่างวด")
     private val AWAY = listOf("กลับบ้าน", "ทริป", "เที่ยว", "ต่างจังหวัด", "ต่างประเทศ", "ลางาน", "ลาพัก", "ลาป่วย", "ลากิจ", "วันลา", "พักร้อน")
     private val AWAY_ENGLISH = Regex("""\b(trip|vacation|leave)\b""", RegexOption.IGNORE_CASE)
-    /** Beside "เวร" these can mean there is none, or only something about it. */
-    private val NO_SHIFT = listOf("หยุด", "ไม่มี", "แลก", "ขาย", "ตาราง")
+    /** Beside "เวร" these can mean there is none, only something about it, or other hours than a day's. */
+    private val NO_DAY_SHIFT = listOf("หยุด", "ไม่มี", "แลก", "ขาย", "ตาราง", "ค่า", "เงิน", "ดึก", "บ่าย", "เย็น")
 
     internal fun whole(title: String): Whole = when {
-        "เวร" in title -> if (NO_SHIFT.any { it in title }) Whole.ASK else Whole.SHIFT
+        "เวร" in title -> if (NO_DAY_SHIFT.any { it in title }) Whole.ASK else Whole.SHIFT
+        // Dispensing medicine is work, not a payment.
+        "จ่ายยา" in title -> Whole.ASK
         PAYING.any { it in title } -> Whole.NOTHING
-        AWAY.any { it in title } || AWAY_ENGLISH.containsMatchIn(title) -> Whole.DAY
+        title == "ลา" || title.startsWith("ลา ") || AWAY.any { it in title } || AWAY_ENGLISH.containsMatchIn(title) -> Whole.DAY
         "วันหยุด" in title -> Whole.NOTHING
         else -> Whole.ASK
     }
@@ -210,9 +213,10 @@ object FreeTime {
     /** An entry's name as the owner's answers are kept, so the same name later is not asked again. */
     fun askKey(title: String): String = title.trim().lowercase()
 
-    /** What to ask about [days], each name once, on the first day it touches time the owner has free; answered ones too. */
+    /** What to ask about [days], each name once, on the days it touches time the owner has free; answered ones too. */
     fun asks(days: List<Day>): List<Ask> = days.filter { it.free.isNotEmpty() }
-        .flatMap { d -> d.theirs.filter { it.asked }.map { Ask(it.title, d.date, it.takes) } }.distinctBy { askKey(it.title) }
+        .flatMap { d -> d.theirs.filter { it.asked && (it.takes != null || d.unsure) }.map { Ask(it.title, d.date, it.takes) } }
+        .groupBy { askKey(it.title) }.values.map { it.first().copy(more = it.size - 1) }
 
     /**
      * [days] with what is free for the partner too, whose calendars hold [events]. A timed entry takes its time. An
@@ -224,14 +228,15 @@ object FreeTime {
         val named = on.filter { it.allDay }.map { it.title.trim() }.distinct().map { it to whole(it) }
         val theirs = named.map { (title, says) ->
             when (says) {
-                Whole.DAY, Whole.SHIFT -> Theirs(title, true)
+                Whole.DAY -> Theirs(title, true)
+                Whole.SHIFT -> Theirs(title, true, shift = true)
                 Whole.NOTHING -> Theirs(title, false)
                 Whole.ASK -> Theirs(title, answers[askKey(title)], asked = true)
             }
         }
-        val allDay = named.zip(theirs).any { (n, t) -> t.takes == null || t.takes && n.second != Whole.SHIFT }
+        val allDay = theirs.any { it.takes != false && !it.shift }
         val taken = on.filter { !it.allDay && it.end > it.begin }.map { Span(DayFill.minutesOf(it.begin, d.date), DayFill.minutesOf(it.end, d.date)) } +
-            if (named.any { it.second == Whole.SHIFT }) listOf(Span(THEIR_SHIFT_FROM, THEIR_SHIFT_TO)) else emptyList()
+            if (theirs.any { it.shift }) listOf(Span(THEIR_SHIFT_FROM, THEIR_SHIFT_TO)) else emptyList()
         val both = if (allDay) emptyList() else taken.fold(d.free) { left, t ->
             left.flatMap { s -> listOf(Span(s.from, minOf(s.to, t.from)), Span(maxOf(s.from, t.to), s.to)).filter { it.len > 0 } }
         }
