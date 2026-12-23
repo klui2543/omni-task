@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import app.omnitask.model.Appearance
 import app.omnitask.model.Lang
+import app.omnitask.model.load
 import app.omnitask.model.tr
 import app.omnitask.ui.C
 import app.omnitask.ui.OmniTheme
@@ -32,6 +33,7 @@ class InstallActivity : ComponentActivity() {
         }
         // Made again (the screen turned): the install already going is left to go on.
         if (savedInstanceState == null) {
+            SelfInstall.reset()
             val app = applicationContext
             thread { SelfInstall.install(app, uri) }
         }
@@ -40,7 +42,7 @@ class InstallActivity : ComponentActivity() {
                 LaunchedEffect(SelfInstall.cancelled) { if (SelfInstall.cancelled) finish() }
                 val error = SelfInstall.error
                 AlertDialog(
-                    onDismissRequest = { finish() },
+                    onDismissRequest = { if (SelfInstall.error != null) finish() },
                     containerColor = C.raised,
                     title = { Text(tr("ลง Omni รุ่นใหม่", "Install the new Omni")) },
                     text = { Text(error ?: tr("กำลังเตรียมติดตั้ง แล้ว Android จะถามยืนยัน", "Getting ready; Android will ask to confirm"), color = if (error == null) C.text2 else C.red, fontSize = TS.body) },

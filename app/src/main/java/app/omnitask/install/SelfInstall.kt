@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.omnitask.MainActivity
 import app.omnitask.R
 import app.omnitask.model.Lang
+import app.omnitask.model.load
 import app.omnitask.model.tr
 import app.omnitask.notify.AlarmReceiver
 import app.omnitask.notify.PunchAlarm
@@ -41,10 +42,15 @@ object SelfInstall {
     /** Set once Android is done with a try that did not replace the app: the install screen closes. */
     var cancelled by mutableStateOf(false)
 
-    /** Copies [uri] and hands it to Android's package installer. Reads the whole file, so never on the main thread. */
-    fun install(context: Context, uri: Uri) {
+    /** A new try starts with nothing left from the last one. */
+    fun reset() {
         error = null
         cancelled = false
+    }
+
+    /** Copies [uri] and hands it to Android's package installer. Reads the whole file, so never on the main thread. */
+    fun install(context: Context, uri: Uri) {
+        reset()
         runCatching { commit(context.applicationContext, uri) }.onFailure {
             Log.e(TAG, "could not install", it)
             error = tr("ติดตั้งไม่ได้: ", "Could not install: ") + (it.message ?: it.javaClass.simpleName)
@@ -52,7 +58,7 @@ object SelfInstall {
     }
 
     private fun commit(context: Context, uri: Uri) {
-        val file = File(context.cacheDir, "update.apk")
+        val file = File.createTempFile("update", ".apk", context.cacheDir)
         try {
             val input = context.contentResolver.openInputStream(uri) ?: kotlin.error(tr("เปิดไฟล์ไม่ได้", "cannot open the file"))
             input.use { from -> file.outputStream().use { from.copyTo(it) } }
