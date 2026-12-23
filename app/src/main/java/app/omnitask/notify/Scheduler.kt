@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import app.omnitask.MainActivity
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
@@ -185,7 +186,12 @@ object Scheduler {
     private fun set(context: Context, am: AlarmManager, alarm: PlannedAlarm) {
         val millis = alarm.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = pendingIntent(context, alarm)
-        if (alarm.kind == AlarmKind.RESCAN) {
+        if (alarm.kind == AlarmKind.PUNCH && canScheduleExact(context)) {
+            // As the Clock app's alarms are set (owner's pick, 2026-12-24): on the owner's OPPO with the screen locked
+            // the exact kind below did not come at all, and this one came on the second. Punch reminders only: the phone
+            // may show its alarm icon for these, and tapping it opens the app.
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis, openApp(context)), pi)
+        } else if (alarm.kind == AlarmKind.RESCAN) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         } else if (canScheduleExact(context)) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
@@ -193,6 +199,10 @@ object Scheduler {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         }
     }
+
+    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun pendingIntent(context: Context, alarm: PlannedAlarm): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {

@@ -56,10 +56,14 @@ class PunchTryTest {
         var up = false
         while (!up && System.currentTimeMillis() < until) {
             Thread.sleep(500)
-            up = nm.activeNotifications.any { it.notification.channelId == PunchAlarm.CHANNEL }
+            up = nm.activeNotifications.any { it.notification.channelId == PunchAlarm.CHANNEL || it.notification.channelId == PunchAlarm.CHANNEL_STILL }
         }
         val log = PunchLog.entries(context).joinToString("\n") { "${it.at} ${it.id} ${it.step} ${it.note} [${it.state}]" }
         assertTrue("no punch reminder came up (screenOff=$screenOff). Steps kept:\n$log", up)
+        // No watch here, so the phone itself must vibrate once the watch had its time to answer.
+        val answered = System.currentTimeMillis() + 10_000
+        while (PunchAlarm.TEST_IDS.none(PunchAlarm::buzzes) && System.currentTimeMillis() < answered) Thread.sleep(200)
+        assertTrue("the reminder came up but the phone stays still with no watch (screenOff=$screenOff)", PunchAlarm.TEST_IDS.any(PunchAlarm::buzzes))
     }
 
     @Test

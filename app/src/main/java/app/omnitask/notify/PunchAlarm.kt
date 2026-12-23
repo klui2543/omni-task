@@ -44,7 +44,7 @@ object PunchAlarm {
     const val CHANNEL = "punch"
 
     /** The same reminder while the watch rings it: it comes up as high, but the phone stays still. */
-    private const val CHANNEL_STILL = "punch-still"
+    internal const val CHANNEL_STILL = "punch-still"
     const val ACTION_DONE = "app.omnitask.PUNCH_DONE"
     const val ACTION_SKIP = "app.omnitask.PUNCH_SKIP"
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
@@ -98,7 +98,8 @@ object PunchAlarm {
 
     /**
      * Shows the reminder for alarm [id] of round [encoded] ([PunchClock.Block.encode]), unless it was logged meanwhile.
-     * It comes up without vibrating while the watch rings it ([PunchToWatch.rings], which waits for the watch).
+     * It comes up at once and still, then vibrates unless the watch says that it rings it ([PunchToWatch.rings] waits
+     * seconds for the watch, and the owner's OPPO holds the app still again about two seconds after an alarm).
      */
     fun show(context: Context, id: String, encoded: String?) {
         // A plan made while the watch is asked sees this alarm as due and not shown yet, and brings it again.
@@ -126,8 +127,9 @@ object PunchAlarm {
 
     private fun showNow(context: Context, id: String, encoded: String?) {
         val test = isTest(id)
-        val still = channelHigh(context, CHANNEL_STILL) && PunchToWatch.rings(context, id)
-        // "เลื่อน" tapped on the watch while it was asked.
+        // With the still channel turned down it cannot come up there, so the phone vibrates and the watch is not asked.
+        val still = channelHigh(context, CHANNEL_STILL)
+        // "เลื่อน" tapped on the watch before it came here.
         if (snoozedAhead(context, id)) return quiet(id)
         if (!test && isLogged(PunchStore.state(context), id, encoded)) {
             PunchLog.add(context, id, PunchLog.Step.SKIPPED_LOGGED)
@@ -192,7 +194,20 @@ object PunchAlarm {
             quiet(id)
         }
         if (!test) PunchStore.update(context) { it.showedAt(id, now) }
+        if (still && !PunchToWatch.rings(context, id)) buzzInstead(context, id)
     }
+
+    /** The watch does not ring alarm [id]: this phone vibrates for it, unless it was tapped or quieted while the watch was asked. */
+    @Synchronized
+    private fun buzzInstead(context: Context, id: String) {
+        val r = ringing[id] ?: return
+        ringing[id] = Ringing(r.since, r.round, still = false)
+        buzz(context)
+    }
+
+    /** Whether this phone does the vibrating for alarm [id], for its test. */
+    @Synchronized
+    internal fun buzzes(id: String): Boolean = ringing[id]?.still == false
 
     /**
      * Whether the reminder can come up on the screen: the app's notifications on and the punch channel at high importance
