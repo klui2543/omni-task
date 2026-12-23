@@ -45,7 +45,8 @@ class FreeTimePanelTest {
         assertFalse(shown("สัปดาห์"))
         rule.onNodeWithText("ดูเพิ่ม").performClick()
         rule.waitForIdle()
-        assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 24:00") && shown("งานเบาหรือพัก"))
+        assertTrue(shown("สัปดาห์") && shown("17:00 ถึง 24:00"))
+        assertFalse("no word for what the time suits", shown("งานเบา") || shown("ทำงานลึก"))
         assertFalse("no bedtime is told", shown("นอน") || shown("ผ่อน"))
         assertFalse("the two buttons the owner took out", shown("ใส่งาน") || shown("กันไว้พัก"))
         rule.onNodeWithText("พับ").performScrollTo().performClick()
@@ -65,11 +66,12 @@ class FreeTimePanelTest {
     }
 
     @Test
-    fun theWeekPicksFridayAndOpensADay() {
+    fun theWeekTellsTheMostFreeDayAndOpensADay() {
         open.value = true
         show()
         tap("สัปดาห์")
-        assertTrue(shown("วันทำงานลึกที่ดีที่สุด") && shown("ศุกร์ 25 ธ.ค.") && shown("16:45 ถึง 24:00"))
+        assertTrue(shown("วันว่างมากที่สุด") && shown("อาทิตย์ 27 ธ.ค.") && shown("08:45 ถึง 24:00"))
+        assertFalse(shown("งานเบา") || shown("ทำงานลึก"))
         tap("27 ธ.ค.")
         assertTrue(shown("อาทิตย์ 27 ธ.ค."))
     }

@@ -20,7 +20,7 @@ object FreeTime {
      */
     enum class Kind { FREE, JOB, SHIFT, EVENT, NAP, REST, NIGHT, PAST }
 
-    /** What a free stretch suits. */
+    /** What is told beside a day's free time. */
     enum class Fit { DAY_OFF, UNKNOWN }
 
     /** A stretch in minutes from the day's start. */
@@ -70,7 +70,6 @@ object FreeTime {
         val bothTotal: Int get() = both.sumOf { it.len }
         /** Something of the partner's that day still waits for the owner's answer, and nothing else takes the whole day. */
         val unsure: Boolean get() = theirs.any { it.takes == null } && theirs.none { it.takes == true && !it.shift }
-        val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
 
         /** This day from minute [now] on: what is past is gone from [free] and grey in the bars. */
         fun from(now: Int): Day = copy(gone = now, free = free.after(now), both = both.after(now).filter { it.len >= MIN_FREE })

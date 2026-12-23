@@ -50,8 +50,7 @@ class PaletteContrastTest {
         for ((what, bg) in listOf("job" to f.job, "shift" to f.shift, "event" to f.event, "sleep" to f.nap, "rest" to f.rest)) atLeast("word on $what", f.on, bg)
         atLeast("word on free", f.onFree, f.free)
         for ((what, bg) in listOf("card" to p.card, "box" to f.box)) atLeast("headline on $what", f.text, bg)
-        atLeast("light work on box", f.light, f.box)
-        atLeast("rest on box", f.calm, f.box)
+                atLeast("rest on box", f.calm, f.box)
         atLeast("with the partner on box", f.both, f.box)
         for ((what, bg) in listOf("some" to f.some, "half" to f.half, "none" to f.none)) atLeast("text on $what", p.text, bg)
     }

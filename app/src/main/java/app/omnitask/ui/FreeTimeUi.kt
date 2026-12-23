@@ -457,7 +457,8 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolea
     val freest = remember(days) { FreeTime.freest(days) }
     fun name(d: FreeTime.Day) = FreeTime.dayName(d.date, today) + " " + FreeTime.dateName(d.date)
     val best = freest.firstOrNull()
-    val none = if (days.none { it.posted }) tr("ยังไม่รู้", "Not known yet") else tr("ไม่มีวันที่ว่าง", "No free day")
+    // Days still to be posted may be free, so "no free day" is not said of a week that has them.
+    val none = if (days.any { !it.posted }) tr("ยังไม่รู้", "Not known yet") else tr("ไม่มีวันที่ว่าง", "No free day")
     PickBox(tr("วันว่างมากที่สุด", "Most free day"), best?.let(::name) ?: none) {
         if (best != null) Text(best.free.joinToString(", ", transform = ::span) + tr(" นาน ", ", ") + FreeTime.dur(best.total), color = C.text, fontSize = TS.body)
         freest.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
