@@ -184,7 +184,7 @@ class PunchActivity : ComponentActivity() {
     }
 
     /** "ลงเวลาแล้ว" held: quiet meanwhile, and on again when it is let go too soon. */
-    private fun hold(down: Boolean) = if (down) PunchAlarm.hush() else PunchAlarm.buzz(this)
+    private fun hold(down: Boolean) = PunchAlarm.hold(this, down)
 
     private fun done(id: String) {
         // Both vibrations stop here at once (the alarm's and the notification's); the receiver keeps it and plans again.

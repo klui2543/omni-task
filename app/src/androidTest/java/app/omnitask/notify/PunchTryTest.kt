@@ -3,6 +3,7 @@ package app.omnitask.notify
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
@@ -64,6 +65,11 @@ class PunchTryTest {
         val answered = System.currentTimeMillis() + 10_000
         while (PunchAlarm.TEST_IDS.none(PunchAlarm::buzzes) && System.currentTimeMillis() < answered) Thread.sleep(200)
         assertTrue("the reminder came up but the phone stays still with no watch (screenOff=$screenOff)", PunchAlarm.TEST_IDS.any(PunchAlarm::buzzes))
+        // On the vibrating channel by then, whose vibration does not need the app.
+        val vibrating = System.currentTimeMillis() + 3_000
+        fun onVibrating() = nm.activeNotifications.any { it.notification.channelId == PunchAlarm.CHANNEL && it.notification.flags and Notification.FLAG_INSISTENT != 0 }
+        while (!onVibrating() && System.currentTimeMillis() < vibrating) Thread.sleep(200)
+        assertTrue("the reminder stays on the still channel with no watch (screenOff=$screenOff)", onVibrating())
     }
 
     @Test
