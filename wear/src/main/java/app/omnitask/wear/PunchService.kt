@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -81,13 +82,7 @@ class PunchService : Service() {
     }
 
     private fun notification(item: PunchWatch.Item?): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
-                // The service buzzes itself; the channel stays silent so the two don't double.
-                setSound(null, null)
-                enableVibration(false)
-            },
-        )
+        ensureChannel(this)
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -151,6 +146,26 @@ class PunchService : Service() {
 
         /** Whether reminder [id] rings here now. */
         fun rings(id: String): Boolean = state.value.any { it.id == id }
+
+        private fun ensureChannel(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
+                // The service buzzes itself; the channel stays silent so the two don't double.
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+
+        /**
+         * Whether the reminder's screen can come up over the watch face: notifications on, its channel high, and full
+         * screen allowed (Android 14 turns that off for an app installed from a file). Without it the watch buzzes and
+         * nothing says why (owner, 2026-12-24).
+         */
+        fun canShow(context: Context): Boolean {
+            ensureChannel(context)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val high = (nm.getNotificationChannel(CHANNEL)?.importance ?: 0) >= NotificationManager.IMPORTANCE_HIGH
+            return nm.areNotificationsEnabled() && high && (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())
+        }
 
         private var live: PunchService? = null
 
