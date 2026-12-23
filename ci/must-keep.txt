@@ -106,5 +106,5 @@
 ตั้งค่า: หมวดการนอนและการวิ่ง สวิตช์จากนาฬิกา | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchSetting(context)
 ลง APK เอง: ปุ่มในตั้งค่า | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | InstallRow()
 ลง APK เอง: เปิดไฟล์ APK ด้วย Omni และคงสิทธิ์เต็มจอ | app/src/main/java/app/omnitask/install/SelfInstall.kt | setPermissionState
-วิดเจ็ตเวลาว่าง: วันข้างหน้าทีละแถว | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | private fun DayRow(d: FreeTime.Day
+วิดเจ็ตเวลาว่าง: รายการของวันและเส้นชมพูช่วงที่แฟนว่าง | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | BothLine(n.day.from(n.at).both
 หน้าเลขาในโหมดเรียบ: กล่องพิมพ์ลงสุดจอ ปุ่มลอยอยู่เหนือ | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | keepClear = trayHooks.foot

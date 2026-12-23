@@ -45,7 +45,6 @@ import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.FreeTime.Kind
 import app.omnitask.model.Lang
-import app.omnitask.model.Planner
 import app.omnitask.model.load
 import app.omnitask.model.tr
 import app.omnitask.notify.Scheduler
@@ -104,77 +103,107 @@ class FreeTimeWidget : GlanceAppWidget() {
                 Label(tr("อ่านปฏิทินไม่ได้", "The calendar could not be read"), cp { it.text }, 16.sp, bold = true, maxLines = 2)
                 Label(tr("แตะเพื่อเปิดแอป", "Tap to open the app"), cp { it.muted }, 12.sp)
             } else {
-                val later = (source.read as FreeTimeSource.Read.Ok).days.filter { it.date > n.day.date }
+                val tomorrow = (source.read as FreeTimeSource.Read.Ok).days.firstOrNull { it.date > n.day.date }
                 // Said, or no pink line would read as never free together.
                 if ((source.read as FreeTimeSource.Read.Ok).partner == FreeTimeSource.Partner.UNREAD) Label(tr("อ่านปฏิทินของแฟนไม่ได้", "Partner's calendar not read"), cp { it.amber }, 12.sp)
-                Now(n, later, width, small = size.width < SMALL, room = size.height.value - 22f)
+                Now(n, tomorrow, width, small = size.width < SMALL, room = size.height.value - 22f)
             }
         }
     }
 
     @Composable
-    private fun androidx.glance.layout.ColumnScope.Now(n: FreeTime.Now, later: List<FreeTime.Day>, width: Float, small: Boolean, room: Float) {
+    private fun androidx.glance.layout.ColumnScope.Now(n: FreeTime.Now, tomorrow: FreeTime.Day?, width: Float, small: Boolean, room: Float) {
         Label(FreeTime.headline(n), cp { if (n.free) it.freeTime.text else it.text }, if (small) 18.sp else 23.sp, bold = true, maxLines = if (small) 2 else 1)
         Label(FreeTime.detail(n), cp { it.text2 }, if (small) 12.sp else 13.sp, maxLines = 2)
-        // Today's bar under it, then the days after, as many as fit (owner's pick 1, 2026-12-23). Head, big line, what
-        // is left (two lines) and the bar take about 140 dp. A narrow widget has no room for the days.
-        val rows = if (small) 0 else ((room - 140f) / ROW).toInt().coerceIn(0, minOf(DAYS, later.size))
-        if (rows == 0) Spacer(GlanceModifier.defaultWeight())
+        // Head, big line, what is left (two lines) and the bar with its pink line take about 145 dp. What is over goes
+        // to the rest of today and then tomorrow (owner, 2026-12-23: "daily and list in the day with pink line of my
+        // girlfriend free time"). A narrow widget has no room for the list.
+        var left = if (small) 0f else room - 145f
+        val today = fitting(lines(n.day.from(n.at)), left)
+        left -= today.sumOf { it.height.toDouble() }.toFloat() + HEADING
+        val next = if (today.isEmpty() || tomorrow == null) emptyList() else fitting(lines(tomorrow), left)
+        if (today.isEmpty()) Spacer(GlanceModifier.defaultWeight())
         val bar = n.bar
         if (bar.isNotEmpty()) Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
             Bar(bar, width, if (small) 20f else 24f)
+            BothLine(n.day.from(n.at).both, bar.first().from, bar.last().to, width)
             Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp)) {
                 Label(DayFill.hm(bar.first().from), cp { it.muted }, 12.sp)
                 Spacer(GlanceModifier.defaultWeight())
                 Label(DayFill.hm(bar.last().to), cp { it.muted }, 12.sp)
             }
         }
-        if (rows > 0) Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
-            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(cp { it.divider })) {}
-            later.take(rows).forEach { DayRow(it, width - DAY_NAME - DAY_HOURS) }
+        if (today.isNotEmpty()) Column(GlanceModifier.fillMaxWidth()) { today.forEach { DayLine(it) } }
+        if (tomorrow != null && next.isNotEmpty()) {
+            Column(GlanceModifier.fillMaxWidth().height(HEADING.dp).padding(top = 4.dp)) {
+                Box(GlanceModifier.fillMaxWidth().height(1.dp).background(cp { it.divider })) {}
+                // Amber while its shifts are not posted: the list is without them.
+                val posted = if (tomorrow.posted) "" else tr(" (ยังไม่รวมเวร)", " (shifts not posted)")
+                Label(tr("พรุ่งนี้ ", "Tomorrow ") + FreeTime.dateName(tomorrow.date) + posted, cp { if (tomorrow.posted) it.accentText else it.amber }, 13.sp, bold = true)
+            }
+            Column(GlanceModifier.fillMaxWidth()) { next.forEach { DayLine(it) } }
         }
     }
 
-    /** A day to come: its name, its bar with the pink line where the partner is free too, and the free hours. */
-    @Composable
-    private fun DayRow(d: FreeTime.Day, width: Float) = Row(GlanceModifier.fillMaxWidth().height(ROW.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(Planner.SHORT_DAYS[d.date.dayOfWeek.ordinal] + " " + d.date.dayOfMonth, cp { it.text }, 12.sp, modifier = GlanceModifier.width(DAY_NAME.dp))
-        Column(GlanceModifier.width(width.dp)) {
-            Bar(FreeTime.bar(d), width, 16f, words = false)
-            if (d.both.isNotEmpty()) BothLine(d.both, width)
-        }
-        // Amber while the shifts of that day are not posted: the number is without them.
-        val ink = cp { if (d.free.isEmpty()) it.muted else if (!d.posted) it.amber else it.freeTime.text }
-        val text = when {
-            d.free.isNotEmpty() -> FreeTime.dur(d.total)
-            d.away != null -> tr("ไม่อยู่", "Away")
-            else -> tr("เต็ม", "Full")
-        }
-        Row(GlanceModifier.width(DAY_HOURS.dp), horizontalAlignment = Alignment.End) { Label(text, ink, 12.sp) }
+    /** One line of a day's list; [both]: the partner's free time inside a free stretch, told under it. */
+    private class Line(val time: String, val title: String, val length: String, val kind: Kind, val both: String) {
+        val height: Float get() = if (both.isEmpty()) ROW else ROW_BOTH
     }
 
-    /** Glance has no free drawing: the line is gaps and pink pieces side by side. */
+    /** The first of [lines] that fit in [room] dp; a Column holds 10 children. */
+    private fun fitting(lines: List<Line>, room: Float): List<Line> {
+        var used = 0f
+        return lines.take(10).takeWhile { used += it.height; used <= room }
+    }
+
+    /** What is left of [d] in order: what takes time, the free stretches, bedtime. */
+    private fun lines(d: FreeTime.Day): List<Line> {
+        fun span(a: Int, b: Int) = DayFill.hm(a) + tr(" ถึง ", " to ") + DayFill.hm(b)
+        val rows = d.blocks.filter { it.to > d.gone }.map { it.from to Line(if (it.allDay) tr("ทั้งวัน", "All day") else span(it.from, it.to), it.title, "", it.kind, "") } +
+            d.pieces.filter { it.kind == Kind.NAP && it.to > d.gone }.map { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (จากนาฬิกา)", "Sleep (from the watch)"), "", Kind.NAP, "") } +
+            d.free.map { f ->
+                val both = d.both.filter { it.from >= f.from && it.to <= f.to }.joinToString(", ") { span(it.from, it.to) }
+                f.from to Line(span(f.from, f.to), FreeTime.name(Kind.FREE), FreeTime.dur(f.len), Kind.FREE, if (both.isEmpty()) "" else tr("แฟนว่างด้วย ", "Partner free too ") + both)
+            } +
+            listOfNotNull(if (d.bedKnown && d.bed > d.gone) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", Kind.REST, "") else null)
+        return rows.sortedBy { it.first }.map { it.second }
+    }
+
     @Composable
-    private fun BothLine(both: List<FreeTime.Span>, width: Float) {
-        val dp = width / (FreeTime.BAR_TO - FreeTime.BAR_FROM)
-        var at = FreeTime.BAR_FROM
+    private fun DayLine(l: Line) = Row(GlanceModifier.fillMaxWidth().height(l.height.dp), verticalAlignment = Alignment.CenterVertically) {
+        val free = l.kind == Kind.FREE
+        val ink = cp { if (free) it.freeTime.text else it.text2 }
+        Box(GlanceModifier.width(4.dp).height((l.height - 9f).dp).cornerRadius(2.dp).background(cp { color(it, l.kind) })) {}
+        Column(GlanceModifier.defaultWeight().padding(start = 8.dp)) {
+            Row(GlanceModifier.fillMaxWidth()) {
+                Label(l.time, ink, 13.sp, bold = free, modifier = GlanceModifier.width(108.dp))
+                Label(l.title, ink, 13.sp, bold = free, modifier = GlanceModifier.defaultWeight())
+                Label(l.length, ink, 13.sp, bold = true)
+            }
+            if (l.both.isNotEmpty()) Label(l.both, cp { it.freeTime.both }, 12.sp, modifier = GlanceModifier.padding(start = 108.dp))
+        }
+    }
+
+    /** The pink line under a bar from [start] to [end]. Glance has no free drawing: it is gaps and pink pieces side by side. */
+    @Composable
+    private fun BothLine(both: List<FreeTime.Span>, start: Int, end: Int, width: Float) {
+        // Four stretches at most: a Row holds 10 children.
+        val seen = both.map { maxOf(it.from, start) to minOf(it.to, end) }.filter { it.second > it.first }.sortedBy { it.first }.take(4)
+        if (seen.isEmpty()) return
+        val dp = width / (end - start)
         Row(GlanceModifier.width(width.dp).height(7.dp).padding(top = 3.dp)) {
-            // Four stretches at most: a Row holds 10 children.
-            both.sortedBy { it.from }.take(4).forEach { s ->
-                val from = maxOf(s.from, at)
-                val to = minOf(s.to, FreeTime.BAR_TO)
-                if (to > from) {
-                    Spacer(GlanceModifier.width(((from - at) * dp).dp))
-                    Box(GlanceModifier.width(((to - from) * dp).dp).height(4.dp).cornerRadius(2.dp).background(cp { it.freeTime.both })) {}
-                    at = to
-                }
+            var at = start
+            seen.forEach { (from, to) ->
+                Spacer(GlanceModifier.width(((from - at) * dp).dp))
+                Box(GlanceModifier.width(((to - from) * dp).dp).height(4.dp).cornerRadius(2.dp).background(cp { it.freeTime.both })) {}
+                at = to
             }
         }
     }
 
     /** The bar in [width] dp. Glance keeps at most 10 children in a Row, so the stretches sit in groups. */
     @Composable
-    private fun Bar(pieces: List<FreeTime.Piece>, width: Float, height: Float, words: Boolean = true) {
+    private fun Bar(pieces: List<FreeTime.Piece>, width: Float, height: Float) {
         val whole = pieces.sumOf { it.to - it.from }.toFloat()
         Row(GlanceModifier.width(width.dp).height(height.dp).cornerRadius(7.dp)) {
             pieces.chunked(8).forEach { group ->
@@ -184,7 +213,7 @@ class FreeTimeWidget : GlanceAppWidget() {
                         // The 2 dp between stretches are the card showing through.
                         Box(GlanceModifier.width(w.dp).fillMaxHeight().padding(end = if (p === pieces.last() || w < 5f) 0.dp else 2.dp)) {
                             Box(GlanceModifier.fillMaxSize().background(cp { color(it, p.kind) }), contentAlignment = Alignment.Center) {
-                                val text = if (words) FreeTime.short(p.kind) else ""
+                                val text = FreeTime.short(p.kind)
                                 if (text.isNotEmpty() && w >= 34f) Label(text, cp { if (p.kind == Kind.FREE) it.freeTime.onFree else it.freeTime.on }, 12.sp, bold = p.kind == Kind.FREE)
                             }
                         }
@@ -205,10 +234,9 @@ class FreeTimeWidget : GlanceAppWidget() {
 
     companion object {
         private val SMALL = 200.dp
-        private const val ROW = 30f
-        private const val DAYS = 5
-        private const val DAY_NAME = 46f
-        private const val DAY_HOURS = 82f
+        private const val ROW = 25f
+        private const val ROW_BOTH = 42f
+        private const val HEADING = 28f
         private const val PREFS = "omni-freetime"
         private const val NEXT = "next"
 
