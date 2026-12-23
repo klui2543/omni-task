@@ -38,11 +38,12 @@ class SidePagesTest {
     private var secretary by mutableStateOf(false)
     private var shownWhileHidden = true
     private var page = 0
+    private val ends = mutableListOf<String>()
 
     private fun show(toSecretary: Boolean = true) {
         rule.setContent {
             SidePages(
-                secretary, toSecretary, ready = true, onStart = { }, onTurn = { secretary = it },
+                secretary, toSecretary, ready = true, day = 1, onStart = { ends += "start" }, onStay = { ends += "stay" }, onTurn = { ends += "turn"; secretary = it },
                 tasksPage = {
                     val pager = rememberPagerState { 3 }
                     val slide = LocalSideSlide.current
@@ -96,6 +97,21 @@ class SidePagesTest {
         assertTrue(left("view0") > 5.dp)
         letGo()
         assertFalse(secretary)
+        assertEquals(0f, left("view0").value, 0.5f)
+        assertEquals(listOf("start", "stay"), ends)
+    }
+
+    /** The system's back gesture or a screenshot takes the touch away in the middle of a fast drag. */
+    @Test fun aTouchTakenAwayNeverTurns() {
+        show()
+        rule.onRoot().performTouchInput {
+            down(Offset(width * 0.2f, centerY))
+            repeat(6) { moveBy(Offset(20.dp.toPx(), 0f), 10) }
+            cancel()
+        }
+        rule.waitForIdle()
+        assertFalse(secretary)
+        assertEquals(listOf("start", "stay"), ends)
         assertEquals(0f, left("view0").value, 0.5f)
     }
 

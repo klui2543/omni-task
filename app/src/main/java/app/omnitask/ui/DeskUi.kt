@@ -90,7 +90,8 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     // Once the vault has been read, not on the copy of the tasks shown at the start.
     // Made ready beside Tasks it gets its greeting too, worked out again when it comes in sight.
     val shown = LocalPageShown.current
-    LaunchedEffect(state.tasksRead, shown) { if (state.tasksRead) vm.deskOpen(shown) }
+    val onScreen = LocalPageOnScreen.current
+    LaunchedEffect(state.tasksRead, shown, onScreen) { if (state.tasksRead) vm.deskOpen(shown, onScreen) }
     val turns = vm.desk
     val list = rememberLazyListState()
     // The deck of decisions follows the last turn, so a new answer shows with the deck under it.
@@ -148,7 +149,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     }
     var aiSettingsOpen by remember { mutableStateOf(false) }
     if (aiSettingsOpen) AiSettingsSheet(vm, onGuide = { guideOpen = true }) { aiSettingsOpen = false }
-    AiConfirmDialog(vm)
+    if (onScreen) AiConfirmDialog(vm)
     val hasKey = remember(vm.aiSettingsVersion) { app.omnitask.data.ClaudeSettings.key(context) != null }
     var briefMore by remember { mutableStateOf<SecretaryBook.Brief?>(null) }
     briefMore?.let { b -> BriefMoreSheet(b, state.tasks, vm::toggleDone) { briefMore = null } }

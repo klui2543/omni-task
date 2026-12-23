@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -40,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** How far a drag must go before letting go turns to the other page; the calendar's own swipe uses 64dp too. */
 private val TURN = 64.dp
@@ -48,13 +50,22 @@ private val TURN = 64.dp
 private val FLICK = 400.dp
 
 /** How long a page has been still before the one beside it is made, so making it never lands in a slide. */
-internal const val WARM_MS = 700L
+internal const val WARM_MS = 300L
+
+/** A touch this close to the end of a slide finds it finished: the page looks still, so a tap on it counts. */
+private val NEAR = 24.dp
+
+/** How the pages settle: about a third of a second across the screen. */
+private const val STIFFNESS = 700f
+
+/** False while a page is made ready beside the one on screen but not in sight; true as soon as a slide shows some of it. */
+val LocalPageShown = compositionLocalOf { true }
 
 /**
- * False while a page is made ready beside the one on screen but not in sight. What only the page in sight may do (take
- * the back key, open the keyboard, put its buttons in the tray) waits for true.
+ * True only for the page on screen, not for the one a slide is bringing in (it may still go back). What one page at a
+ * time may do (take the back key, open the keyboard or a dialog, put its buttons in the tray) waits for this.
  */
-val LocalPageShown = compositionLocalOf { true }
+val LocalPageOnScreen = compositionLocalOf { true }
 
 /** The slide between Tasks and the secretary, for the views inside Tasks that start it; null outside [SidePages]. */
 val LocalSideSlide = staticCompositionLocalOf<SideSlide?> { null }
@@ -64,8 +75,9 @@ val LocalSideSlide = staticCompositionLocalOf<SideSlide?> { null }
  * from then on [SidePages] reads the finger itself, on its own box that stays still, and the views see a used touch.
  */
 class SideSlide internal constructor(
-    private val toSecretary: Boolean, private val scope: CoroutineScope, private val turnPx: Float, private val flickPx: Float,
-    private val onStart: () -> Unit, private val onTurn: (Boolean) -> Unit,
+    private val toSecretary: Boolean, private val scope: CoroutineScope,
+    private val turnPx: Float, private val flickPx: Float, private val nearPx: Float,
+    private val onStart: () -> Unit, private val onStay: () -> Unit, private val onTurn: (Boolean) -> Unit,
 ) {
     /** How far the page on screen is moved: right (above 0) from Tasks, left (below 0) from the secretary. */
     internal var off by mutableFloatStateOf(0f)
@@ -78,13 +90,18 @@ class SideSlide internal constructor(
     /** The speed the finger left with, for a start that reaches [grab] just after a very quick flick has ended. */
     private var leftWith: Float? = null
     private var settling: Job? = null
+    /** Where the pages are settling to. */
+    private var target = 0f
 
     internal fun down() {
         touching = true
         leftWith = null
         // Caught on its way: the finger holds the pages where they are.
         settling?.cancel()
-        grabbed = off != 0f
+        val moving = off != 0f && off != target
+        val near = moving && abs(target - off) < nearPx
+        if (near) end()
+        grabbed = moving && !near
     }
 
     /** Takes the drag over for the pages, from [dx] of finger travel; false when it goes the way that has no page. */
@@ -110,19 +127,32 @@ class SideSlide internal constructor(
         if (grabbed) settle(velocity)
     }
 
-    private fun settle(velocity: Float) {
-        // Dragged back all the way: nothing left to end.
-        if (off == 0f) return
+    /** The system took the touch away (its back gesture, a screenshot): not the owner's choice, so the pages go back. */
+    internal fun cancel() {
+        touching = false
+        leftWith = null
+        if (grabbed) settle(0f, mayTurn = false)
+    }
+
+    private fun end() {
+        put(target)
+        if (target != 0f) onTurn(toSecretary) else onStay()
+    }
+
+    private fun settle(velocity: Float, mayTurn: Boolean = true) {
+        // Dragged back all the way: nothing left to move.
+        if (off == 0f) { target = 0f; onStay(); return }
         val way = if (toSecretary) 1f else -1f
-        val turn = when {
+        val turn = mayTurn && when {
             velocity * way > flickPx -> true
             velocity * way < -flickPx -> false
             else -> off * way > turnPx
         }
+        target = if (turn) way * width else 0f
         settling = scope.launch {
             // The threshold ends the spring within a pixel, not after a long invisible tail.
-            animate(off, if (turn) way * width else 0f, velocity, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, 1f)) { v, _ -> put(v) }
-            if (turn) onTurn(toSecretary)
+            animate(off, target, velocity, spring(Spring.DampingRatioNoBouncy, STIFFNESS, 1f)) { v, _ -> put(v) }
+            end()
         }
     }
 }
@@ -131,25 +161,27 @@ class SideSlide internal constructor(
  * Tasks and the secretary, side by side: a drag to the right on the calendar brings the secretary in with the finger,
  * a drag to the left anywhere on the secretary brings the calendar back (owner, 2026-12-23: "สองหน้าเลื่อนคู่กัน", the
  * real pages, headers and all, in place of an empty page with a name on it). The page beside is made ready, out of
- * sight, once the one on screen is still ([ready] and [WARM_MS]), and made anew after every turn, so each still opens
- * as a new page. Without [toSecretary] (the old look) only the way back slides.
+ * sight, once the one on screen is still ([ready] and [WARM_MS]), and made anew after every turn and on a new [day], so
+ * each still opens as a new page. [onStart] is told when a slide starts, then [onTurn] or [onStay] how it ended. Without [toSecretary] (the old look) only the way back slides.
  */
 @Composable
 fun SidePages(
-    secretary: Boolean, toSecretary: Boolean, ready: Boolean, onStart: (toSecretary: Boolean) -> Unit, onTurn: (toSecretary: Boolean) -> Unit,
+    secretary: Boolean, toSecretary: Boolean, ready: Boolean, day: Any?,
+    onStart: (toSecretary: Boolean) -> Unit, onStay: () -> Unit, onTurn: (toSecretary: Boolean) -> Unit,
     tasksPage: @Composable () -> Unit, secretaryPage: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val start by rememberUpdatedState(onStart)
+    val stay by rememberUpdatedState(onStay)
     val turn by rememberUpdatedState(onTurn)
     // A new slide for each page on screen: it stands still again in the same frame the pages change places.
     val slide = remember(secretary, density) {
-        with(density) { SideSlide(!secretary, scope, TURN.toPx(), FLICK.toPx(), { start(!secretary) }, { turn(it) }) }
+        with(density) { SideSlide(!secretary, scope, TURN.toPx(), FLICK.toPx(), NEAR.toPx(), { start(!secretary) }, { stay() }, { turn(it) }) }
     }
     val both = secretary || toSecretary
-    var warm by remember(secretary) { mutableStateOf(false) }
-    LaunchedEffect(secretary, both, ready) {
+    var warm by remember(secretary, day) { mutableStateOf(false) }
+    LaunchedEffect(secretary, both, ready, day) {
         if (!both || !ready) return@LaunchedEffect
         do delay(WARM_MS) while (slide.touching)
         warm = true
@@ -171,12 +203,13 @@ fun SidePages(
                 }
             }.then(if (shown) Modifier else Modifier.clearAndSetSemantics { }),
         ) {
-            CompositionLocalProvider(LocalPageShown provides shown, LocalSideSlide provides slide.takeIf { both }) { content() }
+            CompositionLocalProvider(LocalPageShown provides shown, LocalPageOnScreen provides onScreen, LocalSideSlide provides slide.takeIf { both }) { content() }
         }
     }
 
     Box(
-        Modifier.fillMaxSize()
+        // Clipped, so on a wide screen the page coming in does not draw over the side rail.
+        Modifier.fillMaxSize().clipToBounds()
             .layout { m, c -> val p = m.measure(c); slide.width = p.width.toFloat(); layout(p.width, p.height) { p.place(0, 0) } }
             .pointerInput(slide) {
                 val speed = VelocityTracker()
@@ -190,14 +223,20 @@ fun SidePages(
                     try {
                         do {
                             val e = awaitPointerEvent(PointerEventPass.Initial)
-                            e.changes.firstOrNull { it.id == down.id }?.let {
-                                speed.addPointerInputChange(it)
-                                if (slide.grabbed) slide.move(it.positionChange().x)
+                            val c = e.changes.firstOrNull { it.id == down.id }
+                            val last = e.changes.none { it.pressed }
+                            // A touch the system takes away ends with an up that is used already, before anyone here saw it.
+                            if (slide.touching && last && e.changes.any { it.isConsumed }) slide.cancel()
+                            if (c != null && slide.touching) {
+                                speed.addPointerInputChange(c)
+                                if (slide.grabbed) slide.move(c.positionChange().x)
+                                // The slide ends with its own finger, even with another still down.
+                                if (last || slide.grabbed && !c.pressed) slide.up(speed.calculateVelocity().x)
                             }
                             if (slide.grabbed) e.changes.forEach { it.consume() }
-                        } while (e.changes.any { it.pressed })
+                        } while (!last)
                     } finally {
-                        slide.up(speed.calculateVelocity().x)
+                        if (slide.touching) slide.cancel()
                     }
                 }
             }

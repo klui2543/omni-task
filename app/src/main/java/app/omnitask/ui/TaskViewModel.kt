@@ -846,7 +846,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     private var deskEarly = false
 
     /** Opens the chat with a greeting and the first buttons, unless it has been used in the last hour. */
-    fun deskOpen(shown: Boolean = true) {
+    fun deskOpen(shown: Boolean = true, onScreen: Boolean = true) {
         // Beside Tasks, not in sight yet: only an empty chat gets its greeting, so there is something to slide in.
         if (!shown) {
             if (desk.isEmpty()) {
@@ -862,6 +862,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             deskOffered = emptySet()
             desk[0] = DeskTurn(reply = SecretaryDesk.opening(deskCtx()))
         }
+        // Only looked at in a slide so far: it may go back, and that is not opening the chat.
+        if (!onScreen) return
         deskEarly = false
         val last = desk.lastOrNull()
         if (last == null || System.currentTimeMillis() - deskOpenedAt >= 60 * 60 * 1000L) {

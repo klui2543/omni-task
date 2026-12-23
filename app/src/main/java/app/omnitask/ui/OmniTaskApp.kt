@@ -356,6 +356,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
     val editing = if (asked != null) asked.find(state.allTasks + state.parked) else state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
 
     val fullPage = remember { mutableIntStateOf(0) }
+    // The task view before a slide back from the secretary began (in a list, since null is a view: the list).
+    val layoutBefore = remember { mutableStateOf<List<Mode?>?>(null) }
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
     // The new look leaves the assistant line out: the secretary has its own tab instead. Slim mode leaves it out too.
     val askShown = Places.askLine(screen, SlimMode.on, NewLook.on)
@@ -391,10 +393,11 @@ fun OmniTaskApp(vm: TaskViewModel) {
                         }
                         // Side by side, so a swipe between them moves the two real pages together (see SidePages).
                         Screen.TASKS, Screen.AI -> SidePages(
-                            secretary = screen == Screen.AI, toSecretary = NewLook.on, ready = state.tasksRead,
-                            // The way back lands on the calendar, which must be what slides in.
-                            onStart = { toSecretary -> if (!toSecretary) vm.setTasksLayout(Mode.CALENDAR, keep = false) },
-                            onTurn = { toSecretary -> screen = if (toSecretary) Screen.AI else Screen.TASKS },
+                            secretary = screen == Screen.AI, toSecretary = NewLook.on, ready = state.tasksRead, day = state.today,
+                            // The way back lands on the calendar, which must be what slides in; if it goes back, the view kept before stays.
+                            onStart = { toSecretary -> if (!toSecretary) { layoutBefore.value = listOf(state.tasksLayout); vm.setTasksLayout(Mode.CALENDAR, keep = false) } },
+                            onStay = { layoutBefore.value?.let { vm.setTasksLayout(it.single(), keep = false) }; layoutBefore.value = null },
+                            onTurn = { toSecretary -> layoutBefore.value = null; screen = if (toSecretary) Screen.AI else Screen.TASKS },
                             // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the
                             // menu (vault folder, reload) that Focus carries otherwise.
                             tasksPage = {

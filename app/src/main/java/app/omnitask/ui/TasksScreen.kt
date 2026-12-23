@@ -143,8 +143,8 @@ fun TasksScreen(
     val listState = rememberLazyListState()
     // Opening search puts the cursor in the field, so finding a task is one tap and then typing.
     val searchFocus = remember { FocusRequester() }
-    val shown = LocalPageShown.current
-    LaunchedEffect(searching, shown) { if (searching && shown) runCatching { searchFocus.requestFocus() } }
+    val onScreen = LocalPageOnScreen.current
+    LaunchedEffect(searching, onScreen) { if (searching && onScreen) runCatching { searchFocus.requestFocus() } }
     // Typing in search swaps the view for the results page; the filters and views come back when the field is empty.
     val showingResults = searching && q.text.isNotBlank()
     // After an event in the results was tapped: the search to go back to, the event, and the view that was open.
@@ -186,7 +186,7 @@ fun TasksScreen(
         backTo = null
         if (!searching) vm.setQuery(q.copy(text = ""))
     }
-    if (trayHooks != null && shown) {
+    if (trayHooks != null && onScreen) {
         val toggleNow by rememberUpdatedState(toggleSearch)
         DisposableEffect(trayHooks) {
             trayHooks.search = { toggleNow() }
