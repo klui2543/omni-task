@@ -496,7 +496,7 @@ fun OmniTaskApp(vm: TaskViewModel) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
                 if (fullPage.intValue == 0) {
-                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onBookmarks = { bookmarksOpen = true }, unseen = state.bookmarks.count { !it.isSeen }, modifier = Modifier.align(Alignment.BottomEnd), keepClear = if (screen == Screen.AI && NewLook.on) CHAT_FOOT else 0.dp)
+                    if (trayHooks != null) SlimTray(trayHooks, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onBookmarks = { bookmarksOpen = true }, unseen = state.bookmarks.count { !it.isSeen }, modifier = Modifier.align(Alignment.BottomEnd), keepClear = trayHooks.foot)
                     else DockNav(
                         selected = screen, spots = Places.dock(SlimMode.on, NewLook.on), showAsk = askShown,
                         onSelect = { screen = it }, onAdd = { adding = QuickAddRequest() }, onVoice = ::startVoice, onAsk = { vm.askAi(it); screen = Screen.AI },

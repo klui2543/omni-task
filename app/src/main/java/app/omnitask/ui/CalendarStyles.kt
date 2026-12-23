@@ -49,6 +49,7 @@ object CalendarStyles {
     private val styles = mutableStateMapOf<Long, Style>()
     private var loaded = false
 
+    @Synchronized
     fun load(context: Context) {
         if (loaded) return
         loaded = true

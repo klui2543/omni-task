@@ -64,6 +64,8 @@ class TrayHooks {
     /** Whether search is open, so its button shows as pressed. */
     var searchOn by mutableStateOf(false)
     var pencil by mutableStateOf<(() -> Unit)?>(null)
+    /** What stands at the bottom of the page in front, above the system bar, that the ball rests above: the secretary's buttons and chat box. */
+    var foot by mutableStateOf(0.dp)
 }
 
 /** Set only in slim mode on the phone's layout; null everywhere else, where the pages keep their own buttons. */
@@ -74,9 +76,6 @@ val SLIM_TRAY_CLEARANCE = 130.dp
 
 /** Room at the end of a page that scrolls under the ball, so its last lines can be read. */
 val TRAY_BALL_ROOM = 72.dp
-
-/** The secretary's buttons and chat box, at the bottom of its page: the ball rests above them. */
-val CHAT_FOOT = 130.dp
 
 /**
  * Slim mode's ⋯ ball (owner's picks, 2026-12-01): one round button that opens a row of round buttons: search, the pencil

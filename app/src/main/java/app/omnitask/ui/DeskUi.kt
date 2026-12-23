@@ -47,6 +47,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -212,67 +214,79 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
             // What waits on Klui to decide, after the chat (owner's pick, 2026-10-28): new answers come above it.
             item(key = "deck") { DecisionDeck(state, vm, onOpen, reviewCount, onReview = { reviewing = true }, onAsks = { askReview = true }) }
         }
-        if (resetAt > 0) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(C.raised).padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(tr("เริ่มใหม่แล้ว", "Started over"), Modifier.weight(1f), color = C.text, fontSize = TS.body)
-            Text(
-                tr("เลิกทำ", "Undo"),
-                Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.deskUndoReset(); resetAt = 0L }.padding(horizontal = 12.dp, vertical = 12.dp),
-                color = C.accentText, fontSize = TS.body, fontWeight = FontWeight.SemiBold,
-            )
-        }
-        // Talking to Claude is the first button, always there and in the accent; the answer's own buttons follow.
-        val chips = turns.lastOrNull { it.reply != null }?.reply?.chips.orEmpty().filter { it.ask != SecretaryDesk.Ask.CLAUDE }
+        // Measured, as it grows with the folded buttons, "undo" and a long question: the floating ball rests above it.
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        // Talk to Claude and the first two buttons; the rest (the answer's other buttons and
-        // the owner's bubbles) fold behind "อีก N" and open in place (owner's pick, 2026-10-27). The pencil is in the chat box.
-        val bubbles = vm.guide.shown.distinctBy { it.label }.filter { b -> chips.none { it.label == b.label } }
-        val buttons: List<Pair<String, @Composable () -> Unit>> = chips.map { c ->
-            ("c:" + c.label) to @Composable { DeskChip(c.label, first = c == chips.first(), onClick = { ask(c) }) }
-        } + bubbles.map { b ->
-            ("g:" + b.label) to @Composable { DeskChip(b.label, onClick = { ask(SecretaryDesk.Chip.of(b.label, b.action)) }, onLongClick = { editingBubble = b }) }
+        val hooks = LocalTrayHooks.current
+        val density = LocalDensity.current
+        val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        var footPx by remember { mutableStateOf(0) }
+        // Only for the chat in front: the review and guide pages, and Tasks beside it, leave the ball where it is.
+        if (hooks != null && onScreen) DisposableEffect(footPx, keyboard) {
+            hooks.foot = if (keyboard || footPx == 0) 0.dp else (with(density) { footPx.toDp() } - bar).coerceAtLeast(0.dp)
+            onDispose { hooks.foot = 0.dp }
         }
-        val shownFolded = 2
-        val talk: @Composable () -> Unit = {
-            Row(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(C.accent).clickable { claudeOpen = true }.padding(horizontal = 14.dp),
+        Column(Modifier.fillMaxWidth().onSizeChanged { footPx = it.height }) {
+            if (resetAt > 0) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(C.raised).padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Ic.mic, null, tint = C.onAccent, modifier = Modifier.size(16.dp))
-                Text(tr("คุยกับ Claude", "Talk to Claude"), Modifier.padding(start = 6.dp), color = C.onAccent, fontSize = TS.body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(tr("เริ่มใหม่แล้ว", "Started over"), Modifier.weight(1f), color = C.text, fontSize = TS.body)
+                Text(
+                    tr("เลิกทำ", "Undo"),
+                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.deskUndoReset(); resetAt = 0L }.padding(horizontal = 12.dp, vertical = 12.dp),
+                    color = C.accentText, fontSize = TS.body, fontWeight = FontWeight.SemiBold,
+                )
             }
+            // Talking to Claude is the first button, always there and in the accent; the answer's own buttons follow.
+            val chips = turns.lastOrNull { it.reply != null }?.reply?.chips.orEmpty().filter { it.ask != SecretaryDesk.Ask.CLAUDE }
+            // Talk to Claude and the first two buttons; the rest (the answer's other buttons and
+            // the owner's bubbles) fold behind "อีก N" and open in place (owner's pick, 2026-10-27). The pencil is in the chat box.
+            val bubbles = vm.guide.shown.distinctBy { it.label }.filter { b -> chips.none { it.label == b.label } }
+            val buttons: List<Pair<String, @Composable () -> Unit>> = chips.map { c ->
+                ("c:" + c.label) to @Composable { DeskChip(c.label, first = c == chips.first(), onClick = { ask(c) }) }
+            } + bubbles.map { b ->
+                ("g:" + b.label) to @Composable { DeskChip(b.label, onClick = { ask(SecretaryDesk.Chip.of(b.label, b.action)) }, onLongClick = { editingBubble = b }) }
+            }
+            val shownFolded = 2
+            val talk: @Composable () -> Unit = {
+                Row(
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(C.accent).clickable { claudeOpen = true }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Ic.mic, null, tint = C.onAccent, modifier = Modifier.size(16.dp))
+                    Text(tr("คุยกับ Claude", "Talk to Claude"), Modifier.padding(start = 6.dp), color = C.onAccent, fontSize = TS.body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            if (chipsOpen) androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                talk()
+                buttons.forEach { it.second() }
+                DeskChip(tr("พับ", "Fold"), more = true, onClick = { chipsOpen = false })
+            } else LazyRow(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "talk") { talk() }
+                items(buttons.take(shownFolded), key = { it.first }) { it.second() }
+                val more = buttons.size - shownFolded
+                if (more > 0) item(key = "more") { DeskChip(tr("อีก $more", "$more more"), more = true, onClick = { chipsOpen = true }) }
+            }
+            // A question cancelled at the cost check comes back into the box.
+            LaunchedEffect(vm.deskDraft) { vm.deskDraft?.let { input = it; vm.deskDraftTaken() } }
+            // The chat box, like Claude's: the rules by default, a Claude model only when picked here (owner, 2026-10-26).
+            ChatBox(
+                input, { input = it }, vm,
+                bottom = if (keyboard) 8.dp else (if (floating) 8.dp else NavClearance - 12.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                keyboard = keyboard,
+                onSend = { if (input.isNotBlank()) { vm.deskSend(input.trim()); input = "" } },
+                onTalk = { claudeOpen = true },
+                onSettings = { aiSettingsOpen = true },
+                onGuide = { guideOpen = true },
+            )
         }
-        if (chipsOpen) androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            talk()
-            buttons.forEach { it.second() }
-            DeskChip(tr("พับ", "Fold"), more = true, onClick = { chipsOpen = false })
-        } else LazyRow(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "talk") { talk() }
-            items(buttons.take(shownFolded), key = { it.first }) { it.second() }
-            val more = buttons.size - shownFolded
-            if (more > 0) item(key = "more") { DeskChip(tr("อีก $more", "$more more"), more = true, onClick = { chipsOpen = true }) }
-        }
-        // A question cancelled at the cost check comes back into the box.
-        LaunchedEffect(vm.deskDraft) { vm.deskDraft?.let { input = it; vm.deskDraftTaken() } }
-        // The chat box, like Claude's: the rules by default, a Claude model only when picked here (owner, 2026-10-26).
-        ChatBox(
-            input, { input = it }, vm,
-            bottom = if (keyboard) 8.dp else (if (floating) 8.dp else NavClearance - 12.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-            keyboard = keyboard,
-            onSend = { if (input.isNotBlank()) { vm.deskSend(input.trim()); input = "" } },
-            onTalk = { claudeOpen = true },
-            onSettings = { aiSettingsOpen = true },
-            onGuide = { guideOpen = true },
-        )
     }
 }
 

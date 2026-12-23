@@ -35,7 +35,7 @@ object FreeTimeSource {
     /** The partner's calendar: not known which it is, known but not read, or read into [FreeTime.Day.both]. */
     enum class Partner { NONE, UNREAD, READ }
 
-    /** Reads the calendars and the vault: not on the main thread. [partner]: with the time the partner is free too, which only the panel shows. */
+    /** Reads the calendars and the vault: not on the main thread. [partner]: with the time the partner is free too, for the panel and the widget. */
     fun load(context: Context, now: LocalDateTime, partner: Boolean = false): Read {
         val today = now.date
         val month = LocalDate(today.year, today.monthNumber, 1)

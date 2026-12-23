@@ -105,6 +105,8 @@ class FreeTimeWidget : GlanceAppWidget() {
                 Label(tr("แตะเพื่อเปิดแอป", "Tap to open the app"), cp { it.muted }, 12.sp)
             } else {
                 val later = (source.read as FreeTimeSource.Read.Ok).days.filter { it.date > n.day.date }
+                // Said, or no pink line would read as never free together.
+                if ((source.read as FreeTimeSource.Read.Ok).partner == FreeTimeSource.Partner.UNREAD) Label(tr("อ่านปฏิทินของแฟนไม่ได้", "Partner's calendar not read"), cp { it.amber }, 12.sp)
                 Now(n, later, width, small = size.width < SMALL, room = size.height.value - 22f)
             }
         }
@@ -128,6 +130,7 @@ class FreeTimeWidget : GlanceAppWidget() {
             }
         }
         if (rows > 0) Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
+            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(cp { it.divider })) {}
             later.take(rows).forEach { DayRow(it, width - DAY_NAME - DAY_HOURS) }
         }
     }
