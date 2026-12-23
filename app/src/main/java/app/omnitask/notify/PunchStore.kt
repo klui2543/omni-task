@@ -23,6 +23,7 @@ object PunchStore {
     private const val KEY_SWITCHED_ON = "switchedOnAt"
     private const val KEY_STATE = "state"
     private const val KEY_SNOOZE = "snoozeMinutes"
+    private const val KEY_SNOOZE_AT = "snoozeMinutesAt"
     private const val KEY_SHIFT_WORDS = "shiftWords"
     private const val KEY_WARNING = "warning"
     private const val KEY_WATCH_PLAN = "watchPlan"
@@ -94,9 +95,13 @@ object PunchStore {
     /** The snooze length picked last, 10 minutes at first. */
     fun snoozeMinutes(context: Context): Int = PunchClock.minutes(prefs(context).getInt(KEY_SNOOZE, PunchClock.DEFAULT_SNOOZE), PunchClock.DEFAULT_SNOOZE)
 
-    fun setSnoozeMinutes(context: Context, minutes: Int) {
-        prefs(context).edit().putInt(KEY_SNOOZE, PunchClock.minutes(minutes, PunchClock.DEFAULT_SNOOZE)).apply()
+    fun setSnoozeMinutes(context: Context, minutes: Int, at: LocalDateTime = LocalDateTime.now()) {
+        prefs(context).edit().putInt(KEY_SNOOZE, PunchClock.minutes(minutes, PunchClock.DEFAULT_SNOOZE)).putString(KEY_SNOOZE_AT, at.toString()).apply()
     }
+
+    /** When the snooze length was last picked, on the phone or the watch; null when not known. */
+    fun snoozePickedAt(context: Context): LocalDateTime? =
+        prefs(context).getString(KEY_SNOOZE_AT, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
     /** The profile's shift words as the app last read them from the vault; null before the app has read the profile. */
     fun shiftWords(context: Context): List<String>? =

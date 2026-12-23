@@ -42,7 +42,7 @@ class PunchService : Service() {
         if (id != null) {
             val now = LocalDateTime.now()
             val done = intent.action == ACTION_DONE
-            PunchBell.tap(this, if (done) PunchWatch.punched(id, now) else PunchWatch.Tap(id, now, now.plusMinutes(PunchBell.watch(this).plan.snoozeMinutes.toLong())))
+            PunchBell.tap(this, if (done) PunchWatch.punched(id, now) else PunchWatch.Tap(id, now, now.plusMinutes(PunchBell.watch(this).snoozeMinutes.toLong())))
             check()
             // Quiet for the button held; whatever still rings buzzes on.
             if (state.value.isNotEmpty()) Buzz.hush(this, false)
@@ -107,7 +107,7 @@ class PunchService : Service() {
             .setContentIntent(screen)
             // Held, which only the screen can do.
             .addAction(0, PunchClock.doneLabel(ask), screen)
-            .addAction(0, PunchClock.laterLabel(ask, watch.plan.snoozeMinutes), action(ACTION_SNOOZE, item.id))
+            .addAction(0, PunchClock.laterLabel(ask, watch.snoozeMinutes), action(ACTION_SNOOZE, item.id))
             .build()
     }
 
@@ -153,6 +153,11 @@ class PunchService : Service() {
         fun rings(id: String): Boolean = state.value.any { it.id == id }
 
         private var live: PunchService? = null
+
+        /** The snooze length changed here: the notification's button says the new one. */
+        fun relabel() {
+            live?.let { s -> state.value.firstOrNull()?.let { s.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, s.notification(it)) } }
+        }
 
         /** The phone sent something: whatever rings here may be over. */
         fun recheck() {

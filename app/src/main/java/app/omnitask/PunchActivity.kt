@@ -329,7 +329,10 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
                 snoozeMinutes,
                 onUse = { m ->
                     snoozeMinutes = m
-                    if (!test) PunchStore.setSnoozeMinutes(context, m)
+                    if (!test) {
+                        PunchStore.setSnoozeMinutes(context, m)
+                        PunchToWatch.push(context)
+                    }
                     sheet = false
                 },
                 onCancel = { sheet = false },

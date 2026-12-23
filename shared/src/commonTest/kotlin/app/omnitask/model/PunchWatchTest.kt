@@ -245,4 +245,26 @@ class PunchWatchTest {
         assertEquals(Watch(), Watch.parse(null))
         assertEquals(planned, Watch.parse(planned.render() + "\nalarm broken\ntap x\nrang y z"))
     }
+
+    @Test
+    fun aLengthPickedOnTheWatchHoldsUntilThePhoneHasIt() {
+        val w = PunchWatch.Watch(PunchWatch.Plan(snoozeMinutes = 10)).picked(30, t("07:31"))
+        assertEquals(30, w.snoozeMinutes)
+        // Kept over a restart, and told to the phone.
+        assertEquals(w, PunchWatch.Watch.parse(w.render()))
+        assertEquals(PunchWatch.Pick(30, t("07:31")), PunchWatch.parsePick(w.outbox()))
+        // A plan the phone made before it heard: still 30.
+        assertEquals(30, w.received(PunchWatch.Plan(snoozeMinutes = 10)).snoozeMinutes)
+        assertEquals(30, w.received(PunchWatch.Plan(snoozeMinutes = 10, pickedAt = t("07:00"))).snoozeMinutes)
+        // The phone has it, or picked again since: the phone's holds.
+        assertEquals(30, w.received(PunchWatch.Plan(snoozeMinutes = 30, pickedAt = t("07:31"))).snoozeMinutes)
+        assertNull(w.received(PunchWatch.Plan(snoozeMinutes = 30, pickedAt = t("07:31"))).pick)
+        assertEquals(5, w.received(PunchWatch.Plan(snoozeMinutes = 5, pickedAt = t("07:40"))).snoozeMinutes)
+    }
+
+    @Test
+    fun thePickedTimeGoesToTheWatchWithThePlan() {
+        val plan = PunchWatch.Plan(snoozeMinutes = 15, pickedAt = t("07:31"))
+        assertEquals(plan, PunchWatch.Plan.parse(plan.render()))
+    }
 }

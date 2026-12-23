@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,8 +24,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.PunchClock
@@ -61,7 +71,10 @@ class PunchRingActivity : ComponentActivity() {
 
     @Composable
     private fun Reminder(item: PunchWatch.Item) {
-        val watch = remember(item) { PunchBell.watch(this) }
+        // Read again after a pick here.
+        var picks by remember { mutableIntStateOf(0) }
+        var picking by remember(item.id) { mutableStateOf(false) }
+        val watch = remember(item, picks) { PunchBell.watch(this) }
         val ask = watch.asks(item)
         var now by remember { mutableStateOf(LocalDateTime.now()) }
         var inReach by remember { mutableStateOf(true) }
@@ -74,6 +87,19 @@ class PunchRingActivity : ComponentActivity() {
                 delay(3000)
             }
         }
+        if (picking) {
+            Picker(
+                watch.snoozeMinutes,
+                onPick = { m ->
+                    PunchBell.pick(this, m)
+                    PunchService.relabel()
+                    picks++
+                    picking = false
+                },
+                onCancel = { picking = false },
+            )
+            return
+        }
         Column(
             Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.Center,
@@ -84,7 +110,82 @@ class PunchRingActivity : ComponentActivity() {
             Label(PunchClock.mainLine(item.kind, item.block, now), Orange, 12)
             key(item.id) { HoldButton(PunchClock.doneLabel(ask)) { send(PunchService.ACTION_DONE, item.id) } }
             if (!inReach) Label(tr("ไม่ได้เชื่อมมือถือ จะส่งให้เมื่อเชื่อม", "Phone out of reach, sent when it is back"), W.muted, 10, modifier = Modifier.padding(top = 3.dp))
-            Button(PunchClock.laterLabel(ask, watch.plan.snoozeMinutes), 12, W.raised, W.text) { send(PunchService.ACTION_SNOOZE, item.id) }
+            val later = PunchClock.laterLabel(ask, watch.snoozeMinutes)
+            val snooze = { send(PunchService.ACTION_SNOOZE, item.id) }
+            // Asked "did you punch in", the grey button says "ยังไม่ได้ทาบ" and is not held.
+            if (ask) Button(later, 12, W.raised, W.text, snooze) else key(item.id) { SnoozeButton(later, snooze) { picking = true } }
+        }
+    }
+
+    /**
+     * "เลื่อน N นาที" (owner, 2026-12-23): a tap snoozes; held [PunchClock.HOLD_MS] it picks the length, with the watch
+     * quiet while held. Let go between the two, nothing happens.
+     */
+    @Composable
+    private fun SnoozeButton(text: String, onTap: () -> Unit, onHeld: () -> Unit) {
+        var held by remember { mutableStateOf(false) }
+        var full by remember { mutableFloatStateOf(0f) }
+        val tap by rememberUpdatedState(onTap)
+        LaunchedEffect(held) {
+            full = 0f
+            if (!held) return@LaunchedEffect
+            val from = SystemClock.elapsedRealtime()
+            while (full < 1f) {
+                delay(16)
+                full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
+            }
+            Buzz.hush(this@PunchRingActivity, false)
+            onHeld()
+        }
+        Column(
+            Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(W.raised)
+                .drawBehind { drawRect(HeldGrey, size = Size(size.width * full, size.height)) }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick { tap(); true }
+                    onLongClick { onHeld(); true }
+                }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        held = true
+                        Buzz.hush(this@PunchRingActivity, true)
+                        var up: PointerInputChange? = null
+                        try {
+                            up = waitForUpOrCancellation()
+                        } finally {
+                            held = false
+                            if (full < 1f) Buzz.hush(this@PunchRingActivity, false)
+                        }
+                        if (up != null && up.uptimeMillis - down.uptimeMillis < TAP_MS) tap()
+                    }
+                }
+                .padding(horizontal = 18.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Label(text, W.text, 12, FontWeight.Medium)
+            Label(PunchClock.holdToChangeHint(), W.muted, 10)
+        }
+    }
+
+    @Composable
+    private fun Picker(current: Int, onPick: (Int) -> Unit, onCancel: () -> Unit) {
+        BackHandler(onBack = onCancel)
+        Column(
+            Modifier.fillMaxSize().background(Color.Black),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Label(tr("เลื่อนครั้งละ", "Snooze each time"), W.text, 12)
+            PunchClock.SNOOZE_PRESETS.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { m ->
+                        val on = m == current
+                        Button(tr("$m นาที", "$m min"), 13, if (on) Orange else W.raised, if (on) Color.Black else W.text) { onPick(m) }
+                    }
+                }
+            }
+            Button(tr("ยกเลิก", "Cancel"), 11, Color.Black, W.muted, onCancel)
         }
     }
 
@@ -146,5 +247,9 @@ class PunchRingActivity : ComponentActivity() {
         // The phone's punch screen's colours.
         val Orange = Color(0xFFFF8A3D)
         val OrangeDim = Color(0xFF7A4320)
+        val HeldGrey = Color(0xFF55555E)
+
+        /** A press shorter than this is a tap; longer and let go before full, it was a hold given up. */
+        const val TAP_MS = 500L
     }
 }
