@@ -1,5 +1,6 @@
 package app.omnitask.notify
 
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
@@ -17,6 +18,8 @@ import app.omnitask.R
 import app.omnitask.model.Lang
 import app.omnitask.model.load
 import app.omnitask.model.tr
+import app.omnitask.time.*
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -25,7 +28,8 @@ import kotlin.concurrent.thread
  * Finds where a try's alarm stops with the screen locked (owner's pick C, 2026-12-24: record first, change nothing about
  * how the reminder rings). Only "ลองเตือนตอนนี้" starts it ([start]), and it only keeps steps in [PunchLog]:
  * two more alarms after the try's own, one set as an alarm clock and one that starts a service instead of a broadcast;
- * how long the app was held still meanwhile ([Held]); and other wakes that ran long, which a broadcast waits behind.
+ * each time the app was held still meanwhile ([Held]) or closed ([keepExit]); and other alarm wakes that ran long, which
+ * a broadcast waits behind.
  * The two come well after the try's own alarm, since either may wake the app and let a waiting one through.
  */
 object PunchProbe {
@@ -46,7 +50,7 @@ object PunchProbe {
     @Volatile
     private var watched: String? = null
 
-    private class Wake(val label: String, val since: Long)
+    private class Wake(val label: String, val id: String?, val since: Long, val at: Long)
 
     private val wakes = ConcurrentHashMap<Long, Wake>()
     private val wakeIds = AtomicLong()
@@ -83,27 +87,30 @@ object PunchProbe {
             val held = Held(begin, SystemClock.uptimeMillis(), System.currentTimeMillis())
             while (SystemClock.elapsedRealtime() - begin < WATCH_MS) {
                 Thread.sleep(BEAT_MS)
-                held.beat(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), System.currentTimeMillis())
+                val gap = held.beat(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), System.currentTimeMillis())
                 if (watch.get() != mine) return@thread
+                if (gap != null) PunchLog.add(context, id, PunchLog.Step.HELD, gap)
             }
-            wakes.values.forEach { w ->
-                val ms = SystemClock.elapsedRealtime() - w.since
-                if (ms >= LONG_WAKE_MS) PunchLog.add(context, id, PunchLog.Step.LONG_WAKE, "${w.label}+ $ms")
-            }
-            PunchLog.add(context, id, PunchLog.Step.HELD, held.note())
+            wakes.values.forEach { keepLong(context, id, it, running = true) }
+            PunchLog.add(context, id, PunchLog.Step.WATCHED)
             if (watch.get() == mine) watched = null
         }
     }
 
     /** [AlarmReceiver] began a wake; give the result to [wakeEnded]. */
-    fun wakeBegan(label: String): Long = wakeIds.incrementAndGet().also { wakes[it] = Wake(label, SystemClock.elapsedRealtime()) }
+    fun wakeBegan(label: String, id: String?): Long =
+        wakeIds.incrementAndGet().also { wakes[it] = Wake(label, id, SystemClock.elapsedRealtime(), System.currentTimeMillis()) }
 
     /** The wake is over: kept when it ran long while a try is watched, started before the try or not. */
     fun wakeEnded(context: Context, wake: Long) {
         val w = wakes.remove(wake) ?: return
-        val id = watched ?: return
+        keepLong(context, watched ?: return, w, running = false)
+    }
+
+    /** The try's own wake is not another one it waited behind. */
+    private fun keepLong(context: Context, id: String, w: Wake, running: Boolean) {
         val ms = SystemClock.elapsedRealtime() - w.since
-        if (ms >= LONG_WAKE_MS) PunchLog.add(context, id, PunchLog.Step.LONG_WAKE, "${w.label} $ms")
+        if (ms >= LONG_WAKE_MS && w.id != id) PunchLog.add(context, id, PunchLog.Step.LONG_WAKE, "${w.at} $ms ${w.label}${if (running) "+" else ""}")
     }
 
     /** One of the two extra alarms came. */
@@ -113,30 +120,37 @@ object PunchProbe {
     }
 
     /**
-     * The longest time the app did not run between two beats: [ms] in all, of which [asleepMs] the whole phone slept
-     * (the uptime clock stops then); in the rest the phone ran and held only the app. [at] is when it began.
+     * The process ended during the last try (the phone or the system closed the app): kept once, when the app runs again,
+     * with the system's reason. Android 11 and up; nothing to ask below that.
+     */
+    fun keepExit(context: Context) {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            val set = PunchLog.entries(context).lastOrNull { it.step == PunchLog.Step.PROBES_SET } ?: return
+            val from = set.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 5)
+                .filter { it.processName == context.packageName && it.timestamp in from..from + WATCH_MS }.minByOrNull { it.timestamp } ?: return
+            val note = "${exit.timestamp} ${exit.reason}"
+            if (PunchLog.entries(context).none { it.step == PunchLog.Step.EXITED && it.note == note }) PunchLog.add(context, set.id, PunchLog.Step.EXITED, note)
+        } catch (e: Exception) {
+            Log.e(TAG, "could not read why the app ended", e)
+        }
+    }
+
+    /**
+     * Finds each time the app did not run between two beats, as a note: when it began (epoch millis), how long, and how
+     * much of that the whole phone slept (the uptime clock stops then); in the rest the phone ran and held only the app.
      */
     class Held(private var elapsed: Long, private var uptime: Long, private var wall: Long) {
-        var ms = 0L
-            private set
-        var asleepMs = 0L
-            private set
-        var at = 0L
-            private set
-
-        fun beat(elapsedNow: Long, uptimeNow: Long, wallNow: Long) {
+        /** The note of the gap that ended with this beat; null when the app ran on. */
+        fun beat(elapsedNow: Long, uptimeNow: Long, wallNow: Long): String? {
             val gap = elapsedNow - elapsed
-            if (gap >= MIN_MS && gap > ms) {
-                ms = gap
-                asleepMs = (gap - (uptimeNow - uptime)).coerceAtLeast(0)
-                at = wall
-            }
+            val note = if (gap >= MIN_MS) "$wall $gap ${(gap - (uptimeNow - uptime)).coerceAtLeast(0)}" else null
             elapsed = elapsedNow
             uptime = uptimeNow
             wall = wallNow
+            return note
         }
-
-        fun note() = "$ms $asleepMs $at"
 
         private companion object {
             /** Beats are half a second apart; one a little late is not held. */
@@ -164,9 +178,14 @@ class PunchProbeService : Service() {
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
-        else startForeground(NOTE_ID, note)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+            else startForeground(NOTE_ID, note)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: IllegalStateException) {
+            // Not allowed to the front: it came, which is what the try asks.
+            Log.w("PunchProbe", "the extra service could not go to the front", e)
+        }
         stopSelf(startId)
         return START_NOT_STICKY
     }

@@ -137,15 +137,17 @@ class PunchLogTest {
             e(8, 0, 1, "punch-test-in", Step.TRY_SET, "2026-12-21T08:00:11"),
             e(8, 0, 1, "punch-test-in", Step.PROBES_SET, "${ms(8, 0, 31)} ${ms(8, 0, 46)}"),
             e(8, 0, 32, "punch-test-in", Step.PROBE_CLOCK, "${ms(8, 0, 31)}"),
-            e(8, 0, 40, "punch-test-in", Step.LONG_WAKE, "RESCAN 12400"),
-            e(8, 1, 16, "punch-test-in", Step.HELD, "26000 4000 ${ms(8, 0, 6)}"),
+            e(8, 0, 32, "punch-test-in", Step.HELD, "${ms(8, 0, 6)} 26000 4000"),
+            e(8, 0, 40, "punch-test-in", Step.LONG_WAKE, "${ms(8, 0, 28)} 12400 RESCAN"),
+            e(8, 3, 0, "punch-test-in", Step.HELD, "${ms(8, 0, 47)} 133000 0"),
+            e(8, 3, 0, "punch-test-in", Step.WATCHED),
         ))!!
         assertTrue(s.title, s.title.endsWith("ตั้งแล้ว ตัวปลุกยังไม่มา"))
         assertTrue(s.bad)
         assertTrue(s.lines.toString(), s.lines.contains("ลองแบบนาฬิกาปลุก: ตั้ง 08:00:31 ถึงจริง 08:00:32 (จอล็อก)"))
         assertTrue(s.lines.toString(), s.lines.contains("ลองแบบตัวแยก: ตั้ง 08:00:46 ถึงจริง ยังไม่ถึง"))
-        assertTrue(s.lines.toString(), s.lines.contains("เครื่องพักแอป: 26 วินาที ตั้งแต่ 08:00:06 (ทั้งเครื่องหลับ 4 วินาที)"))
-        assertTrue(s.lines.toString(), s.lines.contains("งานเบื้องหลังที่นาน: RESCAN 12 วินาที"))
+        assertTrue(s.lines.toString(), s.lines.contains("เครื่องพักแอป: 08:00:06 นาน 26 วินาที (ทั้งเครื่องหลับ 4 วินาที), 08:00:47 นาน 133 วินาที (ทั้งเครื่องหลับ 0 วินาที)"))
+        assertTrue(s.lines.toString(), s.lines.contains("ตัวปลุกอื่นที่ทำงานนาน: ตรวจแผนใหม่ 08:00:28 นาน 12 วินาที"))
     }
 
     @Test
@@ -154,19 +156,33 @@ class PunchLogTest {
             e(8, 0, 1, "punch-test-in", Step.TRY_SET, "2026-12-21T08:00:11"),
             e(8, 0, 1, "punch-test-in", Step.PROBES_SET, "1 2"),
             e(8, 0, 20, "punch-in-a", Step.FIRED, "1"),
-            e(8, 1, 16, "punch-test-in", Step.HELD, "0 0 0"),
+            e(8, 1, 16, "punch-test-in", Step.WATCHED),
         ))!!
         assertTrue(s.title, s.title.startsWith("เตือนล่าสุด"))
         assertFalse(s.lines.toString(), s.lines.any { it.startsWith("ลองแบบ") || it.startsWith("เครื่องพักแอป") })
     }
 
     @Test
-    fun theLongestStillTimeIsKeptWithHowLongThePhoneSlept() {
+    fun aSecondPressIsNotToldWithTheFirstOnesExtraAlarms() {
+        val s = PunchLog.summary(listOf(
+            e(8, 0, 20, "punch-test", Step.TRY_PRESSED),
+            e(8, 0, 21, "punch-test-in", Step.HELD, "${ms(8, 0, 6)} 9000 0"),
+            e(8, 0, 22, "punch-test-in", Step.TRY_SET, "2026-12-21T08:00:32"),
+            e(8, 0, 22, "punch-test-in", Step.PROBES_SET, "${ms(8, 0, 52)} ${ms(8, 1, 7)}"),
+            e(8, 0, 31, "punch-test-in", Step.PROBE_CLOCK, "${ms(8, 0, 31)}"),
+            e(8, 0, 50, "punch-test-in", Step.EXITED, "${ms(8, 0, 40)} 13"),
+        ))!!
+        assertTrue(s.lines.toString(), s.lines.contains("ลองแบบนาฬิกาปลุก: ตั้ง 08:00:52 ถึงจริง ยังไม่ถึง"))
+        assertTrue(s.lines.toString(), s.lines.contains("แอปถูกปิด: 08:00:40 เหตุหมายเลข 13"))
+        assertFalse(s.lines.toString(), s.lines.any { it.startsWith("เครื่องพักแอป") })
+    }
+
+    @Test
+    fun everyStillTimeIsKeptWithHowLongThePhoneSlept() {
         val h = PunchProbe.Held(0, 0, 1_000)
-        h.beat(600, 600, 1_600)
-        assertEquals("0 0 0", h.note())
-        h.beat(20_600, 5_600, 21_600)
-        h.beat(24_000, 9_000, 25_000)
-        assertEquals("20000 15000 1600", h.note())
+        assertNull(h.beat(600, 600, 1_600))
+        assertEquals("1600 20000 15000", h.beat(20_600, 5_600, 21_600))
+        assertNull(h.beat(21_100, 6_100, 22_100))
+        assertEquals("22100 60000 0", h.beat(81_100, 66_100, 82_100))
     }
 }

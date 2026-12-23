@@ -41,7 +41,7 @@ class AlarmReceiver : BroadcastReceiver() {
         Lang.load(context)
         val pending = goAsync()
         // The next wake waits for this one, so a long one is kept beside a try ([PunchProbe]).
-        val wake = PunchProbe.wakeBegan(intent.getStringExtra(Scheduler.EXTRA_KIND) ?: intent.action.orEmpty().substringAfterLast('.'))
+        val wake = PunchProbe.wakeBegan(intent.getStringExtra(Scheduler.EXTRA_KIND) ?: intent.action.orEmpty().substringAfterLast('.'), intent.getStringExtra(Scheduler.EXTRA_ID))
         thread {
             try {
                 handle(context.applicationContext, intent)

@@ -68,7 +68,7 @@ class PunchTryTest {
     fun aTryKeepsWhatItsExtraAlarmsDid() {
         val since = LocalDateTime.now()
         tryNow(screenOff = true)
-        val wanted = setOf(PunchLog.Step.PROBES_SET, PunchLog.Step.PROBE_CLOCK, PunchLog.Step.PROBE_SERVICE, PunchLog.Step.HELD)
+        val wanted = setOf(PunchLog.Step.PROBES_SET, PunchLog.Step.PROBE_CLOCK, PunchLog.Step.PROBE_SERVICE, PunchLog.Step.WATCHED)
         val until = System.currentTimeMillis() + 100_000
         var kept = emptyList<PunchLog.Entry>()
         while (System.currentTimeMillis() < until) {
