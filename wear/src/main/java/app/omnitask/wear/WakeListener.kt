@@ -39,7 +39,7 @@ class WakeListener : WearableListenerService() {
         // Not on this thread, which also brings the plan that may start the ring.
         thread {
             PunchBell.words()
-            val canShow = runCatching { PunchService.canShow(this) }.onFailure { Log.w("WakeListener", "could not tell whether the reminder can show", it) }.getOrDefault(false)
+            val canShow = runCatching { PunchService.missing(this) == null }.onFailure { Log.w("WakeListener", "could not tell whether the reminder can show", it) }.getOrDefault(false)
             val until = SystemClock.elapsedRealtime() + WAIT_MS
             while (!PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
             answer.setResult(if (PunchService.rings(id) && canShow) PunchWatch.YES.encodeToByteArray() else ByteArray(0))

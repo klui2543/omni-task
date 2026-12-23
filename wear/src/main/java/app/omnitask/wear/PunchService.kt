@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.LocalDateTime
 
+/** What keeps the punch reminder's screen from coming up over the watch face ([PunchService.missing]). */
+enum class Missing { NOTIFICATIONS, CHANNEL, FULL_SCREEN }
+
 /**
  * Rings the punch clock reminder on the watch: buzzes with no sound, as the phone does, and opens [PunchRingActivity]
  * over the watch face, until a button is tapped here or on the phone, or [PunchWatch.RING_MINUTES] pass.
@@ -133,7 +136,7 @@ class PunchService : Service() {
     companion object {
         const val ACTION_DONE = "app.omnitask.wear.PUNCH_DONE"
         const val ACTION_SNOOZE = "app.omnitask.wear.PUNCH_SNOOZE"
-        private const val CHANNEL = "punch"
+        const val CHANNEL = "punch"
         private const val NOTIFICATION = 2
 
         // A little short, so the ring is over, and its screen can open anew, when the phone's next comes ten minutes on.
@@ -156,15 +159,20 @@ class PunchService : Service() {
         )
 
         /**
-         * Whether the reminder's screen can come up over the watch face: notifications on, its channel high, and full
-         * screen allowed (Android 14 turns that off for an app installed from a file). Without it the watch buzzes and
-         * nothing says why (owner, 2026-12-24).
+         * The first thing that is off: notifications, the reminder's channel (below high), or full screen (Android 14
+         * turns that off for an app installed from a file); null when the screen can come up. Without them the watch
+         * buzzes and nothing says why (owner, 2026-12-24).
          */
-        fun canShow(context: Context): Boolean {
+        fun missing(context: Context): Missing? {
             ensureChannel(context)
             val nm = context.getSystemService(NotificationManager::class.java)
             val high = (nm.getNotificationChannel(CHANNEL)?.importance ?: 0) >= NotificationManager.IMPORTANCE_HIGH
-            return nm.areNotificationsEnabled() && high && (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())
+            return when {
+                !nm.areNotificationsEnabled() -> Missing.NOTIFICATIONS
+                !high -> Missing.CHANNEL
+                Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() -> Missing.FULL_SCREEN
+                else -> null
+            }
         }
 
         private var live: PunchService? = null
