@@ -36,6 +36,7 @@ import app.omnitask.ui.TaskViewModel
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.time.*
+import app.omnitask.ui.CalendarStyles
 
 class MainActivity : ComponentActivity() {
 
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
         CrashLog.install(this)
         Lang.load(this)
         Appearance.load(this)
+        // Before the first drawing: read inside it, a widget or alarm drawn at that moment would see no labels and no partner.
+        CalendarStyles.load(this)
         Appearance.systemDark = systemDark()
         // A crash last time: its report comes first, and the view model, the vault and the app's screens are not made
         // while it shows (see [reporting], also in onResume and onNewIntent), so a crash on every start still leaves a
