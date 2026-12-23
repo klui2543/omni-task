@@ -95,6 +95,10 @@ class FreeTimeShotsTest {
         widget("widget-small-dark", "2026-12-22T17:00", true, DpSize(158.dp, 158.dp))
         widget("widget-small-work-dark", "2026-12-23T12:00", true, DpSize(158.dp, 158.dp))
         widget("widget-large-dark", "2026-12-26T09:00", true, DpSize(336.dp, 340.dp))
+        val owners = DpSize(325.dp, 350.dp)
+        widget("widget-owner-busy-dark", "2026-12-23T15:13", true, owners)
+        widget("widget-owner-evening-dark", "2026-12-22T17:00", true, owners)
+        widget("widget-owner-night-dark", "2026-12-22T23:30", true, owners)
         widget("widget-unread-dark", "2026-12-22T17:00", true, medium, FreeTimeSource.Read.NoCalendar)
     }
 
