@@ -170,10 +170,10 @@ class PunchLogTest {
             e(8, 0, 22, "punch-test-in", Step.TRY_SET, "2026-12-21T08:00:32"),
             e(8, 0, 22, "punch-test-in", Step.PROBES_SET, "${ms(8, 0, 52)} ${ms(8, 1, 7)}"),
             e(8, 0, 31, "punch-test-in", Step.PROBE_CLOCK, "${ms(8, 0, 31)}"),
-            e(8, 0, 50, "punch-test-in", Step.EXITED, "${ms(8, 0, 40)} 13"),
+            e(8, 0, 50, "punch-test-in", Step.EXITED, "${ms(8, 5, 40)} ${ms(8, 0, 30)} 13"),
         ))!!
         assertTrue(s.lines.toString(), s.lines.contains("ลองแบบนาฬิกาปลุก: ตั้ง 08:00:52 ถึงจริง ยังไม่ถึง"))
-        assertTrue(s.lines.toString(), s.lines.contains("แอปถูกปิด: 08:00:40 เหตุหมายเลข 13"))
+        assertTrue(s.lines.toString(), s.lines.contains("แอปถูกปิด: 08:05:40 หยุดวิ่งตั้งแต่ 08:00:30 เหตุหมายเลข 13"))
         assertFalse(s.lines.toString(), s.lines.any { it.startsWith("เครื่องพักแอป") })
     }
 

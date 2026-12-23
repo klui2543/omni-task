@@ -43,6 +43,11 @@ object PunchProbe {
     /** A wake shorter than this holds nothing up. */
     private const val LONG_WAKE_MS = 2_000L
 
+    private const val PREFS = "omni-punch-probe"
+    private const val KEY_BEAT = "beat"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     /** The newest try watched; an older watch ends without a word. */
     private val watch = AtomicLong()
 
@@ -89,11 +94,13 @@ object PunchProbe {
                 Thread.sleep(BEAT_MS)
                 val gap = held.beat(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), System.currentTimeMillis())
                 if (watch.get() != mine) return@thread
+                prefs(context).edit().putLong(KEY_BEAT, System.currentTimeMillis()).apply()
                 if (gap != null) PunchLog.add(context, id, PunchLog.Step.HELD, gap)
             }
+            // First, so a wake ending now is not kept twice.
+            if (watch.get() == mine) watched = null
             wakes.values.forEach { keepLong(context, id, it, running = true) }
             PunchLog.add(context, id, PunchLog.Step.WATCHED)
-            if (watch.get() == mine) watched = null
         }
     }
 
@@ -126,12 +133,17 @@ object PunchProbe {
     fun keepExit(context: Context) {
         if (Build.VERSION.SDK_INT < 30) return
         try {
-            val set = PunchLog.entries(context).lastOrNull { it.step == PunchLog.Step.PROBES_SET } ?: return
+            val entries = PunchLog.entries(context)
+            val at = entries.indexOfLast { it.step == PunchLog.Step.PROBES_SET }
+            // Watched to its end, or its end is already known.
+            if (at < 0 || entries.drop(at).any { it.step == PunchLog.Step.WATCHED || it.step == PunchLog.Step.EXITED }) return
+            val set = entries[at]
             val from = set.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             val exit = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 5)
-                .filter { it.processName == context.packageName && it.timestamp in from..from + WATCH_MS }.minByOrNull { it.timestamp } ?: return
-            val note = "${exit.timestamp} ${exit.reason}"
-            if (PunchLog.entries(context).none { it.step == PunchLog.Step.EXITED && it.note == note }) PunchLog.add(context, set.id, PunchLog.Step.EXITED, note)
+                .filter { it.processName == context.packageName && it.timestamp >= from }.minByOrNull { it.timestamp } ?: return
+            // Held still and then closed: the last beat says since when it did not run.
+            val beat = prefs(context).getLong(KEY_BEAT, 0L).takeIf { it in from..exit.timestamp } ?: from
+            PunchLog.add(context, set.id, PunchLog.Step.EXITED, "${exit.timestamp} $beat ${exit.reason}")
         } catch (e: Exception) {
             Log.e(TAG, "could not read why the app ended", e)
         }

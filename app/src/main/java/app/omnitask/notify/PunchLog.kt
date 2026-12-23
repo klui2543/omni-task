@@ -53,7 +53,7 @@ object PunchLog {
         HELD,
         /** The app was watched to the end of a try. */
         WATCHED,
-        /** The app was closed during a try: [Entry.note] is when (epoch millis) and Android's reason number. */
+        /** The app was closed during a try: [Entry.note] is when, when it last ran (epoch millis) and Android's reason number. */
         EXITED,
         /** Another alarm wake ran long during a try: [Entry.note] is when it began, its millis, and what it was (+ when still running). */
         LONG_WAKE,
@@ -224,7 +224,7 @@ object PunchLog {
             held.isNotEmpty() -> add(tr("เครื่องพักแอป: ", "App held still: ") + held.joinToString(", "))
             over -> add(tr("เครื่องพักแอป: ไม่พัก", "App held still: no"))
         }
-        if (exit != null) add(tr("แอปถูกปิด: ", "App closed: ") + hms(local(nums(exit)[0])) + tr(" เหตุหมายเลข ", ", reason number ") + exit.note.substringAfter(' '))
+        if (exit != null) add(tr("แอปถูกปิด: ", "App closed: ") + hms(local(nums(exit)[0])) + tr(" หยุดวิ่งตั้งแต่ ", ", last ran ") + hms(local(nums(exit)[1])) + tr(" เหตุหมายเลข ", ", reason number ") + exit.note.substringAfterLast(' '))
         else if (!over) add(tr("กำลังจับอยู่ ยังไม่ครบ", "Still watching"))
         val wakes = kept.filter { it.step == Step.LONG_WAKE }.map { w ->
             val (at, ms) = nums(w)
