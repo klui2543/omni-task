@@ -28,14 +28,18 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.TaskLine
 import app.omnitask.model.Appearance
 import app.omnitask.model.FreeTime
+import app.omnitask.model.Task
 import app.omnitask.model.ThemeMode
+import app.omnitask.time.*
 import app.omnitask.ui.C
 import app.omnitask.ui.FreeTimeCards
 import app.omnitask.ui.FreeTimeSample
 import app.omnitask.ui.OmniTheme
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import org.junit.After
 import org.junit.Rule
@@ -57,14 +61,16 @@ class FreeTimeShotsTest {
     fun after() {
         FreeTimeWidget.sample = null
         FreeTimeWidget.sampleNow = null
+        FreeTimeWidget.sampleTasks = null
         FreeTimeWidget.forgetNextChange(context)
     }
 
     private fun keep(name: String, bmp: Bitmap) = File(out, "free-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
     @OptIn(ExperimentalGlanceApi::class)
-    private fun widget(name: String, now: String, night: Boolean, size: DpSize, read: FreeTimeSource.Read = FreeTimeSample.read()) {
+    private fun widget(name: String, now: String, night: Boolean, size: DpSize, read: FreeTimeSource.Read = FreeTimeSample.read(), tasks: List<Task> = tasks(now.take(10))) {
         FreeTimeWidget.sample = read
+        FreeTimeWidget.sampleTasks = tasks
         FreeTimeWidget.sampleNow = LocalDateTime.parse(now)
         val themed = context.createConfigurationContext(
             Configuration(context.resources.configuration).apply {
@@ -84,6 +90,15 @@ class FreeTimeShotsTest {
             }
             keep(name, Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).apply { drawColor(if (night) 0xFF2B3A55.toInt() else 0xFFD9D4CC.toInt()); parent.draw(this) } })
         }
+    }
+
+    /** Late work and today's, as on [day]; the first [count] of them. */
+    private fun tasks(day: String, count: Int = 3): List<Task> {
+        val d = LocalDate.parse(day)
+        return listOf(
+            "ส่งใบแลกเวร 📅 ${d.minusDays(3)}", "อ่านเอกสารประชุม 📅 $d", "จ่ายค่าไฟ #remind-at-due ⏰ 19:00 📅 $d", "ตอบอีเมล 📅 ${d.minusDays(1)}",
+            "ซื้อของเข้าบ้าน 📅 $d", "โทรหาช่าง 📅 $d", "จัดโต๊ะ 📅 $d", "งานของวันอื่น 📅 ${d.plusDays(5)}",
+        ).let { it.take(count) + it.last() }.mapIndexed { i, l -> TaskLine.parse("- [ ] $l")!!.copy(fileUri = "n", filePath = "Omni note.md", lineIndex = i) }
     }
 
     /** The sample with entries of the partner's that wait for an answer. */
@@ -107,6 +122,9 @@ class FreeTimeShotsTest {
         widget("widget-owner-evening-dark", "2026-12-22T17:00", true, owners)
         widget("widget-owner-ask-dark", "2026-12-23T15:13", true, owners, asking())
         widget("widget-owner-night-dark", "2026-12-22T23:30", true, owners)
+        widget("widget-owner-many-dark", "2026-12-26T09:00", true, owners, tasks = tasks("2026-12-26", 7))
+        widget("widget-owner-none-dark", "2026-12-26T09:00", true, owners, tasks = tasks("2026-12-26", 0))
+        widget("widget-owner-novault-light", "2026-12-26T09:00", false, owners, tasks = emptyList())
         widget("widget-unread-dark", "2026-12-22T17:00", true, medium, FreeTimeSource.Read.NoCalendar)
     }
 

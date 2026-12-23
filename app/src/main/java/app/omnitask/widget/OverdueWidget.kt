@@ -11,6 +11,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -36,6 +37,7 @@ import androidx.glance.unit.ColorProvider
 import app.omnitask.MainActivity
 import app.omnitask.R
 import app.omnitask.model.DayPlan
+import app.omnitask.model.Task
 import app.omnitask.model.tr
 
 /**
@@ -102,26 +104,28 @@ class OverdueWidget : GlanceAppWidget() {
     }
 }
 
-/** One overdue task on a raised rounded row: a 3 dp bar, the ring to tick it, the title (opens the task), how late on the right. */
+/** One overdue task: how late it is on the right, amber for one day and red for longer (owner's mock). */
 @Composable
-private fun OverdueRow(context: Context, late: DayPlan.LateTask) {
-    // One day late is amber, longer is red (owner's mock); the bar, the ring and the "late" text share the colour.
-    val tone = if (late.days <= 1) cp { it.amber } else cp { it.red }
+internal fun OverdueRow(context: Context, late: DayPlan.LateTask) = TaskRow(
+    late.task, actionStartActivity(taskIntent(context, late.task)), if (late.days <= 1) cp { it.amber } else cp { it.red },
+    if (late.days == 1) tr("เมื่อวาน", "Yesterday") else tr("เลย ${late.days} วัน", "${late.days} days late"),
+)
+
+/** A task on a raised rounded row, 44 dp with its gap: a 3 dp bar, the ring to tick it, the title ([open] on a tap), [right] in [tone]. */
+@Composable
+internal fun TaskRow(task: Task, open: Action, tone: ColorProvider, right: String, bold: Boolean = true) {
     Box(GlanceModifier.fillMaxWidth().height(44.dp).padding(bottom = 4.dp)) {
-        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }).clickable(actionStartActivity(taskIntent(context, late.task))), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.raised }).clickable(open), verticalAlignment = Alignment.CenterVertically) {
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
             Box(
-                GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to late.task.raw))),
+                GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to task.raw))),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(tone))
             }
-            Label(late.task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp))
-            Label(
-                if (late.days == 1) tr("เมื่อวาน", "Yesterday") else tr("เลย ${late.days} วัน", "${late.days} days late"),
-                tone, 12.sp, bold = true, modifier = GlanceModifier.padding(start = 6.dp, end = 8.dp),
-            )
+            Label(task.title, cp { it.text }, 14.sp, modifier = GlanceModifier.defaultWeight().padding(start = 2.dp))
+            Label(right, tone, 12.sp, bold = bold, modifier = GlanceModifier.padding(start = 6.dp, end = 8.dp))
         }
     }
 }
