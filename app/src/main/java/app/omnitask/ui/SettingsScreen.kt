@@ -117,7 +117,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     // Without onBack it is the Settings tab of the bottom bar, inside the app's frame; with it, a page of its own.
     val tab = onBack == null
-    // The new look: five pages instead of one long list. Home lists them; a page shows only its own groups.
+    // The new look: seven pages instead of one long list. Home lists them; a page shows only its own groups.
     val newLook = NewLook.on
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     fun show(p: String) = !newLook || page == p
@@ -340,7 +340,7 @@ private fun pageSub(page: String) = when (page) {
     "sleep" -> tr("เวลานอนประจำ และข้อมูลจากนาฬิกา", "Usual night and what the watch records")
     "cal" -> tr("เลือกปฏิทินที่แสดง อ่านจาก Google ตรง", "Pick what shows, read straight from Google")
     "look" -> tr("ภาษา ธีม ฟอนต์ ขนาด โหมดเรียบ หน้าตาใหม่", "Language, theme, font, size, slim mode, the new look")
-    else -> tr("Google Drive โหลดใหม่ โฟลเดอร์ vault", "Google Drive, reload, vault folder")
+    else -> tr("Google Drive และการโหลดข้อมูล", "Google Drive and reloading")
 }
 
 /** Connecting the Omni folder on Google Drive, and how it is going once connected. */

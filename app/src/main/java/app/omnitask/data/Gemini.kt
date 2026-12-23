@@ -200,8 +200,8 @@ class Gemini(private val context: Context) {
         /** Embedding models, newest first. */
         val EMBED_MODELS = listOf("gemini-embedding-001", "text-embedding-004")
 
-        val NO_KEY get() = tr("ยังไม่ได้ใส่ Gemini API key ใส่ได้ที่ ตั้งค่า > ผู้ช่วย AI", "No Gemini API key yet. Add one in Settings > AI assistant")
-        val BAD_KEY get() = tr("API key ใช้ไม่ได้ ตรวจที่ ตั้งค่า > ผู้ช่วย AI", "The API key does not work. Check it in Settings > AI assistant")
+        val NO_KEY get() = tr("ยังไม่ได้ใส่ Gemini API key ใส่ได้ที่ ตั้งค่า > เลขาและ AI", "No Gemini API key yet. Add one in Settings > AI assistant")
+        val BAD_KEY get() = tr("API key ใช้ไม่ได้ ตรวจที่ ตั้งค่า > เลขาและ AI", "The API key does not work. Check it in Settings > AI assistant")
         val QUOTA get() = tr("ใช้ Gemini ครบโควตาแล้ว รอสักครู่ หรือเปิดแบบจ่ายเงินใน Google AI Studio", "Gemini quota used up. Wait a while, or turn on billing in Google AI Studio")
         val SLOW get() = tr("Gemini ตอบช้าเกินไป ลองกดอ่านใหม่อีกครั้ง", "Gemini took too long. Try again")
         val NO_NET get() = tr("ต่อ Gemini ไม่ได้ ตรวจอินเทอร์เน็ต", "Cannot reach Gemini. Check the internet connection")
