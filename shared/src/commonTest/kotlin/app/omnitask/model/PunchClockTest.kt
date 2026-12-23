@@ -236,7 +236,7 @@ class PunchClockTest {
             PunchClock.isNightStart(LocalTime.parse(at), nightOwn.copy(punchNightFrom = LocalTime.parse(from), punchNightTo = LocalTime.parse(to)))
         assertEquals(listOf(true, true, false), listOf("00:00", "05:59", "06:00").map { night(it, "00:00", "06:00") })
         assertEquals(listOf(false, true, true, false), listOf("21:59", "22:00", "02:30", "05:00").map { night(it, "22:00", "05:00") })
-        assertTrue(night("16:30", "00:00", "00:00"), "the same time twice is the whole day")
+        assertFalse(night("08:30", "00:00", "00:00") || night("00:00", "00:00", "00:00"), "the same time twice is no night")
         val late = listOf(timed(1, shiftCal, "O9 รอบ 2", "2026-12-26T22:00", "2026-12-27T00:30"))
         assertEquals("2026-12-26T21:00", ins(late, "2026-12-26T09:00", nightOwn.copy(punchNightFrom = LocalTime.of(22, 0))).first())
     }

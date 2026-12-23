@@ -199,12 +199,17 @@ object PunchClock {
 
     /**
      * Whether a round starting at [time] is a night one (owner, 2026-12-24, "Let me set": the owner sets the span). The
-     * start alone decides, so an evening shift that ends after midnight is not. A span whose two ends are the same is the whole day.
+     * start alone decides, so an evening shift that ends after midnight is not. A span whose two ends are the same
+     * is no night at all, so a span half set never moves the day job's reminder.
      */
     fun isNightStart(time: LocalTime, settings: NotifySettings): Boolean {
         val from = settings.punchNightFrom
         val to = settings.punchNightTo
-        return if (from < to) time >= from && time < to else time >= from || time < to
+        return when {
+            from == to -> false
+            from < to -> time >= from && time < to
+            else -> time >= from || time < to
+        }
     }
 
     /** The lead of a round that starts at [start]: the night one when that is on and the round starts in the night. */

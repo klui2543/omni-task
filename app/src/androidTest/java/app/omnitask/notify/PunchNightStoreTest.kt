@@ -25,7 +25,7 @@ class PunchNightStoreTest {
             )
             Scheduler.saveSettings(context, set)
             assertEquals(set, Scheduler.loadSettings(context))
-            assertTrue(Scheduler.prefs(context).all.keys.none { it.contains("night", ignoreCase = true) })
+            assertTrue(Scheduler.prefs(context).all.keys.none { it.contains("punch", ignoreCase = true) || it.contains("nightLead") })
         } finally {
             Scheduler.saveSettings(context, before)
         }

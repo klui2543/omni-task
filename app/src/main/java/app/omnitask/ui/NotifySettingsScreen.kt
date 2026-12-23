@@ -336,7 +336,7 @@ private fun MinutesPicker(
 
 /**
  * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in and how
- * long after its end to remind to punch out ([MinutesPicker]). Then "ลองเตือนตอนนี้" (owner's pick ก, 2026-12-21), what the
+ * long after its end to remind to punch out ([MinutesPicker]), with a lead of their own for night rounds ([NightLead]) between. Then "ลองเตือนตอนนี้" (owner's pick ก, 2026-12-21), what the
  * last plan could not read, and the look ahead: the shift calendar read and the rounds of the next 7 days, read off the
  * main thread as the plan reads them ([Scheduler.punchPreview]) whenever the switch, the lead, the delay or a permission changes
  * ([refresh]).
@@ -449,7 +449,6 @@ private fun NightLead(settings: NotifySettings, onChange: (NotifySettings) -> Un
             onTyped = onTyped,
         )
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
 }
 
 /** A time to tap, in the look of the typed minutes' box. */
