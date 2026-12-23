@@ -356,6 +356,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
     val editing = if (asked != null) asked.find(state.allTasks + state.parked) else state.allTasks.firstOrNull { it.key == editingKey } ?: state.parked.firstOrNull { it.key == editingKey }
 
     val fullPage = remember { mutableIntStateOf(0) }
+    // The task view before a slide back from the secretary began (in a list, since null is a view: the list).
+    val layoutBefore = remember { mutableStateOf<List<Mode?>?>(null) }
     // On a phone the bottom bar floats over the page: full pages (the mind map) keep their own controls above it.
     // The new look leaves the assistant line out: the secretary has its own tab instead. Slim mode leaves it out too.
     val askShown = Places.askLine(screen, SlimMode.on, NewLook.on)
@@ -378,8 +380,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                 ObsidianStrip(state.obsidianStrip, onOpen = vm::openObsidianNow, onCheck = vm::checkObsidian, onHide = vm::hideObsidianStrip)
                 // On wide screens reading columns stay a comfortable width; the views (Kanban, Gantt, calendar) use it all.
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    // The task views (Kanban, Gantt, calendar) use all of it; the task list sets its own reading width.
-                    Box(Modifier.widthIn(max = if (screen == Screen.TASKS) Dp.Unspecified else 760.dp)) {
+                    // The task views (Kanban, Gantt, calendar) use all of it; the task list sets its own reading width, and the secretary beside it its own.
+                    Box(Modifier.widthIn(max = if (screen == Screen.TASKS || screen == Screen.AI) Dp.Unspecified else 760.dp)) {
                     when (screen) {
                         Screen.FOCUS -> PullToReload(state.loading, vm::pullRefresh) {
                             FocusScreen(
@@ -389,23 +391,36 @@ fun OmniTaskApp(vm: TaskViewModel) {
                                 onSecretary = { screen = Screen.AI },
                             )
                         }
-                        // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the
-                        // menu (vault folder, reload) that Focus carries otherwise.
-                        Screen.TASKS -> PullToReload(state.loading, vm::pullRefresh) {
-                            val toSettings: () -> Unit = { if (rail) settingsOpen = true else screen = Screen.MORE }
-                            TasksScreen(
-                                state, vm, open, onSecretary = { screen = Screen.AI },
-                                onSettings = toSettings.takeIf { Places.gearOnTasks(SlimMode.on) },
-                                menu = if (Places.menuOnTasks(SlimMode.on)) menu else null,
-                            )
-                        }
+                        // Side by side, so a swipe between them moves the two real pages together (see SidePages).
+                        Screen.TASKS, Screen.AI -> SidePages(
+                            secretary = screen == Screen.AI, toSecretary = NewLook.on, ready = state.tasksRead, day = state.today,
+                            // The way back lands on the calendar, which must be what slides in; if it goes back, the old look keeps the view it had.
+                            onStart = { toSecretary -> if (!toSecretary) { if (!NewLook.on) layoutBefore.value = listOf(state.tasksLayout); vm.setTasksLayout(Mode.CALENDAR, keep = false) } },
+                            onStay = { layoutBefore.value?.let { vm.setTasksLayout(it.single(), keep = false) }; layoutBefore.value = null },
+                            onTurn = { toSecretary -> layoutBefore.value = null; screen = if (toSecretary) Screen.AI else Screen.TASKS },
+                            // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the
+                            // menu (vault folder, reload) that Focus carries otherwise.
+                            tasksPage = {
+                                PullToReload(state.loading, vm::pullRefresh) {
+                                    val toSettings: () -> Unit = { if (rail) settingsOpen = true else screen = Screen.MORE }
+                                    TasksScreen(
+                                        state, vm, open,
+                                        onSettings = toSettings.takeIf { Places.gearOnTasks(SlimMode.on) },
+                                        menu = if (Places.menuOnTasks(SlimMode.on)) menu else null,
+                                    )
+                                }
+                            },
+                            // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.
+                            secretaryPage = {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                                    Box(Modifier.widthIn(max = 760.dp)) {
+                                        if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
+                                        else AssistantScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
+                                    }
+                                }
+                            },
+                        )
                         Screen.PROJECTS -> PullToReload(state.loading, vm::pullRefresh) { ProjectsScreen(state, vm, open) }
-                        // The new look's secretary answers by rules and hands the rest to Claude; the old one is the Gemini chat.
-                        // A swipe left leaves it for the calendar, the way a swipe right from the calendar opened it.
-                        Screen.AI -> SwipeBackPage({ vm.setTasksLayout(Mode.CALENDAR, keep = false); screen = Screen.TASKS }) {
-                            if (NewLook.on) DeskScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
-                            else AssistantScreen(state, vm, open, onSettings = { if (rail) settingsOpen = true else screen = Screen.MORE })
-                        }
                         // The Settings tab: the settings, with the assistant, notifications, urgency and the vault around them.
                         Screen.MORE -> SettingsScreen(
                             profile = state.profile, onSleepTimes = vm::setSleepTimes, onLanguageChange = vm::reload,

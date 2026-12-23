@@ -66,6 +66,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,7 +113,7 @@ private enum class Sheet { FILTER, SORT }
  */
 @Composable
 fun TasksScreen(
-    state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit, onSettings: (() -> Unit)? = null,
+    state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSettings: (() -> Unit)? = null,
     /** Slim mode on the side rail: the app's menu (vault folder, reload), which Focus carries otherwise. */
     menu: (@Composable () -> Unit)? = null,
 ) {
@@ -126,7 +127,7 @@ fun TasksScreen(
     // view the old look saved. The pages wait for this one effect so they never first show the previous layout.
     // [started] is saved with the screen: a fold, rotation or theme change recreates the activity and must not send
     // the user back to the calendar, while leaving the tab drops the saved state so the next entry resets again.
-    val pager = if (NewLook.on) rememberPagerState(initialPage = FIRST_VIEW_PAGE) { FIRST_VIEW_PAGE + TASK_PAGES.size } else null
+    val pager = if (NewLook.on) rememberPagerState { TASK_PAGES.size } else null
     var pagesReady by remember { mutableStateOf(pager == null) }
     var started by rememberSaveable { mutableStateOf(false) }
     if (pager != null) LaunchedEffect(Unit) {
@@ -142,7 +143,8 @@ fun TasksScreen(
     val listState = rememberLazyListState()
     // Opening search puts the cursor in the field, so finding a task is one tap and then typing.
     val searchFocus = remember { FocusRequester() }
-    LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
+    val onScreen = LocalPageOnScreen.current
+    LaunchedEffect(searching, onScreen) { if (searching && onScreen) runCatching { searchFocus.requestFocus() } }
     // Typing in search swaps the view for the results page; the filters and views come back when the field is empty.
     val showingResults = searching && q.text.isNotBlank()
     // After an event in the results was tapped: the search to go back to, the event, and the view that was open.
@@ -184,7 +186,7 @@ fun TasksScreen(
         backTo = null
         if (!searching) vm.setQuery(q.copy(text = ""))
     }
-    if (trayHooks != null) {
+    if (trayHooks != null && onScreen) {
         val toggleNow by rememberUpdatedState(toggleSearch)
         DisposableEffect(trayHooks) {
             trayHooks.search = { toggleNow() }
@@ -272,7 +274,7 @@ fun TasksScreen(
                     if (showingResults) {
                         SearchResults(state, vm, q.text, onOpen, openEvent)
                     } else if (pager != null) {
-                        if (pagesReady) TaskPages(pager, listState, state, vm, onOpen, onSecretary)
+                        if (pagesReady) TaskPages(pager, listState, state, vm, onOpen)
                     } else if (mode == null) {
                         TaskList(listState, state, vm, onOpen, null)
                     } else {
@@ -317,12 +319,6 @@ fun TasksScreen(
  */
 private val TASK_PAGES: List<Mode?> = listOf(Mode.CALENDAR, null, Mode.KANBAN, Mode.MATRIX, Mode.GANTT)
 
-/**
- * The page left of the calendar is the way to the secretary (owner: swipe right to the secretary, swipe left to the
- * other views, 2026-12-21): settling on it opens the Secretary tab. So the views start at this page index.
- */
-private const val FIRST_VIEW_PAGE = 1
-
 /** How wide the band is, just inside the system's back-gesture strip at each side, where a drag moves the pages over a view that pages by itself. */
 private val EDGE = 24.dp
 
@@ -336,10 +332,11 @@ private fun pagesItself(m: Mode?, span: CalendarSpan) = m == Mode.KANBAN || m ==
  * The pages themselves. A swipe to a page and a pick in the View button both end in the view model's layout, so what
  * reads it (the date from the widget, the way back to a search) still works: the layout moves the pager, the pager
  * moves the layout. Kanban, the day and week calendar and the timeline take sideways drags themselves, so on those a
- * drag that starts at a screen edge ([edgeSwipe]) moves the pages instead.
+ * drag that starts at a screen edge ([edgeSwipe]) moves the pages instead. Left of the calendar, the first page, is the
+ * secretary (owner, 2026-12-21): a drag to the right there slides the whole tab ([SidePages]).
  */
 @Composable
-private fun TaskPages(pager: PagerState, listState: LazyListState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSecretary: () -> Unit) {
+private fun TaskPages(pager: PagerState, listState: LazyListState, state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit) {
     val q = state.query
     val scope = rememberCoroutineScope()
     // True while the layout is moving the pager, so those settles are not mistaken for the user's own swipe.
@@ -348,23 +345,15 @@ private fun TaskPages(pager: PagerState, listState: LazyListState, state: UiStat
         // Only a settle after the first value counts: the first one is the pager as it was when this page came back
         // (from a search, say), and the layout was already set to something else on purpose.
         snapshotFlow { pager.settledPage }.drop(1).collect { p ->
-            if (p < FIRST_VIEW_PAGE) {
-                // The tab changes first: a touch that cuts the snap back below must not stop the secretary opening.
-                onSecretary()
-                try { pager.scrollToPage(FIRST_VIEW_PAGE) } catch (_: kotlinx.coroutines.CancellationException) {
-                    // The tab is gone and the pager with it; the next entry starts on the calendar anyway.
-                }
-                return@collect
-            }
-            val m = TASK_PAGES[p - FIRST_VIEW_PAGE]
+            val m = TASK_PAGES[p]
             if (!moving[0] && m != vm.state.value.tasksLayout) vm.setTasksLayout(m)
         }
     }
     LaunchedEffect(state.tasksLayout) {
         val i = TASK_PAGES.indexOf(state.tasksLayout)
-        if (i >= 0 && pager.targetPage != i + FIRST_VIEW_PAGE) {
+        if (i >= 0 && pager.targetPage != i) {
             moving[0] = true
-            try { pager.animateScrollToPage(i + FIRST_VIEW_PAGE) } finally { moving[0] = false }
+            try { pager.animateScrollToPage(i) } finally { moving[0] = false }
         }
     }
     // Every view honours the same filters as the list. Kanban shows all statuses as its columns, so the status filter
@@ -379,23 +368,13 @@ private fun TaskPages(pager: PagerState, listState: LazyListState, state: UiStat
     val insetL = with(density) { gestures.getLeft(density, dir).toDp() }
     val insetR = with(density) { gestures.getRight(density, dir).toDp() }
     // From the settled page, which holds still during a drag (the page nearest the finger flips half way across).
-    val settled = TASK_PAGES.getOrNull(pager.settledPage - FIRST_VIEW_PAGE)
-    val edges = rememberUpdatedState(pager.settledPage >= FIRST_VIEW_PAGE && pagesItself(settled, state.calendarSpan))
-    HorizontalPager(pager, Modifier.fillMaxSize().edgeSwipe(edges, insetL, insetR, EDGE, EDGE_TURN, pager, scope)) { page ->
-        if (page < FIRST_VIEW_PAGE) {
-            SecretaryPeek()
-            return@HorizontalPager
-        }
-        val m = TASK_PAGES[page - FIRST_VIEW_PAGE]
+    val settled = TASK_PAGES.getOrNull(pager.settledPage)
+    val edges = rememberUpdatedState(pagesItself(settled, state.calendarSpan))
+    val slide = LocalSideSlide.current
+    val toSecretary = remember(pager, slide) { slide?.let { SlideFromPager(pager, it) } }
+    HorizontalPager(pager, Modifier.fillMaxSize().then(if (toSecretary != null) Modifier.nestedScroll(toSecretary) else Modifier).edgeSwipe(edges, insetL, insetR, EDGE, EDGE_TURN, pager, slide, scope)) { page ->
+        val m = TASK_PAGES[page]
         if (m == null) TaskList(listState, state, vm, onOpen, null) else ViewBody(m, state, pool, narrowed, vm, onOpen)
-    }
-}
-
-/** What shows while the calendar is dragged right, before the Secretary tab opens. */
-@Composable
-private fun SecretaryPeek() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(tr("เลขา", "Secretary"), color = C.muted, fontSize = TS.body)
     }
 }
 
@@ -404,10 +383,11 @@ private fun SecretaryPeek() {
  * ([insetL], [insetR]) is taken from the view under it (seen before the view, and consumed once it passes touch slop):
  * the pages follow the finger inside a real user scroll (so the settled page holds still and a running page animation
  * stops), and on release turn one page when it went past [turn], or settle back. A tap there is never consumed, so the
- * view still gets it; a second finger (a pinch on the timeline) gives the gesture back.
+ * view still gets it; a second finger (a pinch on the timeline) gives the gesture back. Past the first page the drag
+ * goes to [slide], which uses up the touches from then on.
  */
-private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge: Dp, turn: Dp, pager: PagerState, scope: CoroutineScope): Modifier =
-    pointerInput(insetL, insetR, edge, turn) {
+private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge: Dp, turn: Dp, pager: PagerState, slide: SideSlide?, scope: CoroutineScope): Modifier =
+    pointerInput(insetL, insetR, edge, turn, slide) {
         awaitEachGesture {
             val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.pressed } ?: return@awaitEachGesture
             if (!on.value) return@awaitEachGesture
@@ -426,6 +406,7 @@ private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge:
                 val e = awaitPointerEvent(PointerEventPass.Initial)
                 if (e.changes.count { it.pressed } > 1) break
                 val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                if (slide?.grabbed == true) break
                 if (!c.pressed) {
                     if (drag != null) {
                         c.consume()
@@ -440,7 +421,12 @@ private fun Modifier.edgeSwipe(on: State<Boolean>, insetL: Dp, insetR: Dp, edge:
                     if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
                     val ch = Channel<Float>(Channel.UNLIMITED)
                     drag = ch
-                    scope.launch { pager.scroll(MutatePriority.UserInput) { for (d in ch) scrollBy(d) } }
+                    scope.launch { pager.scroll(MutatePriority.UserInput) {
+                        for (d in ch) {
+                            val left = d - scrollBy(d)
+                            if (left < 0f && !pager.canScrollBackward) slide?.grab(-left)
+                        }
+                    } }
                 }
                 if (drag != null) {
                     c.consume()

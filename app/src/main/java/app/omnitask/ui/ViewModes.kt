@@ -317,7 +317,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
     LaunchedEffect(state.month) { app.omnitask.widget.WidgetLog.add("month calendar: ${month} selected $sel, page ${if (state.month == null) "closed" else "open"}") }
     val listState = rememberLazyListState()
     val trayHooks = LocalTrayHooks.current
-    if (trayHooks != null) {
+    if (trayHooks != null && LocalPageOnScreen.current) {
         val pencilNow by rememberUpdatedState({
             app.omnitask.widget.WidgetLog.add("month page: pencil tapped, day $sel")
             vm.requestMonth(MonthRequest(sel, pick = true))
