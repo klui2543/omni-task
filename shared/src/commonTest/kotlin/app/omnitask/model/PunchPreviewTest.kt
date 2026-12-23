@@ -75,6 +75,7 @@ class PunchPreviewTest {
         val later = on.copy(punchOutDelayMinutes = 30)
         val p = PunchClock.preview(later, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T06:00"))
         assertEquals("ออก 17:00", PunchClock.rowOut(p.rows.first()))
+        assertEquals("งานประจำ เลิก 16:30", PunchClock.rowSources(p.rows.first()))
         // Past the end with the reminder still to ring: today's row stays.
         val waiting = PunchClock.preview(later, emptyList(), profile, facts, PunchClock.State(done = setOf("punch-in-2026-12-21T08:30")), t("2026-12-21T16:40"))
         assertEquals("จ. 21 ธ.ค.", PunchClock.rowDay(waiting.rows.first()))

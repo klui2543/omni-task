@@ -446,7 +446,14 @@ private fun PunchPreviewList(p: PunchClock.Preview) {
                         append(" ")
                         withStyle(SpanStyle(color = C.accent)) { append(PunchClock.rowIn(r)) }
                         append(" ")
-                        append(PunchClock.rowOut(r))
+                        val out = PunchClock.rowOut(r)
+                        val time = out.indexOfFirst(Char::isDigit)
+                        if (PunchClock.delayed(r) && time >= 0) {
+                            append(out.substring(0, time))
+                            withStyle(SpanStyle(color = C.lime)) { append(out.substring(time)) }
+                        } else {
+                            append(out)
+                        }
                     },
                     color = C.text, fontSize = TS.body,
                 )

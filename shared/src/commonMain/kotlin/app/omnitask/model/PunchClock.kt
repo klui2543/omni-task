@@ -587,8 +587,17 @@ object PunchClock {
         return tr("ออก ${hm(out)}$day", "Out ${hm(out)}$day")
     }
 
-    /** "งานประจำ + เวร 16:30 ถึง 20:30 จาก SiRxShift": the pieces of the round, in order. */
-    fun rowSources(r: PreviewRow): String = r.sources.map(::sourceText).distinct().joinToString(" + ")
+    /** Whether [r]'s punch out rings later than work ends, by the delay the owner set. */
+    fun delayed(r: PreviewRow): Boolean = r.outAt != null && r.outAt != r.block.end
+
+    /**
+     * "งานประจำ + เวร 16:30 ถึง 20:30 จาก SiRxShift": the pieces of the round, in order. With a delayed punch out,
+     * "เลิก 16:30" follows, so the later time in the row does not read as the end of work (owner's mock ก).
+     */
+    fun rowSources(r: PreviewRow): String {
+        val pieces = r.sources.map(::sourceText).distinct().joinToString(" + ")
+        return if (delayed(r)) pieces + tr(" เลิก ${hm(r.block.end)}", ", ends ${hm(r.block.end)}") else pieces
+    }
 
     private fun sourceText(s: Source): String {
         val from = s.calendar?.let { tr(" จาก $it", " from $it") }.orEmpty()
@@ -639,9 +648,9 @@ object PunchClock {
 
     fun snoozeLabel(minutes: Int): String = tr("เลื่อน $minutes นาที", "Snooze $minutes min")
 
-    /** A lead chip in the settings: "60 นาที", and "2 ชม." for two hours, as in the mock. */
     fun outDelayLabel(minutes: Int): String = if (minutes == 0) tr("ตรงเวลา", "On time") else leadLabel(minutes)
 
+    /** A lead chip in the settings: "60 นาที", and "2 ชม." for two hours, as in the mock. */
     fun leadLabel(minutes: Int): String = if (minutes == 120) tr("2 ชม.", "2 hr") else tr("$minutes นาที", "$minutes min")
 
     private fun hm(t: LocalDateTime) = hhmm(t.hour, t.minute)
