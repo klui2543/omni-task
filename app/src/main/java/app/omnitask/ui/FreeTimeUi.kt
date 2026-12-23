@@ -38,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +48,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.FreeTimeSource.Partner
 import app.omnitask.data.RunLogSync
 import app.omnitask.model.Countdown
 import app.omnitask.model.DayFill
@@ -79,8 +83,8 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
         }
     }
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
-    // the watch's sleeps.
-    LaunchedEffect(state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
+    // the watch's sleeps, a calendar's label (it says whose calendar it is).
+    LaunchedEffect(CalendarStyles.labels(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
     FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier)
 }
 
@@ -173,6 +177,36 @@ private fun Fill(kind: Kind, modifier: Modifier) {
     }
 }
 
+/** Under a day's bar: a line where the partner is free too, said in words to a screen reader. */
+@Composable
+private fun DayBar(d: FreeTime.Day, modifier: Modifier = Modifier, height: Int = 26) = Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Bar(FreeTime.bar(d), height = height)
+    if (d.both.isNotEmpty()) {
+        val line = C.freeTime.both
+        val spoken = together(d)
+        Canvas(Modifier.fillMaxWidth().height(4.dp).semantics { contentDescription = spoken }) {
+            val whole = (FreeTime.BAR_TO - FreeTime.BAR_FROM).toFloat()
+            d.both.forEach { s ->
+                val a = (maxOf(s.from, FreeTime.BAR_FROM) - FreeTime.BAR_FROM) / whole * size.width
+                val b = (minOf(s.to, FreeTime.BAR_TO) - FreeTime.BAR_FROM) / whole * size.width
+                if (b > a) drawRoundRect(line, Offset(a, 0f), Size(b - a, size.height), CornerRadius(size.height / 2))
+            }
+        }
+    }
+}
+
+private fun together(d: FreeTime.Day, within: FreeTime.Span? = null) =
+    tr("แฟนว่างด้วย ", "Partner free too ") + d.both.filter { within == null || it.from >= within.from && it.to <= within.to }.joinToString(", ", transform = ::span)
+
+@Composable
+private fun Together(text: String) = Text(text, color = C.freeTime.both, fontSize = TS.caption)
+
+@Composable
+private fun TogetherMark(text: String = tr("แฟนว่างด้วย", "Partner free too")) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(width = 11.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(C.freeTime.both))
+    Text(text, Modifier.padding(start = 5.dp), color = C.text2, fontSize = TS.caption)
+}
+
 /** Whether the word for [p] fits in it, in a bar of [whole] minutes. */
 private fun fits(p: FreeTime.Piece, whole: Int) = (p.to - p.from) * 100 >= whole * 14
 
@@ -218,6 +252,7 @@ private fun Key(days: List<FreeTime.Day>) {
             else -> FreeTime.name(Kind.REST)
         }
         if (Kind.PAST in shown || Kind.REST in shown) Mark({ Fill(Kind.REST, it) }, rest)
+        if (days.any { it.both.isNotEmpty() }) TogetherMark()
     }
 }
 
@@ -251,14 +286,19 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
             }
             View.WEEK -> {
                 val from = week.coerceIn(0, days.lastIndex / 7)
-                WeekView(days.drop(from * 7).take(7), today, from > 0, (from + 1) * 7 <= days.lastIndex, { week = from + it }, open)
+                WeekView(days.drop(from * 7).take(7), today, read.partner == Partner.READ, from > 0, (from + 1) * 7 <= days.lastIndex, { week = from + it }, open)
             }
             View.MONTH -> {
                 val first = LocalDate(today.year, today.monthNumber, 1).plusMonths(month.toLong())
-                MonthView(first, days.filter { it.date.year == first.year && it.date.monthNumber == first.monthNumber }, today, month > 0, month < 1, { month += it }, open)
+                MonthView(first, days.filter { it.date.year == first.year && it.date.monthNumber == first.monthNumber }, today, read.partner == Partner.READ, month > 0, month < 1, { month += it }, open)
             }
         }
         if (read.noHolidays) Note(tr("เครื่องนี้ไม่มีปฏิทินวันหยุด จึงนับงานประจำทุกวันจันทร์ถึงศุกร์", "This phone has no holiday calendar, so the day job is counted every weekday"))
+        when (read.partner) {
+            Partner.READ -> {}
+            Partner.UNREAD -> Note(tr("อ่านปฏิทินของแฟนไม่ได้ จึงไม่รู้ว่าว่างตรงกันเมื่อไร ลองเปิดปฏิทินนั้นและการซิงก์ในแอปปฏิทิน", "Your partner's calendar could not be read, so shared free time is not known. Check that it is shown and synced in the calendar app"))
+            Partner.NONE -> Text(tr("ถ้าอยากเห็นช่วงที่แฟนว่างด้วย ให้ใส่ป้ายชื่อ แฟน ให้ปฏิทินของแฟนในรายการปฏิทิน", "To see when your partner is free too, label their calendar Partner in the calendar list"), color = C.muted, fontSize = TS.caption)
+        }
     }
 }
 
@@ -304,7 +344,7 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
         color = if (d.free.isEmpty()) C.text else C.freeTime.text, fontSize = TS.stat, fontWeight = FontWeight.SemiBold,
     )
     if (!d.posted) NotPosted(d.date)
-    Bar(FreeTime.bar(d))
+    DayBar(d)
     Ends(DayFill.hm(FreeTime.BAR_FROM), DayFill.hm((FreeTime.BAR_FROM + FreeTime.BAR_TO) / 2), DayFill.hm(FreeTime.BAR_TO))
     Key(listOf(d))
     // The day in order: what takes time, the watch's sleep, the free stretches and bedtime.
@@ -315,6 +355,10 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
         if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { rows.forEach { it.third() } }
+    if (d.theirs.isNotEmpty()) Text(
+        tr("แฟนมีรายการทั้งวัน: ", "Partner's all-day entries: ") + d.theirs.joinToString(", ") + tr(" (ไม่ได้หักเวลา)", " (not taken off)"),
+        color = C.muted, fontSize = TS.caption, maxLines = 3, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -332,6 +376,7 @@ private fun FreeSlot(d: FreeTime.Day, s: FreeTime.Span) =
         }
         val fit = FreeTime.fit(d, s.len)
         Text(FreeTime.name(fit), color = color(fit), fontSize = TS.caption)
+        if (d.both.any { it.from >= s.from && it.to <= s.to }) Together(together(d, s))
     }
 
 @Composable
@@ -343,7 +388,7 @@ private fun PickBox(title: String, big: String, content: @Composable () -> Unit)
     }
 
 @Composable
-private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, back: Boolean, on: Boolean, go: (Int) -> Unit, open: (FreeTime.Day) -> Unit) {
+private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolean, back: Boolean, on: Boolean, go: (Int) -> Unit, open: (FreeTime.Day) -> Unit) {
     Heading(FreeTime.dateName(days.first().date) + tr(" ถึง ", " to ") + FreeTime.dateName(days.last().date), back, on, go)
     val deep = remember(days) { FreeTime.deepDays(days) }
     fun name(d: FreeTime.Day) = FreeTime.dayName(d.date, today) + " " + FreeTime.dateName(d.date)
@@ -352,6 +397,13 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, back: Boolean, 
         if (best == null) Text(tr("ไม่มีช่วงว่าง 3 ชม. ในวันที่ไม่ได้เพิ่งลงเวรดึก", "No free stretch of 3 hours on a day that is not after a night shift"), color = C.text, fontSize = TS.body)
         else Text(best.free.joinToString(", ", transform = ::span) + tr(" นาน ", ", ") + FreeTime.dur(best.total), color = C.text, fontSize = TS.body)
         deep.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
+        if (partner) FreeTime.togetherDays(days).firstOrNull().let {
+            // None so far on days whose shifts are still to come is not "none": the note under the box says why.
+            if (it != null || days.all { d -> d.posted }) Together(
+                if (it == null) tr("ไม่มีช่วงว่างตรงกับแฟน", "No free time shared with your partner")
+                else tr("ว่างตรงกับแฟนมากสุด ${name(it)} รวม ${FreeTime.dur(it.bothTotal)}", "Most time with your partner ${name(it)}, ${FreeTime.dur(it.bothTotal)}"),
+            )
+        }
     }
     days.firstOrNull { !it.posted }?.let { NotPostedFrom(it.date) }
     Column {
@@ -362,7 +414,7 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, back: Boolean, 
                     Text(if (d.date == today) tr("วันนี้", "Today") else Planner.SHORT_DAYS[d.date.dayOfWeek.ordinal], color = C.text, fontSize = TS.body)
                     Text(FreeTime.dateName(d.date), color = C.muted, fontSize = TS.micro)
                 }
-                Bar(FreeTime.bar(d), Modifier.weight(1f), height = 22)
+                DayBar(d, Modifier.weight(1f), height = 22)
                 Column(Modifier.width(96.dp).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                     if (d.free.isEmpty()) Text(if (d.away != null) tr("ไม่อยู่", "Away") else tr("เต็ม", "Full"), color = C.muted, fontSize = TS.caption)
                     else {
@@ -381,7 +433,7 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, back: Boolean, 
 private fun NotPostedFrom(d: LocalDate) = Note(tr("ตารางเวรตั้งแต่ ${FreeTime.dateName(d)} ยังไม่ออก", "The shifts from ${FreeTime.dateName(d)} on are not posted yet"))
 
 @Composable
-private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDate, back: Boolean, on: Boolean, go: (Int) -> Unit, open: (FreeTime.Day) -> Unit) {
+private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDate, partner: Boolean, back: Boolean, on: Boolean, go: (Int) -> Unit, open: (FreeTime.Day) -> Unit) {
     Heading(Countdown.month(first, today), back, on, go)
     val m = remember(days) { FreeTime.month(days) }
     val left = first <= today
@@ -396,6 +448,9 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
             Text(tr("ถ้าจะกันไว้พัก: $name ว่าง ${FreeTime.dur(it.total)}", "Best day to rest: $name, ${FreeTime.dur(it.total)} free"), color = C.freeTime.calm, fontSize = TS.body)
         }
         if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
+        if (partner) FreeTime.togetherDays(days).size.let {
+            if (it > 0 || days.all { d -> d.posted }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
+        }
     }
     m.unknownFrom?.let { NotPostedFrom(it) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -423,6 +478,7 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
             Box(Modifier.size(width = 11.dp, height = 3.dp).background(C.freeTime.night))
             Text(tr("เพิ่งลงเวรดึก", "After a night shift"), Modifier.padding(start = 5.dp), color = C.text2, fontSize = TS.caption)
         }
+        if (days.any { it.posted && it.both.isNotEmpty() }) TogetherMark(tr("แฟนว่างด้วย 1 ชม. ขึ้นไป", "Partner free too, 1 h or more"))
         if (m.unknownFrom != null) Text(tr("? ตารางเวรยังไม่ออก", "? Shifts not posted"), color = C.text2, fontSize = TS.caption)
     }
 }
@@ -433,7 +489,7 @@ private fun MonthCell(n: Int, d: FreeTime.Day?, open: (FreeTime.Day) -> Unit, mo
     val free = C.freeTime
     val shape = RoundedCornerShape(9.dp)
     if (d == null) {
-        Box(modifier.height(52.dp).clip(shape).background(free.none).padding(horizontal = 5.dp, vertical = 3.dp)) { Text("$n", color = C.control, fontSize = TS.caption) }
+        Box(modifier.height(52.dp).clip(shape).background(free.none).padding(horizontal = 5.dp, vertical = 5.dp)) { Text("$n", color = C.control, fontSize = TS.caption) }
         return
     }
     val hours = d.total / 60
@@ -454,8 +510,12 @@ private fun MonthCell(n: Int, d: FreeTime.Day?, open: (FreeTime.Day) -> Unit, mo
     }
     val ink = if (d.posted && d.dayOff) free.onFree else C.text
     val spoken = FreeTime.dateName(d.date) + " " + if (d.posted && d.total > 0) tr("ว่าง ", "free ") + FreeTime.dur(d.total) else text
-    Box(modifier.height(52.dp).clip(shape).background(bg).clickable { open(d) }.semantics { contentDescription = spoken }) {
-        Column(Modifier.fillMaxSize().padding(start = 5.dp, top = 3.dp, bottom = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
+    val together = d.posted && d.both.isNotEmpty()
+    val said = if (together) spoken + " " + together(d) else spoken
+    Box(modifier.height(52.dp).clip(shape).background(bg).clickable { open(d) }.semantics { contentDescription = said }) {
+        // A line of the page between, so the pink stands off the green of a day off.
+        if (together) Column { Box(Modifier.fillMaxWidth().height(4.dp).background(free.both)); Box(Modifier.fillMaxWidth().height(1.dp).background(C.card)) }
+        Column(Modifier.fillMaxSize().padding(start = 5.dp, top = 5.dp, bottom = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text("$n", color = ink, fontSize = TS.caption, maxLines = 1)
             Text(text, color = ink, fontSize = TS.micro, maxLines = 1)
         }

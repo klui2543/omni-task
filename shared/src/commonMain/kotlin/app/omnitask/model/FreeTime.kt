@@ -49,14 +49,21 @@ object FreeTime {
         val posted: Boolean,
         /** Minutes of the day already gone (today only). */
         val gone: Int = 0,
+        /** The parts of [free] in which the partner has nothing timed either, [MIN_FREE] minutes or more ([withPartner]). */
+        val both: List<Span> = emptyList(),
+        /** The partner's all-day entries: told by name and taken off nothing, as they do not say whether they take the day. */
+        val theirs: List<String> = emptyList(),
     ) {
         val total: Int get() = free.sumOf { it.len }
+        val bothTotal: Int get() = both.sumOf { it.len }
         val longest: Int get() = free.maxOfOrNull { it.len } ?: 0
         /** False on a day whose bedtime is inside something that runs on for days: there is none to tell. */
         val bedKnown: Boolean get() = blocks.none { !it.allDay && it.from < bed && it.to > bed }
 
         /** This day from minute [now] on: what is past is gone from [free] and grey in the bars. */
-        fun from(now: Int): Day = copy(gone = now, free = free.mapNotNull { s -> Span(maxOf(s.from, now), s.to).takeIf { it.len > 0 } })
+        fun from(now: Int): Day = copy(gone = now, free = free.after(now), both = both.after(now).filter { it.len >= MIN_FREE })
+
+        private fun List<Span>.after(now: Int) = mapNotNull { s -> Span(maxOf(s.from, now), s.to).takeIf { it.len > 0 } }
     }
 
     /** A free stretch shorter than this is not worth telling. */
@@ -157,6 +164,32 @@ object FreeTime {
         val last = done.lastOrNull()
         if (last != null && last.kind == p.kind && last.to == p.from) done.dropLast(1) + last.copy(to = p.to) else done + p
     }
+
+    // ---- Free together with the partner (owner, 2026-12-23) ----
+
+    /** Words in a calendar's label that say it is the partner's. */
+    private val PARTNER_WORDS = listOf("แฟน", "partner", "girlfriend", "boyfriend")
+
+    /**
+     * The partner's calendars among those labelled as someone else's ([labels] by calendar id): the ones whose label
+     * says so, a calendar of their shifts too. With no such label none is: whose a calendar is, is never guessed.
+     */
+    fun partnerCalendars(labels: Map<Long, String>, facts: RealDay.Facts): Set<Long> =
+        facts.othersCalendars.filter { id -> PARTNER_WORDS.any { labels[id].orEmpty().contains(it, ignoreCase = true) } }.toSet()
+
+    /** [days] with what is free for the partner too, whose calendars hold [events]. Only their timed entries take time. */
+    fun withPartner(days: List<Day>, events: List<CalendarEvent>): List<Day> = days.map { d ->
+        val on = events.filter { it.begin < d.date.plusDays(1).atStartOfDay() && it.end > d.date.atStartOfDay() }
+        val both = on.filter { !it.allDay && it.end > it.begin }.fold(d.free) { left, e ->
+            val from = DayFill.minutesOf(e.begin, d.date)
+            val to = DayFill.minutesOf(e.end, d.date)
+            left.flatMap { s -> listOf(Span(s.from, minOf(s.to, from)), Span(maxOf(s.from, to), s.to)).filter { it.len > 0 } }
+        }
+        d.copy(both = both.filter { it.len >= MIN_FREE }, theirs = on.filter { it.allDay }.map { it.title.trim() }.distinct())
+    }
+
+    /** The days with time together, the most first; a day whose shifts are not posted may still fill up, so it is left out. */
+    fun togetherDays(days: List<Day>): List<Day> = days.filter { it.posted && it.both.isNotEmpty() }.sortedByDescending { it.bothTotal }
 
     /** What is drawn of [day] between [from] and [to]: the past in one grey, and sleep in the colour of rest. */
     fun bar(day: Day, from: Int = BAR_FROM, to: Int = BAR_TO): List<Piece> = join(
