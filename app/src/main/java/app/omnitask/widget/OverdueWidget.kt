@@ -12,12 +12,10 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -119,7 +117,7 @@ internal fun TaskRow(task: Task, open: Action, tone: ColorProvider, right: Strin
             Spacer(GlanceModifier.width(6.dp))
             Box(GlanceModifier.width(3.dp).height(24.dp).cornerRadius(2.dp).background(tone)) {}
             Box(
-                GlanceModifier.size(40.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to task.raw))),
+                GlanceModifier.size(40.dp).clickable(tick(task)),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(tone))

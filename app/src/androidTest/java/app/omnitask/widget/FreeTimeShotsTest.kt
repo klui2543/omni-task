@@ -123,6 +123,8 @@ class FreeTimeShotsTest {
         widget("widget-owner-ask-dark", "2026-12-23T15:13", true, owners, asking())
         widget("widget-owner-night-dark", "2026-12-22T23:30", true, owners)
         widget("widget-owner-many-dark", "2026-12-26T09:00", true, owners, tasks = tasks("2026-12-26", 7))
+        widget("widget-narrow-work-dark", "2026-12-23T12:00", true, DpSize(220.dp, 350.dp))
+        widget("widget-narrow-free-dark", "2026-12-22T17:00", true, DpSize(250.dp, 260.dp))
         widget("widget-owner-none-dark", "2026-12-26T09:00", true, owners, tasks = tasks("2026-12-26", 0))
         widget("widget-owner-novault-light", "2026-12-26T09:00", false, owners, tasks = emptyList())
         widget("widget-unread-dark", "2026-12-22T17:00", true, medium, FreeTimeSource.Read.NoCalendar)

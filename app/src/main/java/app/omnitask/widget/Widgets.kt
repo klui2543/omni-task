@@ -196,13 +196,19 @@ class QuickAddWidgetReceiver : GlanceAppWidgetReceiver() {
 // ---- 4×2 today, tickable ----
 
 internal val RAW = ActionParameters.Key<String>("raw")
+internal val KEY = ActionParameters.Key<String>("key")
+
+/** Ticks [task]. Its key goes with its line: a repeating task's round of today has the same line as the round it missed. */
+internal fun tick(task: Task) = actionRunCallback<TickAction>(actionParametersOf(RAW to task.raw, KEY to task.key))
 
 /** Ticks a task from the widget, repeating tasks included, then redraws the widgets and the alarms. */
 class TickAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val raw = parameters[RAW] ?: return
         withContext(Dispatchers.IO) {
-            val task = Scheduler.loadVaultTasks(context).firstOrNull { it.raw == raw } ?: return@withContext
+            val same = Scheduler.loadVaultTasks(context).filter { it.raw == raw }
+            // A key holds the line's number: when the note has moved since the drawing, the same line is still the one.
+            val task = same.firstOrNull { it.key == parameters[KEY] } ?: same.firstOrNull() ?: return@withContext
             val repo = VaultRepository(context)
             if (task.isOpen) BehaviorLog.record(context, Behavior.of(Behavior.DONE, task, LocalDateTime.now(), BehaviorLog.SRC))
             runCatching {
@@ -460,7 +466,7 @@ private fun TodoRow(context: Context, r: TodayWeek.Row.Todo, today: LocalDate) {
                 Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(cp { it.faint })) {}
             }
         } else Box(
-            GlanceModifier.size(20.dp).clickable(actionRunCallback<TickAction>(actionParametersOf(RAW to t.raw))),
+            GlanceModifier.size(20.dp).clickable(tick(t)),
             contentAlignment = Alignment.Center,
         ) {
             Image(ImageProvider(R.drawable.ic_w_ring), tr("ติ๊กเสร็จ", "Mark done"), GlanceModifier.size(17.dp),
