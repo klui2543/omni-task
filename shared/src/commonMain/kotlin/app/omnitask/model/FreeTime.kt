@@ -192,7 +192,7 @@ object FreeTime {
     fun labelSaysPartner(label: String): Boolean = PARTNER_WORDS.any { label.contains(it, ignoreCase = true) }
 
     /** What the name of an all-day entry of the partner's says (owner, 2026-12-23: "let me tick yes or no if not sure"). */
-    internal enum class Whole { DAY, SHIFT, NOTHING, ASK }
+    enum class Whole { DAY, SHIFT, NOTHING, ASK }
 
     private val PAYING = listOf("จ่าย", "ชำระ", "ตัดรอบ", "ค่างวด")
     private val AWAY = listOf("กลับบ้าน", "ทริป", "เที่ยว", "ต่างจังหวัด", "ต่างประเทศ", "ลางาน", "ลาพัก", "ลาป่วย", "ลากิจ", "วันลา", "พักร้อน")
@@ -200,7 +200,7 @@ object FreeTime {
     /** Beside "เวร" these can mean there is none, only something about it, or other hours than a day's. */
     private val NO_DAY_SHIFT = listOf("หยุด", "ไม่มี", "แลก", "ขาย", "ตาราง", "ค่า", "เงิน", "ดึก", "บ่าย", "เย็น")
 
-    internal fun whole(title: String): Whole = when {
+    fun whole(title: String): Whole = when {
         "เวร" in title -> if (NO_DAY_SHIFT.any { it in title }) Whole.ASK else Whole.SHIFT
         // Dispensing medicine is work, not a payment.
         "จ่ายยา" in title -> Whole.ASK
