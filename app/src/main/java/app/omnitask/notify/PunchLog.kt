@@ -22,7 +22,7 @@ object PunchLog {
     private const val TAG = "PunchLog"
     private const val PREFS = "omni-punch-log"
     private const val KEY = "entries"
-    const val KEEP = 40
+    const val KEEP = 60
 
     enum class Step {
         /** "ลองเตือนตอนนี้" pressed: the try is set for [Entry.note]. */
@@ -43,6 +43,20 @@ object PunchLog {
         TRY_PRESSED,
         /** The app opened with the full screen permission or the version changed since last time: [Entry.note] says how. */
         APP_STATE,
+        /** A try's two extra alarms are set ([PunchProbe]): [Entry.note] is when each is to come (epoch millis), or the error. */
+        PROBES_SET,
+        /** The extra alarm set as an alarm clock came: [Entry.note] is when it was set to come. */
+        PROBE_CLOCK,
+        /** The extra alarm that starts a service came: [Entry.note] is when it was set to come. */
+        PROBE_SERVICE,
+        /** The app did not run for a while during a try: [Entry.note] is from [PunchProbe.Held]. */
+        HELD,
+        /** The app was watched to the end of a try. */
+        WATCHED,
+        /** The app was closed during a try: [Entry.note] is when, when it last ran (epoch millis) and Android's reason number. */
+        EXITED,
+        /** Another alarm wake ran long during a try: [Entry.note] is when it began, its millis, and what it was (+ when still running). */
+        LONG_WAKE,
     }
 
     /** One step at [at] of reminder [id], with the phone's state then ([state]) and a [note]. */
@@ -75,6 +89,7 @@ object PunchLog {
      * list shows when the permission went. Android 13 and below always say yes, so only the version can show there.
      */
     fun appStarted(context: Context) {
+        PunchProbe.keepExit(context)
         runCatching {
             val p = prefs(context)
             val full = if (PunchAlarm.canFullScreen(context)) "y" else "n"
@@ -132,7 +147,7 @@ object PunchLog {
         val opened = steps.lastOrNull { it.step == Step.SCREEN_OPENED }
         val set = steps.firstOrNull { it.step == Step.TRY_SET }
         val fired = steps.lastOrNull { it.step == Step.FIRED }
-        val last = steps.last()
+        val last = steps.last { it.step !in PROBES }
         fun two(n: Int) = n.toString().padStart(2, '0')
         fun hms(t: LocalDateTime) = "${two(t.hour)}:${two(t.minute)}:${two(t.second)}"
         val outcome = when {
@@ -150,11 +165,7 @@ object PunchLog {
         val title = tr(if (test) "ลองเตือนล่าสุด" else "เตือนล่าสุด", if (test) "Last try" else "Last reminder") + " ${hms(steps.first().at).take(5)} $outcome"
         val lines = buildList {
             val setFor = set?.note?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-                ?: fired?.note?.toLongOrNull()?.let {
-                    java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().let { j ->
-                        LocalDateTime(j.year, j.monthValue, j.dayOfMonth, j.hour, j.minute, j.second)
-                    }
-                }
+                ?: fired?.note?.toLongOrNull()?.let(::local)
             add(tr("เวลาตั้ง ", "Set for ") + (setFor?.let(::hms) ?: "-") + tr(" ถึงจริง ", ", came ") + (fired?.let { hms(it.at) } ?: tr("ยังไม่ถึง", "not yet")))
             steps.firstOrNull { it.step == Step.TRY_FAILED }?.let { add(tr("ข้อผิดพลาด: ", "Error: ") + it.note) }
             val state = (fired ?: last).state.split(';').mapNotNull { kv -> kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
@@ -171,6 +182,7 @@ object PunchLog {
                 else -> tr("ต่ำ", "low")
             })
             add(tr("เตือนตรงเวลา: ", "Exact alarms: ") + onOff("exact"))
+            addAll(probeLines(steps, ::hms))
             // When the full screen permission or the version last changed between two app starts ([appStarted]).
             entries.lastOrNull { it.step == Step.APP_STATE }?.let {
                 add(tr("สิทธิ์เต็มจอหรือรุ่นเปลี่ยนล่าสุด ", "Permission or version last changed ") + "${hms(it.at).take(5)} ${it.note}")
@@ -179,6 +191,65 @@ object PunchLog {
         val unlockedPosted = Step.POSTED in has && fired?.state?.contains("locked=n") == true
         return Summary(title, lines, bad = opened == null && !unlockedPosted)
     }
+
+    /** Where a try's alarm waited, from what [PunchProbe] kept; nothing for a try without it, or a real reminder. */
+    private fun probeLines(steps: List<Entry>, hms: (LocalDateTime) -> String): List<String> = buildList {
+        val from = steps.indexOfLast { it.step == Step.PROBES_SET }
+        if (from < 0) return@buildList
+        val set = steps[from]
+        val kept = steps.drop(from + 1)
+        val times = set.note.split(' ').map { it.toLongOrNull() }
+        val clock = times.getOrNull(0)
+        val service = times.getOrNull(1)
+        if (clock == null || service == null) {
+            add(tr("ตั้งตัวลองเพิ่มไม่ได้: ", "Extra alarms not set: ") + set.note)
+        } else {
+            fun line(name: String, at: Long, step: Step) {
+                // One of an earlier try pressed just before was set for another time.
+                val came = kept.lastOrNull { it.step == step && it.note == at.toString() }
+                val locked = if (came?.state?.contains("locked=y") == true) tr(" (จอล็อก)", " (locked)") else ""
+                add(name + tr(" ตั้ง ", " set for ") + hms(local(at)) + tr(" ถึงจริง ", ", came ") + (came?.let { hms(it.at) } ?: tr("ยังไม่ถึง", "not yet")) + locked)
+            }
+            line(tr("ลองแบบนาฬิกาปลุก:", "As an alarm clock:"), clock, Step.PROBE_CLOCK)
+            line(tr("ลองแบบตัวแยก:", "As a service:"), service, Step.PROBE_SERVICE)
+        }
+        fun secs(ms: Long) = "${(ms + 500) / 1000}" + tr(" วินาที", " s")
+        fun nums(e: Entry) = e.note.split(' ').map { it.toLongOrNull() ?: 0L }
+        val over = kept.any { it.step == Step.WATCHED }
+        val exit = kept.lastOrNull { it.step == Step.EXITED }
+        val held = kept.filter { it.step == Step.HELD }.map(::nums).filter { it.size == 3 }.map { (at, ms, asleep) ->
+            hms(local(at)) + tr(" นาน ", " for ") + secs(ms) + tr(" (ทั้งเครื่องหลับ ", " (whole phone asleep ") + secs(asleep) + ")"
+        }
+        when {
+            held.isNotEmpty() -> add(tr("เครื่องพักแอป: ", "App held still: ") + held.joinToString(", "))
+            over -> add(tr("เครื่องพักแอป: ไม่พัก", "App held still: no"))
+        }
+        if (exit != null) add(tr("แอปถูกปิด: ", "App closed: ") + hms(local(nums(exit)[0])) + tr(" หยุดวิ่งตั้งแต่ ", ", last ran ") + hms(local(nums(exit)[1])) + tr(" เหตุหมายเลข ", ", reason number ") + exit.note.substringAfterLast(' '))
+        else if (!over) add(tr("กำลังจับอยู่ ยังไม่ครบ", "Still watching"))
+        val wakes = kept.filter { it.step == Step.LONG_WAKE }.map { w ->
+            val (at, ms) = nums(w)
+            val label = w.note.split(' ', limit = 3).last()
+            wakeName(label.removeSuffix("+")) + " " + hms(local(at)) + tr(" นาน ", " for ") + secs(ms) + if (label.endsWith("+")) tr(" ยังไม่จบ", " still running") else ""
+        }
+        if (wakes.isNotEmpty()) add(tr("ตัวปลุกอื่นที่ทำงานนาน: ", "Other alarms that ran long: ") + wakes.joinToString(", "))
+        else if (over) add(tr("ตัวปลุกอื่นที่ทำงานนาน: ไม่มี", "Other alarms that ran long: none"))
+    }
+
+    private fun wakeName(label: String) = when (label) {
+        AlarmKind.RESCAN.name -> tr("ตรวจแผนใหม่", "plan check")
+        AlarmKind.PUNCH.name -> tr("เตือนทาบบัตรจริง", "real punch reminder")
+        AlarmKind.TASK.name, AlarmKind.EVENT.name -> tr("เตือนงานหรือนัด", "task or event reminder")
+        AlarmKind.DIGEST.name, AlarmKind.WEEKLY.name -> tr("สรุปงาน", "summary")
+        else -> label
+    }
+
+    private fun local(millis: Long): LocalDateTime =
+        java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().let { j ->
+            LocalDateTime(j.year, j.monthValue, j.dayOfMonth, j.hour, j.minute, j.second)
+        }
+
+    /** Steps of [PunchProbe]: beside a try's story, never its outcome or the phone's state in it. */
+    private val PROBES = setOf(Step.PROBES_SET, Step.PROBE_CLOCK, Step.PROBE_SERVICE, Step.HELD, Step.WATCHED, Step.EXITED, Step.LONG_WAKE)
 
     private val STARTS = setOf(Step.TRY_PRESSED, Step.TRY_SET, Step.TRY_FAILED, Step.FIRED)
 

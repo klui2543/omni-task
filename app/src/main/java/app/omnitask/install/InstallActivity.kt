@@ -15,6 +15,7 @@ import app.omnitask.model.tr
 import app.omnitask.ui.C
 import app.omnitask.ui.OmniTheme
 import app.omnitask.ui.TS
+import java.io.File
 import kotlin.concurrent.thread
 
 /**
@@ -22,11 +23,16 @@ import kotlin.concurrent.thread
  * to Android, which then asks by itself.
  */
 class InstallActivity : ComponentActivity() {
+    companion object {
+        const val PATH = "path"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         Appearance.load(this)
-        val uri: Uri? = intent?.data
+        // Opened with Omni, or picked in Settings: the uri. From the strip in the app: the file's path in Download.
+        val uri: Uri? = intent?.data ?: intent?.getStringExtra(PATH)?.let { Uri.fromFile(File(it)) }
         if (uri == null) {
             finish()
             return

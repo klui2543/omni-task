@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Omni installs its own new version, so the full screen permission stays (see SelfInstall). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- To find a newer Omni APK in Download. The app is not on Play Store. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- The month widget's reload runs in a short foreground service (see MonthTapService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -122,6 +124,13 @@
                 <action android:name="android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- A try of the punch reminder also sets these two, to tell which kind of alarm comes with the screen locked (see PunchProbe). -->
+        <receiver android:name=".notify.PunchProbeReceiver" android:exported="false" />
+        <service
+            android:name=".notify.PunchProbeService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- A wake time set on Omni on the watch, and taps on its punch clock reminder, come back through here. -->
         <service android:name=".notify.WatchListener" android:exported="true">

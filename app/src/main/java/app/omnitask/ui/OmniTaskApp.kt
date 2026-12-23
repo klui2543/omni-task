@@ -376,6 +376,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                 }
                 // The punch reminder cannot open full screen: one tap to the permission's page.
                 PunchPermStrip()
+                // A newer Omni in Download: one tap installs it.
+                UpdateStrip()
                 // The notes on this phone are old, or what came in after a sync; Obsidian opens on the tap only.
                 ObsidianStrip(state.obsidianStrip, onOpen = vm::openObsidianNow, onCheck = vm::checkObsidian, onHide = vm::hideObsidianStrip)
                 // On wide screens reading columns stay a comfortable width; the views (Kanban, Gantt, calendar) use it all.

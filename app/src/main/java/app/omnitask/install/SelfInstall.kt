@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -63,8 +64,8 @@ object SelfInstall {
             val input = context.contentResolver.openInputStream(uri) ?: kotlin.error(tr("เปิดไฟล์ไม่ได้", "cannot open the file"))
             input.use { from -> file.outputStream().use { from.copyTo(it) } }
             val pm = context.packageManager
-            val apk = pm.getPackageArchiveInfo(file.path, 0)
-            if (apk == null || apk.packageName != context.packageName) {
+            val apk = pm.getPackageArchiveInfo(file.path, PackageManager.GET_CONFIGURATIONS)
+            if (apk == null || !NewVersion.isPhoneApp(context, apk)) {
                 error = tr("ไฟล์นี้ไม่ใช่ APK ของ Omni มือถือ", "This file is not an APK of Omni for the phone")
                 return
             }
