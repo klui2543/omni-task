@@ -66,6 +66,9 @@ object CalendarStyles {
 
     fun label(calendarId: Long): String? = styles[calendarId]?.label?.takeIf { it.isNotBlank() }
 
+    /** Every label set, by calendar id. */
+    fun labels(): Map<Long, String> = styles.toMap().mapNotNull { (id, s) -> s.label.takeIf { it.isNotBlank() }?.let { id to it } }.toMap()
+
     fun set(context: Context, calendarId: Long, style: Style?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         if (style == null || (style.color == null && style.label.isBlank())) {

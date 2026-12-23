@@ -30,6 +30,13 @@ object FreeTimeSample {
             // As the watch would have it once Saturday's catch-up sleep is over, so the day view has one to draw.
             sleeps = listOf(SleepSession(LocalDateTime.parse("2026-12-26T09:30"), LocalDateTime.parse("2026-12-26T13:30"))),
         )
-        return FreeTimeSource.Read.Ok(FreeTime.days(input, now.date, LocalDate.parse("2027-01-31")), noHolidays = false)
+        // The partner's calendar, made up: busy into tonight and Saturday, away for two days.
+        fun theirs(title: String, from: String, to: String, allDay: Boolean = false) = CalendarEvent(id + 100 + from.hashCode(), title, LocalDateTime.parse(from), LocalDateTime.parse(to), allDay, calendarId = 5)
+        val partner = listOf(
+            theirs("ประชุม", "2026-12-22T19:00", "2026-12-22T20:00"), theirs("เรียนพิเศษ", "2026-12-26T15:00", "2026-12-26T17:00"),
+            theirs("ไปต่างจังหวัด", "2027-01-02T00:00", "2027-01-04T00:00", allDay = true),
+        )
+        val days = FreeTime.withPartner(FreeTime.days(input, now.date, LocalDate.parse("2027-01-31")), partner)
+        return FreeTimeSource.Read.Ok(days, noHolidays = false, FreeTimeSource.Partner.READ)
     }
 }

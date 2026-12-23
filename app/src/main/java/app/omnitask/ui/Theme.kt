@@ -54,23 +54,27 @@ class Palette(
 /**
  * The colours of the free time view (the owner's pick of 2026-12-22, "กลับไปสีอันแรก": the first mock's). [on] is the
  * text on a bar, [onFree] on the free one; [text] says how much is free; [some], [half] and a full day off ([free]) tint
- * the month's days, and [night] underlines a morning after a night shift.
+ * the month's days, and [night] underlines a morning after a night shift. [both] is the line and the words for time the
+ * partner is free too (owner, 2026-12-23: "เส้นสีชมพู").
  */
 class FreeColors(
     val free: Color, val onFree: Color, val job: Color, val shift: Color, val event: Color, val nap: Color, val rest: Color, val on: Color,
     val text: Color, val box: Color, val light: Color, val calm: Color, val some: Color, val half: Color, val none: Color, val night: Color,
+    val both: Color,
 )
 
 private val freeDark = FreeColors(
     free = Color(0xFF7FAE93), onFree = Color(0xFF0C1510), job = Color(0xFF34435C), shift = Color(0xFF66503A), event = Color(0xFF584A70),
     nap = Color(0xFF36363F), rest = Color(0xFF232329), on = Color(0xFFD0D0D6), text = Color(0xFF9FD0B3), box = Color(0xFF1A2620),
     light = Color(0xFFD2B87E), calm = Color(0xFFB4C6DF), some = Color(0xFF23332A), half = Color(0xFF3D5C4A), none = Color(0xFF1B1B1E), night = Color(0xFFA07C55),
+    both = Color(0xFFE29BB0),
 )
 
 private val freeLight = FreeColors(
     free = Color(0xFF7FAE93), onFree = Color(0xFF0C1510), job = Color(0xFFC3CEE0), shift = Color(0xFFE2CDB4), event = Color(0xFFD6CBE8),
     nap = Color(0xFFD3D7DE), rest = Color(0xFFE9EBEF), on = Color(0xFF2B3038), text = Color(0xFF2F6B4A), box = Color(0xFFE6F1EA),
     light = Color(0xFF7D5710), calm = Color(0xFF33445F), some = Color(0xFFDFECE4), half = Color(0xFFB2D2C0), none = Color(0xFFF1F2F4), night = Color(0xFFA07C55),
+    both = Color(0xFFA8476A),
 )
 
 val Palette.freeTime: FreeColors get() = if (dark) freeDark else freeLight

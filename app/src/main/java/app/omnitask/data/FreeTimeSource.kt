@@ -5,9 +5,11 @@ import android.util.Log
 import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.Profile
+import app.omnitask.notify.CalendarEvent
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.time.*
+import app.omnitask.ui.CalendarStyles
 import app.omnitask.ui.DayFillMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -25,10 +27,13 @@ object FreeTimeSource {
 
     sealed interface Read {
         /** Today and every day to the end of next month. [noHolidays]: the phone has no holiday calendar, so the day job is counted on them. */
-        data class Ok(val days: List<FreeTime.Day>, val noHolidays: Boolean) : Read
+        data class Ok(val days: List<FreeTime.Day>, val noHolidays: Boolean, val partner: Partner = Partner.NONE) : Read
         /** The calendars could not be read: nothing is known, so nothing is said to be free. */
         data object NoCalendar : Read
     }
+
+    /** The partner's calendar: not known which it is, known but not read, or read into [FreeTime.Day.both]. */
+    enum class Partner { NONE, UNREAD, READ }
 
     /** Reads the calendars and the vault: not on the main thread. */
     fun load(context: Context, now: LocalDateTime): Read {
@@ -42,7 +47,22 @@ object FreeTimeSource {
         if (!input.read) return Read.NoCalendar
         val memory = DayFill.decode(context.getSharedPreferences(DayFillMode.PREFS, Context.MODE_PRIVATE).getString(DayFillMode.MEMORY, null)) ?: DayFill.Memory()
         val inp = DayFill.Input(emptyList(), input.events, profile(context, input.profile), input.facts, now, memory, sleeps = RunLogSync.sleeps(context))
-        return Read.Ok(FreeTime.days(inp, today, last), noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS)
+        val days = FreeTime.days(inp, today, last)
+        val noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS
+        val theirs = FreeTime.partnerCalendars(CalendarStyles.labels(), input.facts)
+        if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
+        val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
+        return Read.Ok(FreeTime.withPartner(days, events), noHolidays, Partner.READ)
+    }
+
+    /**
+     * The events of the partner's calendars, switched off in Omni's list or not. Null when they could not be read or
+     * the phone does not keep them (hidden or not synced): an empty answer would read as free all day.
+     */
+    private fun partnerEvents(context: Context, ids: Set<Long>, from: LocalDate, to: LocalDate): List<CalendarEvent>? {
+        if (CalendarReader.calendars(context).any { it.id in ids && !it.direct && !(it.visible && it.sync) }) return null
+        return runCatching { CalendarReader.events(context, from.atStartOfDay(), to.plusDays(1).atStartOfDay(), calendars = ids, strict = true) }
+            .onFailure { Log.w(TAG, "the partner's calendar was not read", it) }.getOrNull()
     }
 
     private const val BACK_DAYS = 3L

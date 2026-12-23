@@ -81,6 +81,29 @@ class FreeTimePanelTest {
     }
 
     @Test
+    fun theTimeWithThePartnerIsToldInEveryView() {
+        open.value = true
+        show()
+        // 19:00 to 20:00 is theirs, and the half hour after it is too short.
+        assertTrue(shown("แฟนว่างด้วย 17:00 ถึง 19:00"))
+        tap("สัปดาห์")
+        assertTrue(shown("ว่างตรงกับแฟนมากสุด"))
+        tap("เดือน")
+        assertTrue(shown("ว่างตรงกับแฟน") && shown("แฟนว่างด้วย 1 ชม. ขึ้นไป"))
+    }
+
+    @Test
+    fun aPartnerNotReadIsNotSaidToBeFree() {
+        open.value = true
+        val plain = FreeTimeSample.read().let { r -> r.copy(days = r.days.map { it.copy(both = emptyList(), theirs = emptyList()) }, partner = FreeTimeSource.Partner.UNREAD) }
+        show(plain)
+        assertTrue(shown("อ่านปฏิทินของแฟนไม่ได้"))
+        assertFalse(shown("แฟนว่างด้วย"))
+        tap("สัปดาห์")
+        assertFalse(shown("ว่างตรงกับแฟน"))
+    }
+
+    @Test
     fun anUnreadableCalendarIsSaidAndNothingIsFree() {
         open.value = true
         show(FreeTimeSource.Read.NoCalendar)
