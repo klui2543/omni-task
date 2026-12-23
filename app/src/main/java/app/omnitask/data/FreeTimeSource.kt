@@ -35,8 +35,8 @@ object FreeTimeSource {
     /** The partner's calendar: not known which it is, known but not read, or read into [FreeTime.Day.both]. */
     enum class Partner { NONE, UNREAD, READ }
 
-    /** Reads the calendars and the vault: not on the main thread. */
-    fun load(context: Context, now: LocalDateTime): Read {
+    /** Reads the calendars and the vault: not on the main thread. [partner]: with the time the partner is free too, which only the panel shows. */
+    fun load(context: Context, now: LocalDateTime, partner: Boolean = false): Read {
         val today = now.date
         val month = LocalDate(today.year, today.monthNumber, 1)
         val last = month.plusMonths(2).minusDays(1)
@@ -49,6 +49,7 @@ object FreeTimeSource {
         val inp = DayFill.Input(emptyList(), input.events, profile(context, input.profile), input.facts, now, memory, sleeps = RunLogSync.sleeps(context))
         val days = FreeTime.days(inp, today, last)
         val noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS
+        if (!partner) return Read.Ok(days, noHolidays)
         val theirs = FreeTime.partnerCalendars(CalendarStyles.labels(), input.facts)
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
@@ -57,10 +58,13 @@ object FreeTimeSource {
 
     /**
      * The events of the partner's calendars, switched off in Omni's list or not. Null when they could not be read or
-     * the phone does not keep them (hidden or not synced): an empty answer would read as free all day.
+     * the phone does not keep them (hidden or not synced): an empty answer would read as free all day. A calendar read
+     * from Google directly that has no event at all counts as not read, as its copy looks the same when Google never answered.
      */
     private fun partnerEvents(context: Context, ids: Set<Long>, from: LocalDate, to: LocalDate): List<CalendarEvent>? {
-        if (CalendarReader.calendars(context).any { it.id in ids && !it.direct && !(it.visible && it.sync) }) return null
+        val found = CalendarReader.calendars(context).filter { it.id in ids }
+        val kept = found.all { c -> if (c.direct) GoogleOnlyCalendars.events(context).any { it.calendarId == c.id } else c.visible && (c.sync || c.source == null) }
+        if (!kept || found.map { it.id }.toSet() != ids) return null
         return runCatching { CalendarReader.events(context, from.atStartOfDay(), to.plusDays(1).atStartOfDay(), calendars = ids, strict = true) }
             .onFailure { Log.w(TAG, "the partner's calendar was not read", it) }.getOrNull()
     }

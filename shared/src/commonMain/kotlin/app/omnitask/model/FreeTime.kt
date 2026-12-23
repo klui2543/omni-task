@@ -61,7 +61,7 @@ object FreeTime {
         val bedKnown: Boolean get() = blocks.none { !it.allDay && it.from < bed && it.to > bed }
 
         /** This day from minute [now] on: what is past is gone from [free] and grey in the bars. */
-        fun from(now: Int): Day = copy(gone = now, free = free.after(now), both = both.after(now))
+        fun from(now: Int): Day = copy(gone = now, free = free.after(now), both = both.after(now).filter { it.len >= MIN_FREE })
 
         private fun List<Span>.after(now: Int) = mapNotNull { s -> Span(maxOf(s.from, now), s.to).takeIf { it.len > 0 } }
     }
@@ -168,22 +168,19 @@ object FreeTime {
     // ---- Free together with the partner (owner, 2026-12-23) ----
 
     /** Words in a calendar's label that say it is the partner's. */
-    private val PARTNER_WORDS = listOf("แฟน", "partner")
+    private val PARTNER_WORDS = listOf("แฟน", "partner", "girlfriend", "boyfriend")
 
     /**
      * The partner's calendars among those labelled as someone else's ([labels] by calendar id): the ones whose label
-     * says so, else the only one that is neither shifts nor holidays. Several with no such word: none, never a guess.
+     * says so, a calendar of their shifts too. With no such label none is: whose a calendar is, is never guessed.
      */
-    fun partnerCalendars(labels: Map<Long, String>, facts: RealDay.Facts): Set<Long> {
-        val others = facts.othersCalendars - facts.shiftCalendars - facts.holidayCalendars
-        val named = others.filter { id -> PARTNER_WORDS.any { labels[id].orEmpty().contains(it, ignoreCase = true) } }
-        return (named.ifEmpty { others.toList().takeIf { it.size == 1 }.orEmpty() }).toSet()
-    }
+    fun partnerCalendars(labels: Map<Long, String>, facts: RealDay.Facts): Set<Long> =
+        facts.othersCalendars.filter { id -> PARTNER_WORDS.any { labels[id].orEmpty().contains(it, ignoreCase = true) } }.toSet()
 
     /** [days] with what is free for the partner too, whose calendars hold [events]. Only their timed entries take time. */
     fun withPartner(days: List<Day>, events: List<CalendarEvent>): List<Day> = days.map { d ->
         val on = events.filter { it.begin < d.date.plusDays(1).atStartOfDay() && it.end > d.date.atStartOfDay() }
-        val both = on.filter { !it.allDay }.fold(d.free) { left, e ->
+        val both = on.filter { !it.allDay && it.end > it.begin }.fold(d.free) { left, e ->
             val from = DayFill.minutesOf(e.begin, d.date)
             val to = DayFill.minutesOf(e.end, d.date)
             left.flatMap { s -> listOf(Span(s.from, minOf(s.to, from)), Span(maxOf(s.from, to), s.to)).filter { it.len > 0 } }

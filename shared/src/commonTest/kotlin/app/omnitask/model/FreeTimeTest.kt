@@ -239,6 +239,9 @@ class FreeTimeTest {
         assertEquals(emptyList(), with.on("2026-12-27").theirs)
         assertEquals(days().map { it.free }, with.map { it.free }, "the owner's own numbers stay")
         assertEquals("15:00-17:00", with.on("2026-12-26").from(15 * 60).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) })
+        assertEquals("13:00-17:00", with.on("2026-12-26").from(9 * 60 + 50).both.joinToString { DayFill.hm(it.from) + "-" + DayFill.hm(it.to) }, "ten minutes left is not an hour together")
+        val moment = FreeTime.withPartner(days(), listOf(timed(partnerCal, "เตือน", "2026-12-26T09:20", "2026-12-26T09:20")))
+        assertEquals(moment.on("2026-12-26").free, moment.on("2026-12-26").both, "an entry with no length takes nothing")
         assertEquals(d("2026-12-26"), FreeTime.togetherDays(with.filter { it.date <= d("2026-12-26") }).first().date)
         // With January's shifts not out yet, its days may still fill up.
         val december = FreeTime.withPartner(days(input(shifts.filter { it.begin.date < d("2027-01-01") })), theirs)
@@ -251,9 +254,8 @@ class FreeTimeTest {
         fun f(vararg others: Long) = RealDay.Facts(shiftCalendars = setOf(shiftCal), holidayCalendars = setOf(8L), othersCalendars = others.toSet())
         assertEquals(setOf(5L), FreeTime.partnerCalendars(mapOf(5L to "แฟน", 6L to "แม่", 7L to "เวร"), f(5, 6, 7)))
         assertEquals(setOf(5L), FreeTime.partnerCalendars(mapOf(5L to "My Partner", 6L to "แม่"), f(5, 6)))
-        assertEquals(setOf(5L), FreeTime.partnerCalendars(mapOf(5L to "รักยิ้ม", 7L to "เวร", 8L to "วันหยุด"), f(5, 7, 8)), "the only one left")
-        assertEquals(emptySet(), FreeTime.partnerCalendars(mapOf(5L to "รักยิ้ม", 6L to "แม่"), f(5, 6)), "two that could be: not guessed")
-        assertEquals(emptySet(), FreeTime.partnerCalendars(mapOf(7L to "เวร"), f(7)))
+        assertEquals(setOf(5L, 7L), FreeTime.partnerCalendars(mapOf(5L to "แฟน", 7L to "เวรแฟน"), f(5, 7)), "their shifts are theirs too")
+        assertEquals(emptySet(), FreeTime.partnerCalendars(mapOf(6L to "แม่"), f(6)), "the only one left is still not guessed")
     }
 
     @Test

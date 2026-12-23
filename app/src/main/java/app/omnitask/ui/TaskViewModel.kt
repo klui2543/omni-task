@@ -890,7 +890,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     fun loadFreeTime() {
         freeJob?.cancel()
         freeJob = viewModelScope.launch {
-            val read = withContext(Dispatchers.IO) { FreeTimeSource.load(getApplication(), LocalDateTime.now()) }
+            val read = withContext(Dispatchers.IO) { FreeTimeSource.load(getApplication(), LocalDateTime.now(), partner = true) }
             freeTime = read
         }
     }

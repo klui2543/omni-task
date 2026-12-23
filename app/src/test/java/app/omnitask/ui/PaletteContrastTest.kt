@@ -52,6 +52,7 @@ class PaletteContrastTest {
         for ((what, bg) in listOf("card" to p.card, "box" to f.box)) atLeast("headline on $what", f.text, bg)
         atLeast("light work on box", f.light, f.box)
         atLeast("rest on box", f.calm, f.box)
+        atLeast("with the partner on box", f.both, f.box)
         for ((what, bg) in listOf("some" to f.some, "half" to f.half, "none" to f.none)) atLeast("text on $what", p.text, bg)
     }
 

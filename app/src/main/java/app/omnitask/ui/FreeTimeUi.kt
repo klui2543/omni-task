@@ -398,7 +398,8 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolea
         else Text(best.free.joinToString(", ", transform = ::span) + tr(" นาน ", ", ") + FreeTime.dur(best.total), color = C.text, fontSize = TS.body)
         deep.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
         if (partner) FreeTime.togetherDays(days).firstOrNull().let {
-            Together(
+            // None so far on days whose shifts are still to come is not "none": the note under the box says why.
+            if (it != null || days.all { d -> d.posted }) Together(
                 if (it == null) tr("ไม่มีช่วงว่างตรงกับแฟน", "No free time shared with your partner")
                 else tr("ว่างตรงกับแฟนมากสุด ${name(it)} รวม ${FreeTime.dur(it.bothTotal)}", "Most time with your partner ${name(it)}, ${FreeTime.dur(it.bothTotal)}"),
             )
@@ -448,7 +449,7 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
         }
         if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
         if (partner) FreeTime.togetherDays(days).size.let {
-            Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
+            if (it > 0 || days.all { d -> d.posted }) Together(if (it == 0) tr("ไม่มีวันที่ว่างตรงกับแฟน", "No day with time for you both") else tr("ว่างตรงกับแฟน $it วัน", "$it days with time for you both"))
         }
     }
     m.unknownFrom?.let { NotPostedFrom(it) }
@@ -488,7 +489,7 @@ private fun MonthCell(n: Int, d: FreeTime.Day?, open: (FreeTime.Day) -> Unit, mo
     val free = C.freeTime
     val shape = RoundedCornerShape(9.dp)
     if (d == null) {
-        Box(modifier.height(52.dp).clip(shape).background(free.none).padding(horizontal = 5.dp, vertical = 3.dp)) { Text("$n", color = C.control, fontSize = TS.caption) }
+        Box(modifier.height(52.dp).clip(shape).background(free.none).padding(horizontal = 5.dp, vertical = 5.dp)) { Text("$n", color = C.control, fontSize = TS.caption) }
         return
     }
     val hours = d.total / 60
