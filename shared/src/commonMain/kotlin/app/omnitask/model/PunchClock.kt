@@ -12,7 +12,7 @@ import app.omnitask.time.*
  * 16:30 when it runs ([RealDay.jobOn] skips public holidays and days away), and every shift, even on a holiday.
  * Work that touches or overlaps is one round: punch in at its first start, out at its last end. A shift with no hours
  * (all day) starts at 08:30 and its end is asked on the punch-in screen; until the owner picks, it ends at 16:30.
- * Punch in rings [NotifySettings.punchLeadMinutes] before the start, punch out
+ * Punch in rings [NotifySettings.punchLeadMinutes] before the start (a night round its own lead, [leadFor]), punch out
  * [NotifySettings.punchOutDelayMinutes] after the end, and each rings again after
  * a snooze until the owner taps that it is logged. What was logged, shown and snoozed is kept on the phone ([State]).
  */
@@ -195,6 +195,25 @@ object PunchClock {
 
     fun lead(settings: NotifySettings): Int = minutes(settings.punchLeadMinutes, DEFAULT_LEAD)
 
+    fun nightLead(settings: NotifySettings): Int = minutes(settings.punchNightLeadMinutes, DEFAULT_LEAD)
+
+    /**
+     * Whether a round starting at [time] is a night one (owner, 2026-12-24, "Let me set": the owner sets the span). The
+     * start alone decides, so an evening shift that ends after midnight is not. A span whose two ends are the same is the whole day.
+     */
+    fun isNightStart(time: LocalTime, settings: NotifySettings): Boolean {
+        val from = settings.punchNightFrom
+        val to = settings.punchNightTo
+        return if (from < to) time >= from && time < to else time >= from || time < to
+    }
+
+    /** The lead of a round that starts at [start]: the night one when that is on and the round starts in the night. */
+    fun leadFor(start: LocalDateTime, settings: NotifySettings): Int =
+        if (settings.punchNightOn && isNightStart(start.time, settings)) nightLead(settings) else lead(settings)
+
+    /** When the punch in of a round that starts at [start] rings. */
+    private fun inAt(start: LocalDateTime, settings: NotifySettings): LocalDateTime = start.minusMinutes(leadFor(start, settings).toLong())
+
     /** How long after a round's end its punch out rings: 0 to [MAX_MINUTES], on time for anything else. */
     fun outDelay(settings: NotifySettings): Int = settings.punchOutDelayMinutes.takeIf { it in 0..MAX_MINUTES } ?: 0
 
@@ -305,7 +324,6 @@ object PunchClock {
         snoozeMinutes: Int = DEFAULT_SNOOZE,
     ): List<Alarm> {
         if (!settings.punchOn) return emptyList()
-        val lead = lead(settings).toLong()
         val again = minutes(snoozeMinutes, DEFAULT_SNOOZE)
         val horizon = now.plusHours(HORIZON_HOURS)
         return rounds(settings, events, profile, facts, state, now).flatMap { b ->
@@ -314,7 +332,7 @@ object PunchClock {
                 if (isLogged(b, kind, state)) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
-                val set = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else outAt(b, settings)
+                val set = state.snoozed[id] ?: if (kind == Kind.IN) inAt(b.start, settings) else outAt(b, settings)
                 // Shown for this time and not tapped since: it rings again a snooze length after it showed.
                 val due = state.shown[id]?.takeIf { it >= set }?.let { againAt(id, it, id in state.claimed, again) } ?: set
                 val at = if (due > now) due else now
@@ -344,7 +362,6 @@ object PunchClock {
 
     /** Every punch of [blocks] still to be logged and with a time to count to, the earliest first. */
     private fun ahead(settings: NotifySettings, blocks: List<Block>, state: State, now: LocalDateTime): List<Next> {
-        val lead = lead(settings).toLong()
         return blocks.flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 if (isLogged(b, kind, state)) return@mapNotNull null
@@ -354,7 +371,7 @@ object PunchClock {
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
                 val target = if (kind == Kind.IN) b.start else b.end
-                val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else outAt(b, settings)
+                val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) inAt(b.start, settings) else outAt(b, settings)
                 Next(kind, b, target, ringAt)
             }
         }.sortedBy { it.target }
@@ -397,10 +414,10 @@ object PunchClock {
 
     /**
      * The rounds [plan] looks at, at [now]: from yesterday, for a round still running or a punch out still due, and far
-     * enough ahead for the lead. [State.pruned] keeps what these need.
+     * enough ahead for the longest lead. [State.pruned] keeps what these need.
      */
     fun rounds(settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime): List<Block> =
-        blocks(now.date.minusDays(1), now.plusHours(HORIZON_HOURS).plusMinutes(lead(settings).toLong()).date, events, profile, facts, state.ends)
+        blocks(now.date.minusDays(1), now.plusHours(HORIZON_HOURS).plusMinutes(maxOf(lead(settings), if (settings.punchNightOn) nightLead(settings) else 0).toLong()).date, events, profile, facts, state.ends)
 
     /**
      * The switch was turned on at [onAt] and the calendars are read at [now]: the punch in of a round that had already
@@ -487,10 +504,9 @@ object PunchClock {
         val names = facts.shiftCalendars.mapNotNull { facts.calendarNames[it] }.distinct().sorted()
         val shifts = events.count { it.calendarId in facts.shiftCalendars && RealDay.isShift(it, profile, facts) && !facts.isOthers(it) && it.end > now && it.begin < end.atStartOfDay() }
         if (!settings.punchOn) return Preview(names, shifts, emptyList())
-        val lead = lead(settings).toLong()
         val rows = roundsFrom(now.date.minusDays(1), end.plusDays(1), events, profile, facts, state.ends).mapNotNull { r ->
             val b = r.block
-            val inAt = b.start.minusMinutes(lead)
+            val inAt = inAt(b.start, settings)
             if (inAt.date >= end) return@mapNotNull null
             fun ahead(kind: Kind) = !isLogged(b, kind, state) && (if (kind == Kind.IN) inAt else outAt(b, settings)) > now
             if (Kind.entries.none(::ahead)) return@mapNotNull null
@@ -553,9 +569,8 @@ object PunchClock {
             return Alarm(kind, r.block, now)
         }
         val job = facts.job ?: RealDay.Job.WEEKDAYS
-        val lead = lead(settings).toLong()
         val days = generateSequence(now.date) { it.plusDays(1) }.take(31).toList()
-        val day = days.firstOrNull { RealDay.jobOn(it, events, facts.copy(job = job)) && it.atTime(job.from).minusMinutes(lead) > now }
+        val day = days.firstOrNull { RealDay.jobOn(it, events, facts.copy(job = job)) && inAt(it.atTime(job.from), settings) > now }
             ?: days.firstOrNull { it > now.date && it.dayOfWeek in job.days }
             ?: now.date.plusDays(1)
         return Alarm(Kind.IN, Block(day.atTime(job.from), day.atTime(job.to), hasJob = true), now)

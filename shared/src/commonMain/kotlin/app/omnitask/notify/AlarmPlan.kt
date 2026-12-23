@@ -28,6 +28,13 @@ data class NotifySettings(
     val punchLeadMinutes: Int = 60,
     /** How long after work ends the punch out rings (0: on time). */
     val punchOutDelayMinutes: Int = 0,
+    /** Night rounds have a lead of their own ([punchNightLeadMinutes]); a new way, so off until the owner turns it on. */
+    val punchNightOn: Boolean = false,
+    /** A round is a night one when it starts from [punchNightFrom] up to, not including, [punchNightTo]; the span may run past midnight. */
+    val punchNightFrom: LocalTime = LocalTime.of(0, 0),
+    val punchNightTo: LocalTime = LocalTime.of(6, 0),
+    /** How long before a night round starts to remind to punch in, in minutes. */
+    val punchNightLeadMinutes: Int = 60,
 ) {
     companion object {
         val WEEKLY_DAY: DayOfWeek = DayOfWeek.SUNDAY

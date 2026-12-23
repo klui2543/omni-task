@@ -228,6 +228,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 settings, tick, onChange,
                 onLead = { m -> onChange(latest.copy(punchLeadMinutes = m)) },
                 onOutDelay = { m -> onChange(latest.copy(punchOutDelayMinutes = m)) },
+                onNightLead = { m -> onChange(latest.copy(punchNightLeadMinutes = m)) },
             )
         }
         item {
@@ -344,6 +345,7 @@ private fun MinutesPicker(
 @Composable
 private fun PunchGroup(
     settings: NotifySettings, refresh: Int, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit, onOutDelay: (Int) -> Unit,
+    onNightLead: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -368,6 +370,7 @@ private fun PunchGroup(
                     onPick = { onChange(settings.copy(punchLeadMinutes = it)) },
                     onTyped = onLead,
                 )
+                NightLead(settings, onChange, onNightLead)
                 MinutesPicker(
                     tr("เตือนออกหลังเลิก", "Remind to punch out after the end"),
                     PunchClock.OUT_DELAY_PRESETS, outDelay, 0, PunchClock::outDelayLabel,
@@ -410,11 +413,53 @@ private fun PunchGroup(
                 }
                 // Null until read, and when the calendars cannot be read (the warning above says so).
                 var preview by remember { mutableStateOf<PunchClock.Preview?>(null) }
-                LaunchedEffect(lead, outDelay, refresh) { preview = withContext(Dispatchers.IO) { Scheduler.punchPreview(context, latest) } }
+                LaunchedEffect(lead, outDelay, settings.punchNightOn, settings.punchNightFrom, settings.punchNightTo, settings.punchNightLeadMinutes, refresh) { preview = withContext(Dispatchers.IO) { Scheduler.punchPreview(context, latest) } }
                 preview?.let { PunchPreviewList(it) }
             }
         }
     }
+}
+
+/**
+ * Night rounds reminded with a lead of their own (owner's pick, 2026-12-24, "Let me set"): a switch, off at first, then the
+ * span a round has to start in to be a night one, set on the phone's clock, and that lead.
+ */
+@Composable
+private fun NightLead(settings: NotifySettings, onChange: (NotifySettings) -> Unit, onTyped: (Int) -> Unit) {
+    val context = LocalContext.current
+    Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
+    SwitchRow(
+        tr("เวรดึกเตือนคนละเวลา", "Night shifts at another time"),
+        tr("นับเป็นดึกตามช่วงที่ตั้งเอง", "Night is the span you set"),
+        settings.punchNightOn,
+    ) { onChange(settings.copy(punchNightOn = it)) }
+    if (settings.punchNightOn) {
+        // The clock stays open over later changes, so what it picks goes into the settings as they are then.
+        val latest by rememberUpdatedState(settings)
+        Text(tr("เวรดึกคือรอบที่เริ่มระหว่าง", "A night shift starts between"), color = C.muted, fontSize = TS.caption)
+        Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TimeBox(settings.punchNightFrom) { pickSystemTime(context, latest.punchNightFrom) { t -> onChange(latest.copy(punchNightFrom = t)) } }
+            Text(tr("ถึง", "and"), color = C.text, fontSize = TS.body)
+            TimeBox(settings.punchNightTo) { pickSystemTime(context, latest.punchNightTo) { t -> onChange(latest.copy(punchNightTo = t)) } }
+        }
+        MinutesPicker(
+            tr("เวรดึก เตือนก่อนเวลาเข้า", "Night shift: remind before the start"),
+            PunchClock.LEAD_PRESETS, PunchClock.nightLead(settings), 1, PunchClock::leadLabel,
+            onPick = { onChange(settings.copy(punchNightLeadMinutes = it)) },
+            onTyped = onTyped,
+        )
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
+}
+
+/** A time to tap, in the look of the typed minutes' box. */
+@Composable
+private fun TimeBox(time: LocalTime, onClick: () -> Unit) {
+    Box(
+        Modifier.width(80.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
+            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(hhmm(time), color = C.text, fontSize = TS.body) }
 }
 
 /** The mock's look ahead: a dot and the shift calendar read, then a row a round, its day bold and punch in in the accent. */

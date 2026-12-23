@@ -62,7 +62,7 @@ object Scheduler {
             punchOn = PunchStore.isOn(context),
             punchLeadMinutes = PunchStore.leadMinutes(context),
             punchOutDelayMinutes = PunchStore.outDelayMinutes(context),
-        )
+        ).let { PunchStore.withNight(context, it) }
     }
 
     /** The leads picked, as "30,1440"; before several could be picked there was one number under "lead", kept as it was. */
@@ -84,6 +84,7 @@ object Scheduler {
             .putString(KEY_SETTINGS + "leads", s.calendarLeads.distinct().sorted().joinToString(","))
             .remove(KEY_SETTINGS + "lead")
             .apply()
+        PunchStore.saveNight(context, s)
         PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes, s.punchOutDelayMinutes)
     }
 

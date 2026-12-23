@@ -201,6 +201,54 @@ class PunchClockTest {
         assertEquals(5, PunchClock.minutes(5, PunchClock.DEFAULT_SNOOZE))
     }
 
+    // Owner 2026-12-24, "day time 20 mins before, but night ... 1 hours before" and "Let me set" the night span.
+    private val nightOwn = on.copy(punchLeadMinutes = 20, punchNightOn = true, punchNightLeadMinutes = 60)
+
+    private fun ins(events: List<CalendarEvent>, now: String, settings: NotifySettings) =
+        plan(events, now, settings = settings).filter { it.kind == PunchClock.Kind.IN }.map { it.at.toString() }
+
+    @Test
+    fun aNightRoundRingsItsOwnLeadAndTheOthersTheUsualOne() {
+        val events = listOf(
+            timed(1, shiftCal, "O11 รอบ 3 จาก เติม", "2026-12-26T02:30", "2026-12-26T08:30"),
+            // Ends after midnight but starts in the evening: not a night round.
+            timed(2, shiftCal, "O9 รอบ 2", "2026-12-26T21:30", "2026-12-27T00:30"),
+        )
+        assertEquals(listOf("2026-12-26T01:30", "2026-12-26T21:10"), ins(events, "2026-12-25T18:00", nightOwn))
+        // Off, as it is until turned on: one lead for all.
+        assertEquals(listOf("2026-12-26T02:10", "2026-12-26T21:10"), ins(events, "2026-12-25T18:00", nightOwn.copy(punchNightOn = false)))
+        assertFalse(NotifySettings().punchNightOn)
+        // The card and the look ahead ring by the same lead.
+        assertEquals(t("2026-12-26T01:30"), PunchClock.next(nightOwn, events, profile, facts, PunchClock.State(done = setOf("punch-out-2026-12-25T08:30")), t("2026-12-25T18:00"))!!.ringAt)
+        val rows = PunchClock.preview(nightOwn, events, profile, facts, PunchClock.State(), t("2026-12-25T18:00")).rows
+        assertEquals(listOf(t("2026-12-26T01:30"), t("2026-12-26T21:10")), rows.take(2).map { it.inAt })
+    }
+
+    @Test
+    fun aNightShiftIntoTheJobIsANightRound() {
+        val events = listOf(timed(1, shiftCal, "O11 รอบ 3", "2026-12-22T02:30", "2026-12-22T08:30"))
+        assertEquals(listOf("IN 2026-12-22T01:30", "OUT 2026-12-22T16:30"), onDay(plan(events, "2026-12-21T18:00", settings = nightOwn), "2026-12-22"))
+    }
+
+    @Test
+    fun theNightSpanIsTheOwnersAndMayRunPastMidnight() {
+        fun night(at: String, from: String, to: String) =
+            PunchClock.isNightStart(LocalTime.parse(at), nightOwn.copy(punchNightFrom = LocalTime.parse(from), punchNightTo = LocalTime.parse(to)))
+        assertEquals(listOf(true, true, false), listOf("00:00", "05:59", "06:00").map { night(it, "00:00", "06:00") })
+        assertEquals(listOf(false, true, true, false), listOf("21:59", "22:00", "02:30", "05:00").map { night(it, "22:00", "05:00") })
+        assertTrue(night("16:30", "00:00", "00:00"), "the same time twice is the whole day")
+        val late = listOf(timed(1, shiftCal, "O9 รอบ 2", "2026-12-26T22:00", "2026-12-27T00:30"))
+        assertEquals("2026-12-26T21:00", ins(late, "2026-12-26T09:00", nightOwn.copy(punchNightFrom = LocalTime.of(22, 0))).first())
+    }
+
+    @Test
+    fun aNightLeadLongerThanTheUsualOneIsPlannedInTime() {
+        // At the horizon's edge the round is a day further than the usual lead looks.
+        val events = listOf(timed(1, shiftCal, "O11 รอบ 3", "2026-12-27T02:30", "2026-12-27T08:30"))
+        assertEquals(listOf("2026-12-26T18:30"), ins(events, "2026-12-24T18:31", nightOwn.copy(punchNightLeadMinutes = 480)).filter { it.startsWith("2026-12-26") })
+        assertEquals(t("2026-12-26T01:30"), PunchClock.leadFor(t("2026-12-26T02:30"), nightOwn.copy(punchNightLeadMinutes = 0)).let { t("2026-12-26T02:30").minusMinutes(it.toLong()) })
+    }
+
     // Owner 2026-12-23, ก: one delay after the end for every punch out, "we might not end on time".
     @Test
     fun aPunchOutRingsTheDelayAfterTheJobOrTheShiftEnds() {

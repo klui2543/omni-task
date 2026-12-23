@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import app.omnitask.model.PunchClock
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
 /**
@@ -21,6 +22,10 @@ object PunchStore {
     private const val KEY_ON = "on"
     private const val KEY_LEAD = "leadMinutes"
     private const val KEY_OUT_DELAY = "outDelayMinutes"
+    private const val KEY_NIGHT_ON = "nightOn"
+    private const val KEY_NIGHT_FROM = "nightFrom"
+    private const val KEY_NIGHT_TO = "nightTo"
+    private const val KEY_NIGHT_LEAD = "nightLeadMinutes"
     private const val KEY_SWITCHED_ON = "switchedOnAt"
     private const val KEY_STATE = "state"
     private const val KEY_SNOOZE = "snoozeMinutes"
@@ -47,6 +52,31 @@ object PunchStore {
 
     /** The punch out delay as kept; [PunchClock.outDelay] turns a bad one into on time. */
     fun outDelayMinutes(context: Context): Int = prefs(context).getInt(KEY_OUT_DELAY, 0)
+
+    /** [s] with the night rounds' own lead and span as kept; one that was never kept, or cannot be read, stays as in [s]. */
+    fun withNight(context: Context, s: NotifySettings): NotifySettings {
+        val p = prefs(context)
+        fun time(key: String, default: LocalTime) = p.getString(key, null)?.let { kept ->
+            runCatching { LocalTime.parse(kept) }.onFailure { Log.w(TAG, "kept $key cannot be read: $kept", it) }.getOrNull()
+        } ?: default
+        return s.copy(
+            punchNightOn = p.getBoolean(KEY_NIGHT_ON, s.punchNightOn),
+            punchNightFrom = time(KEY_NIGHT_FROM, s.punchNightFrom),
+            punchNightTo = time(KEY_NIGHT_TO, s.punchNightTo),
+            punchNightLeadMinutes = p.getInt(KEY_NIGHT_LEAD, s.punchNightLeadMinutes),
+        )
+    }
+
+    /** Keeps the night rounds' own lead and span ([withNight]). */
+    @Synchronized
+    fun saveNight(context: Context, s: NotifySettings) {
+        prefs(context).edit()
+            .putBoolean(KEY_NIGHT_ON, s.punchNightOn)
+            .putString(KEY_NIGHT_FROM, s.punchNightFrom.toString())
+            .putString(KEY_NIGHT_TO, s.punchNightTo.toString())
+            .putInt(KEY_NIGHT_LEAD, s.punchNightLeadMinutes)
+            .commit()
+    }
 
     /**
      * Keeps the switch, the lead and the punch out delay. Turning the switch on keeps when it was turned on, for the first plan that reads
