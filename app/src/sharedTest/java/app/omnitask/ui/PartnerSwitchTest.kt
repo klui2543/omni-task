@@ -91,6 +91,8 @@ class PartnerSwitchTest {
             assertFalse(FreeTimeSource.partnerMissing(context))
             CalendarStyles.set(context, job, CalendarStyles.Style(null, "เบบี้รักยิ้ม", partner = true))
             assertTrue(FreeTimeSource.partnerMissing(context))
+            GoogleReadMode.set(context, true)
+            assertFalse("gone from Google's list, or on the phone now: it must not hold the rest back for good", FreeTimeSource.partnerMissing(context))
         } finally {
             GoogleReadMode.set(context, was)
         }

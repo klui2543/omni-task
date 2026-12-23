@@ -59,11 +59,11 @@ object FreeTimeSource {
 
     /**
      * Whether a calendar switched on as the partner's can't be seen just now: one read from Google directly (its id is
-     * below zero) while that reading is switched off, or before Google's list was ever read. Without it their time would
-     * look free. One that Google's list no longer has is gone, as is a phone calendar no longer listed.
+     * below zero) while that reading is switched off. Without it their time would look free. With the reading on, one that
+     * Google's list no longer has is gone (or the phone shows it now, under another id), so it holds nothing back.
      */
     internal fun partnerMissing(context: Context): Boolean =
-        CalendarStyles.partners().any { it < 0 } && GoogleOnlyCalendars.calendars(context).isEmpty()
+        !GoogleReadMode.isOn(context) && CalendarStyles.partners().any { it < 0 }
 
     /**
      * The events of the partner's calendars, switched off in Omni's list or not. Null when they could not be read or
