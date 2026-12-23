@@ -15,7 +15,7 @@ object PunchWatch {
     const val TO_WATCH = "/punch/plan"
     const val TO_PHONE = "/punch/taps"
 
-    /** The phone asks here whether the watch is ringing the reminder whose id it sends; the answer is [YES] or empty. */
+    /** The phone asks here whether the watch is ringing the reminder whose id it sends and can show its screen; the answer is [YES] or empty. */
     const val ASK_RINGING = "/punch/ringing"
     const val YES = "yes"
     const val KEY_TEXT = "text"

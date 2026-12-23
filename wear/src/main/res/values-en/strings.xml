@@ -18,6 +18,6 @@
     <string name="rings_in">In %1$s</string>
     <string name="passed">That time has passed</string>
     <string name="hours_minutes">%1$d hr %2$d min</string>
-    <string name="no_screen">No alert screen, tap to fix</string>
-    <string name="fix_by_hand">Turn it on in Settings &gt; Apps &gt; Omni Watch</string>
+    <string name="no_screen">No screen, tap to fix</string>
+    <string name="fix_by_hand">Settings &gt; Apps &gt; Omni Watch: allow notifications and full screen</string>
 </resources>

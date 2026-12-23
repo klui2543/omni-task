@@ -41,8 +41,9 @@ class WakeListener : WearableListenerService() {
             PunchBell.words()
             val canShow = runCatching { PunchService.missing(this) == null }.onFailure { Log.w("WakeListener", "could not tell whether the reminder can show", it) }.getOrDefault(false)
             val until = SystemClock.elapsedRealtime() + WAIT_MS
-            while (!PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
-            answer.setResult(if (PunchService.rings(id) && canShow) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
+            // Nothing to wait for when the answer is no anyway: the phone should not come late.
+            while (canShow && !PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
+            answer.setResult(if (canShow && PunchService.rings(id)) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
         }
         return answer.task
     }

@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
     private var editing by mutableStateOf<Draft?>(null)
     /** What keeps the reminder's screen from coming up; read again whenever the app comes back. */
     private var missing by mutableStateOf<Missing?>(null)
+    /** Whether Android would still ask when the red line was tapped; a "no" said just now does not open settings. */
+    private var couldExplain = false
     private var testAt by mutableStateOf<LocalDateTime?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +100,7 @@ class MainActivity : ComponentActivity() {
         ) {
             Label("Omni Watch", W.muted, 12)
             val time = at
-            // The red line stands where "tap to change" does; the time itself still opens the editor.
+            // While the red line shows, "tap to change" gives its room on the round screen; the time itself still opens the editor.
             val fix = missing
             if (time == null) {
                 Label(stringResource(R.string.none), W.text, 15, modifier = Modifier.padding(top = 6.dp))
@@ -114,9 +116,10 @@ class MainActivity : ComponentActivity() {
                     Label(time.format(HM), W.text, 34, FontWeight.Medium)
                     Label(stringResource(R.string.rings_in, until(time)), W.muted, 12)
                 }
+                if (fix != null) FixPill(fix)
                 val sleep = WakeAlarm.sleepMinutes(this@MainActivity)
                 if (sleep > 0) Pill(stringResource(R.string.sleep, hm(sleep)), if (sleep < 5 * 60) W.red else W.lime)
-                if (fix != null) FixPill(fix) else Pill(stringResource(R.string.tap_to_edit), W.muted)
+                if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
             }
             val test = testAt
             Label(
@@ -137,6 +140,7 @@ class MainActivity : ComponentActivity() {
         if (what == Missing.NOTIFICATIONS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            couldExplain = shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
             // Refused for good, Android answers at once without asking; [onRequestPermissionsResult] opens the page then.
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_FROM_LINE)
         } else {
@@ -154,7 +158,7 @@ class MainActivity : ComponentActivity() {
             Missing.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         // A watch may lack a page a phone has; the app's own page is on every one.
-        val opened = listOfNotNull(page, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)).any { i ->
+        val opened = listOfNotNull(page, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)).firstOrNull { i ->
             try {
                 startActivity(i)
                 true
@@ -166,7 +170,8 @@ class MainActivity : ComponentActivity() {
                 false
             }
         }
-        if (!opened) Toast.makeText(this, R.string.fix_by_hand, Toast.LENGTH_LONG).show()
+        // Not on the page with the switch itself: say where it is.
+        if (opened == null || opened !== page) Toast.makeText(this, R.string.fix_by_hand, Toast.LENGTH_LONG).show()
     }
 
     @Deprecated("The activity result API asks the same")
@@ -174,7 +179,7 @@ class MainActivity : ComponentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         missing = PunchService.missing(this)
         val refused = grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED
-        if (requestCode == ASK_FROM_LINE && refused && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+        if (requestCode == ASK_FROM_LINE && refused && !couldExplain && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
             openPage(Missing.NOTIFICATIONS)
         }
     }

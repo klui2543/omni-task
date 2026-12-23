@@ -50,7 +50,7 @@ object PunchToWatch {
 
     /**
      * Whether a watch in reach is ringing reminder [id] now, so this phone can stay still (owner, 2026-12-22). The watch
-     * says so itself: one without Omni, or whose alarm did not come, leaves the ringing to the phone, as does no answer
+     * says so itself: one without Omni, whose alarm did not come, or whose screen cannot come up, leaves the ringing to the phone, as does no answer
      * in time. Waits for the answer, so never call it on the main thread.
      */
     fun rings(context: Context, id: String): Boolean = runCatching {
