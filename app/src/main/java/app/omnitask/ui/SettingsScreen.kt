@@ -317,6 +317,7 @@ fun SettingsScreen(
         if (drive != null && show("system")) {
             item { DriveGroup(drive) }
         }
+        if (show("system")) item { InstallRow() }
         if (show("system")) tail?.let { item { it() } }
     }
 }
@@ -340,7 +341,27 @@ private fun pageSub(page: String) = when (page) {
     "sleep" -> tr("เวลานอนประจำ และข้อมูลจากนาฬิกา", "Usual night and what the watch records")
     "cal" -> tr("เลือกปฏิทินที่แสดง อ่านจาก Google ตรง", "Pick what shows, read straight from Google")
     "look" -> tr("ภาษา ธีม ฟอนต์ ขนาด โหมดเรียบ หน้าตาใหม่", "Language, theme, font, size, slim mode, the new look")
-    else -> tr("Google Drive และการโหลดข้อมูล", "Google Drive and reloading")
+    else -> tr("Google Drive ลง APK และการโหลดข้อมูล", "Google Drive, new APK, reloading")
+}
+
+/** Picks a downloaded APK and hands it to [app.omnitask.install.InstallActivity]. */
+@Composable
+private fun InstallRow() {
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.startActivity(
+                android.content.Intent(context, app.omnitask.install.InstallActivity::class.java)
+                    .setData(uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
+    }
+    Card {
+        // Downloads often have no APK type of their own, so any binary file can be picked; only Omni's APK is installed.
+        NavRow(tr("ลง APK รุ่นใหม่", "Install a new APK"), tr("เลือกไฟล์ที่โหลดมา สิทธิ์ที่เปิดไว้ไม่หาย", "Pick the downloaded file; permissions stay on")) {
+            pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+        }
+    }
 }
 
 /** Connecting the Omni folder on Google Drive, and how it is going once connected. */

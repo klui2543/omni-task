@@ -104,3 +104,5 @@
 ปัดเลขากับปฏิทิน: หน้าจริงสองหน้าเลื่อนคู่กัน (Klui 23 ธ.ค.) | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | SidePages(
 ตั้งค่า: สวิตช์การ์ดหน้าล็อกในหมวดการแจ้งเตือน | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | LockSetting(context)
 ตั้งค่า: หมวดการนอนและการวิ่ง สวิตช์จากนาฬิกา | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchSetting(context)
+ลง APK เอง: ปุ่มในตั้งค่า | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | InstallRow()
+ลง APK เอง: เปิดไฟล์ APK ด้วย Omni และคงสิทธิ์เต็มจอ | app/src/main/java/app/omnitask/install/SelfInstall.kt | setPermissionState

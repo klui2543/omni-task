@@ -63,6 +63,8 @@ class AlarmReceiver : BroadcastReceiver() {
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
             // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
             Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
+            // Replaced by its own install: says so, with the full screen permission as it is now.
+            Intent.ACTION_MY_PACKAGE_REPLACED -> app.omnitask.install.SelfInstall.replaced(context)
             // The app's or a channel's notifications turned off or on (Android 9 and up; nothing comes below). Turned
             // off, a punch reminder cannot show, so its vibration stops at once; the plan below goes on as on any wake.
             NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED ->

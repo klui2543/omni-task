@@ -11,6 +11,8 @@
     <!-- The punch clock reminder: full screen over the lock screen, vibrating until it is tapped (see PunchActivity). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Omni installs its own new version, so the full screen permission stays (see SelfInstall). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The month widget's reload runs in a short foreground service (see MonthTapService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -90,6 +92,23 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:taskAffinity="app.omnitask.punch" />
+
+        <!-- "Open with" on an APK file: Omni installs its own update. -->
+        <activity
+            android:name=".install.InstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="app.omnitask.install"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".install.InstallReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".notify.AlarmReceiver"
