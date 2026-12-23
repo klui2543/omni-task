@@ -101,6 +101,31 @@ class SidePagesTest {
         assertEquals(listOf("start", "stay"), ends)
     }
 
+    /** A tap at any moment of the ending, also while a hard flick holds the pages at the end, leaves one page in its place. */
+    @Test fun aTapWhileSettlingStillEnds() {
+        show()
+        for (wait in listOf(0L, 32L, 80L, 120L, 160L, 200L, 240L, 300L)) for (hard in listOf(true, false)) {
+            rule.runOnIdle { secretary = false }
+            rule.waitForIdle()
+            ends.clear()
+            rule.mainClock.autoAdvance = false
+            rule.onRoot().performTouchInput {
+                down(Offset(width * 0.1f, centerY))
+                repeat(8) { moveBy(Offset(30.dp.toPx(), 0f), 10) }
+                if (!hard) repeat(6) { moveBy(Offset(-30.dp.toPx(), 0f), 10) }
+                up()
+            }
+            rule.mainClock.advanceTimeBy(wait)
+            rule.onRoot().performTouchInput { down(Offset(width * 0.5f, centerY)); advanceEventTime(60); up() }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            val at = "tap after $wait ms, hard $hard: $ends"
+            assertEquals(at, 2, ends.size)
+            assertEquals(at, secretary, ends.last() == "turn")
+            assertEquals(at, 0f, left(if (secretary) "secretary" else "view0").value, 0.5f)
+        }
+    }
+
     /** The system's back gesture or a screenshot takes the touch away in the middle of a fast drag. */
     @Test fun aTouchTakenAwayNeverTurns() {
         show()

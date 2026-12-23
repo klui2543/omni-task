@@ -394,8 +394,8 @@ fun OmniTaskApp(vm: TaskViewModel) {
                         // Side by side, so a swipe between them moves the two real pages together (see SidePages).
                         Screen.TASKS, Screen.AI -> SidePages(
                             secretary = screen == Screen.AI, toSecretary = NewLook.on, ready = state.tasksRead, day = state.today,
-                            // The way back lands on the calendar, which must be what slides in; if it goes back, the view kept before stays.
-                            onStart = { toSecretary -> if (!toSecretary) { layoutBefore.value = listOf(state.tasksLayout); vm.setTasksLayout(Mode.CALENDAR, keep = false) } },
+                            // The way back lands on the calendar, which must be what slides in; if it goes back, the old look keeps the view it had.
+                            onStart = { toSecretary -> if (!toSecretary) { if (!NewLook.on) layoutBefore.value = listOf(state.tasksLayout); vm.setTasksLayout(Mode.CALENDAR, keep = false) } },
                             onStay = { layoutBefore.value?.let { vm.setTasksLayout(it.single(), keep = false) }; layoutBefore.value = null },
                             onTurn = { toSecretary -> layoutBefore.value = null; screen = if (toSecretary) Screen.AI else Screen.TASKS },
                             // In slim mode no tab leads to Settings, so Tasks carries the gear, and on the side rail the

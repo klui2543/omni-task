@@ -97,8 +97,9 @@ class SideSlide internal constructor(
         touching = true
         leftWith = null
         // Caught on its way: the finger holds the pages where they are.
+        // Asked of the job, not of [off]: after a hard flick the pages stand at the end while the spring still runs.
+        val moving = settling?.isActive == true
         settling?.cancel()
-        val moving = off != 0f && off != target
         val near = moving && abs(target - off) < nearPx
         if (near) end()
         grabbed = moving && !near
@@ -232,6 +233,8 @@ fun SidePages(
                                 if (slide.grabbed) slide.move(c.positionChange().x)
                                 // The slide ends with its own finger, even with another still down.
                                 if (last || slide.grabbed && !c.pressed) slide.up(speed.calculateVelocity().x)
+                                // Lifted without a slide, another finger still down: that one is not followed, so it may not start one.
+                                else if (!c.pressed) slide.cancel()
                             }
                             if (slide.grabbed) e.changes.forEach { it.consume() }
                         } while (!last)
