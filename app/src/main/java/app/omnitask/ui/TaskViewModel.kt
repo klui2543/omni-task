@@ -837,7 +837,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         return SecretaryDesk.Ctx(
             s.tasks, s.events, s.today, LocalDateTime.now(), NewLook.skippedFor(s.today),
-            othersEvent = { CalendarStyles.label(it.calendarId) != null },
+            othersEvent = { CalendarStyles.whose(it.calendarId) != null },
             claudeLog = claudeLogText,
         )
     }
@@ -1332,7 +1332,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         fun read(path: String): String? = s.vault?.let { v -> runCatching { repo.readPath(v, path) }.getOrNull() }
         val (knows, log) = withContext(Dispatchers.IO) { read(SecretaryPretext.KNOWS_PATH) to read(CLAUDE_LOG) }
         if (count) deskNote(tr("ส่งให้ Claude: ", "Sent to Claude: ") + (situation?.title ?: tr("ไม่ระบุเรื่อง", "no topic")))
-        return SecretaryPretext.pack(note, situation, knows, log, s.tasks, s.events, { CalendarStyles.label(it.calendarId) }, s.today, deskTranscript(), loadGuide().forClaude)
+        return SecretaryPretext.pack(note, situation, knows, log, s.tasks, s.events, { CalendarStyles.whose(it.calendarId) }, s.today, deskTranscript(), loadGuide().forClaude)
     }
 
     /**
@@ -4563,7 +4563,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val index = withContext(Dispatchers.IO) { s.vault?.let { v -> library.index(v) } }
         _state.update { it.copy(ai = it.ai.copy(claudeLog = claude != null, secretaryLast = Secretary.lastRun(claude) ?: it.ai.secretaryLast)) }
         val profile = if (s.profile.exists) s.profile.render().lines().filter { it.startsWith("- ") }.map { it.removePrefix("- ") } else emptyList()
-        return AiContext(AiAssist.picture(s.tasks, { s.subtasksOf(it) }, s.today, s.events, profile, claude, calendarOf = { CalendarStyles.label(it.calendarId) }), memory, entries, index)
+        return AiContext(AiAssist.picture(s.tasks, { s.subtasksOf(it) }, s.today, s.events, profile, claude, calendarOf = { CalendarStyles.whose(it.calendarId) }), memory, entries, index)
     }
 
     private val logLock = kotlinx.coroutines.sync.Mutex()

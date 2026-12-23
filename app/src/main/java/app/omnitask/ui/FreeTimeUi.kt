@@ -85,7 +85,7 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     }
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
-    LaunchedEffect(CalendarStyles.labels(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
+    LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
     FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot)
 }
 
@@ -299,7 +299,7 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
         when (read.partner) {
             Partner.READ -> {}
             Partner.UNREAD -> Note(tr("อ่านปฏิทินของแฟนไม่ได้ จึงไม่รู้ว่าว่างตรงกันเมื่อไร ลองเปิดปฏิทินนั้นและการซิงก์ในแอปปฏิทิน", "Your partner's calendar could not be read, so shared free time is not known. Check that it is shown and synced in the calendar app"))
-            Partner.NONE -> Text(tr("ถ้าอยากเห็นช่วงที่แฟนว่างด้วย ให้ใส่ป้ายชื่อ แฟน ให้ปฏิทินของแฟนในรายการปฏิทิน", "To see when your partner is free too, label their calendar Partner in the calendar list"), color = C.muted, fontSize = TS.caption)
+            Partner.NONE -> Text(tr("ถ้าอยากเห็นช่วงที่แฟนว่างด้วย ให้แตะวงกลมสีหน้าปฏิทินของแฟนในตั้งค่า แล้วเปิด ปฏิทินของแฟน", "To see when your partner is free too, tap the colour circle of their calendar in Settings and switch on My partner's calendar"), color = C.muted, fontSize = TS.caption)
         }
     }
 }

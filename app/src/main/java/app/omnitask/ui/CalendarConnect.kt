@@ -139,6 +139,7 @@ fun CalendarRows(choices: CalendarChoices, mark: Long? = null, byAccount: Boolea
                     if (cal.id == mark) tr("นัดที่แตะมาจากปฏิทินนี้", "The event you tapped is in this one") else null,
                 )
                 if (notes.isNotEmpty()) Text(notes.joinToString("\n"), color = C.muted, fontSize = TS.caption)
+                if (CalendarStyles.isPartner(cal.id)) Text(tr("ปฏิทินของแฟน", "My partner's calendar"), color = C.freeTime.both, fontSize = TS.caption)
                 // Sync switched off for a calendar that has an account: its new events never reach the phone.
                 if (!cal.sync && cal.source != null) {
                     Text(tr("ปิดซิงก์อยู่ นัดใหม่จะไม่เข้าเครื่อง", "Sync is off, so new events do not reach the phone"), color = C.amber, fontSize = TS.caption)

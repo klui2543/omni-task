@@ -250,12 +250,9 @@ class FreeTimeTest {
     }
 
     @Test
-    fun thePartnersCalendarIsTheOneLabelledSo() {
-        fun f(vararg others: Long) = RealDay.Facts(shiftCalendars = setOf(shiftCal), holidayCalendars = setOf(8L), othersCalendars = others.toSet())
-        assertEquals(setOf(5L), FreeTime.partnerCalendars(mapOf(5L to "แฟน", 6L to "แม่", 7L to "เวร"), f(5, 6, 7)))
-        assertEquals(setOf(5L), FreeTime.partnerCalendars(mapOf(5L to "My Partner", 6L to "แม่"), f(5, 6)))
-        assertEquals(setOf(5L, 7L), FreeTime.partnerCalendars(mapOf(5L to "แฟน", 7L to "เวรแฟน"), f(5, 7)), "their shifts are theirs too")
-        assertEquals(emptySet(), FreeTime.partnerCalendars(mapOf(6L to "แม่"), f(6)), "the only one left is still not guessed")
+    fun aLabelFromBeforeTheSwitchSaysWhetherItIsThePartners() {
+        listOf("แฟน", "เวรแฟน", "My Partner").forEach { assertTrue(FreeTime.labelSaysPartner(it), it) }
+        listOf("แม่", "เวร", "เบบี้รักยิ้ม", "").forEach { assertTrue(!FreeTime.labelSaysPartner(it), it) }
     }
 
     @Test

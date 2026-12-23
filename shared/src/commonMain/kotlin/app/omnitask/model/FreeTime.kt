@@ -171,11 +171,10 @@ object FreeTime {
     private val PARTNER_WORDS = listOf("แฟน", "partner", "girlfriend", "boyfriend")
 
     /**
-     * The partner's calendars among those labelled as someone else's ([labels] by calendar id): the ones whose label
-     * says so, a calendar of their shifts too. With no such label none is: whose a calendar is, is never guessed.
+     * Whether [label] says so. Only for a calendar labelled before the switch "ปฏิทินของแฟน": now the owner's switch
+     * says whose it is, as a label can be any name (owner, 2026-12-23).
      */
-    fun partnerCalendars(labels: Map<Long, String>, facts: RealDay.Facts): Set<Long> =
-        facts.othersCalendars.filter { id -> PARTNER_WORDS.any { labels[id].orEmpty().contains(it, ignoreCase = true) } }.toSet()
+    fun labelSaysPartner(label: String): Boolean = PARTNER_WORDS.any { label.contains(it, ignoreCase = true) }
 
     /** [days] with what is free for the partner too, whose calendars hold [events]. Only their timed entries take time. */
     fun withPartner(days: List<Day>, events: List<CalendarEvent>): List<Day> = days.map { d ->

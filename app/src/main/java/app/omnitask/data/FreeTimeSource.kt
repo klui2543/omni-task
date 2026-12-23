@@ -50,7 +50,7 @@ object FreeTimeSource {
         val days = FreeTime.days(inp, today, last)
         val noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS
         if (!partner) return Read.Ok(days, noHolidays)
-        val theirs = FreeTime.partnerCalendars(CalendarStyles.labels(), input.facts)
+        val theirs = input.facts.othersCalendars.filter(CalendarStyles::isPartner).toSet()
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
         return Read.Ok(FreeTime.withPartner(days, events), noHolidays, Partner.READ)

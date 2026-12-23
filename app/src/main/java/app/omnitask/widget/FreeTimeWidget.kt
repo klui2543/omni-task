@@ -71,7 +71,7 @@ class FreeTimeWidget : GlanceAppWidget() {
     private suspend fun load(context: Context, stamp: Long): Source = withContext(Dispatchers.IO) {
         Lang.load(context)
         Appearance.load(context)
-        // The calendars' labels say whose the partner's one is.
+        // The calendars' switches say which are the partner's.
         CalendarStyles.load(context)
         val now = LocalDateTime.now()
         val read = sample ?: FreeTimeSource.load(context, now, partner = true)

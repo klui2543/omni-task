@@ -12,23 +12,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.omnitask.data.CalendarReader
+import app.omnitask.model.FreeTime
 import app.omnitask.model.Profile
 import app.omnitask.model.RealDay
 import app.omnitask.model.tr
+import app.omnitask.widget.OmniWidgets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
 /**
@@ -37,7 +46,17 @@ import kotlinx.datetime.LocalDate
  * since calendar ids differ from phone to phone. Compose state, so every screen follows a change at once.
  */
 object CalendarStyles {
-    data class Style(val color: Int?, val label: String)
+    /** [partner]: the owner's switch "ปฏิทินของแฟน" (2026-12-23): its timed entries are when the partner is not free. */
+    data class Style(val color: Int?, val label: String, val partner: Boolean = false)
+
+    /** As kept on the phone: "colour|label|1 or 0". One kept before the switch has no third part: its label said whose it is. */
+    internal fun encode(s: Style): String = "${s.color ?: ""}|${s.label.replace('|', ' ')}|${if (s.partner) 1 else 0}"
+
+    internal fun decode(text: String): Style {
+        val parts = text.split('|')
+        val label = parts.getOrElse(1) { "" }
+        return Style(parts[0].toIntOrNull(), label, if (parts.size > 2) parts[2] == "1" else FreeTime.labelSaysPartner(label))
+    }
 
     /** Quiet colours that sit with the app's themes; the index is what is stored. */
     val PALETTE = listOf(
@@ -56,7 +75,7 @@ object CalendarStyles {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.forEach { (k, v) ->
             val id = k.toLongOrNull() ?: return@forEach
             val text = v as? String ?: return@forEach
-            styles[id] = Style(text.substringBefore('|').toIntOrNull(), text.substringAfter('|', ""))
+            styles[id] = decode(text)
         }
     }
 
@@ -67,17 +86,25 @@ object CalendarStyles {
 
     fun label(calendarId: Long): String? = styles[calendarId]?.label?.takeIf { it.isNotBlank() }
 
-    /** Every label set, by calendar id. */
-    fun labels(): Map<Long, String> = styles.toMap().mapNotNull { (id, s) -> s.label.takeIf { it.isNotBlank() }?.let { id to it } }.toMap()
+    fun isPartner(calendarId: Long): Boolean = styles[calendarId]?.partner == true
+
+    /** Whose calendar it is when not the owner's own: its label, or the partner's with none; null for the owner's. */
+    fun whose(calendarId: Long): String? = label(calendarId) ?: if (isPartner(calendarId)) tr("แฟน", "Partner") else null
+
+    /** Every calendar that is not the owner's own. */
+    fun others(): Set<Long> = styles.keys.toList().filter { whose(it) != null }.toSet()
+
+    /** The calendars switched on as the partner's. */
+    fun partners(): Set<Long> = styles.toMap().filterValues { it.partner }.keys
 
     fun set(context: Context, calendarId: Long, style: Style?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (style == null || (style.color == null && style.label.isBlank())) {
+        if (style == null || (style.color == null && style.label.isBlank() && !style.partner)) {
             styles.remove(calendarId)
             prefs.remove(calendarId.toString())
         } else {
             styles[calendarId] = style
-            prefs.putString(calendarId.toString(), "${style.color ?: ""}|${style.label.replace('|', ' ')}")
+            prefs.putString(calendarId.toString(), encode(style))
         }
         prefs.apply()
     }
@@ -86,7 +113,7 @@ object CalendarStyles {
 /**
  * What the planner knows beyond the events (owner, 2026-10-29): the day job Monday to Friday 08:30 to 16:30, the
  * [daysOff] it is off, the calendars whose every event is a shift ("SiRxShift"), the holiday calendars, and the
- * calendars labelled as someone else's, whose events take none of the owner's time (as in the secretary's free days).
+ * calendars labelled as someone else's or switched on as the partner's, whose events take none of the owner's time (as in the secretary's free days).
  * One place for the today page and the punch clock reminders, so both count the same day. [CalendarStyles.load] first.
  */
 fun realDayFacts(calendars: List<CalendarReader.Calendar>, profile: Profile, daysOff: Map<LocalDate, String>): RealDay.Facts = RealDay.Facts(
@@ -94,7 +121,7 @@ fun realDayFacts(calendars: List<CalendarReader.Calendar>, profile: Profile, day
     daysOff = daysOff,
     shiftCalendars = calendars.filter { RealDay.isShiftCalendar(it.name, profile) }.map { it.id }.toSet(),
     holidayCalendars = calendars.filter { it.holiday }.map { it.id }.toSet(),
-    othersCalendars = calendars.filter { CalendarStyles.label(it.id) != null }.map { it.id }.toSet(),
+    othersCalendars = calendars.filter { CalendarStyles.whose(it.id) != null }.map { it.id }.toSet(),
     calendarNames = calendars.associate { it.id to it.name },
 )
 
@@ -119,7 +146,7 @@ fun CalendarStyleEditor(context: Context, calendarId: Long) {
         Text(tr("ป้ายชื่อ (แสดงข้างนัด)", "Label (shown beside events)"), color = C.muted, fontSize = TS.caption)
         BasicTextField(
             now?.label.orEmpty(),
-            { CalendarStyles.set(context, calendarId, CalendarStyles.Style(now?.color, it.take(12))) },
+            { CalendarStyles.set(context, calendarId, (now ?: CalendarStyles.Style(null, "")).copy(label = it.take(12))) },
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.card).border(1.dp, C.cardBorder, RoundedCornerShape(10.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             textStyle = TextStyle(color = C.text, fontSize = TS.body, fontFamily = AppFont), cursorBrush = SolidColor(C.accent), singleLine = true,
@@ -136,15 +163,34 @@ fun CalendarStyleEditor(context: Context, calendarId: Long) {
                 val on = now?.color == i
                 Box(
                     Modifier.size(30.dp).clip(CircleShape).background(color).border(2.dp, if (on) C.text else Color.Transparent, CircleShape)
-                        .clickable { CalendarStyles.set(context, calendarId, CalendarStyles.Style(if (on) null else i, now?.label.orEmpty())) },
+                        .clickable { CalendarStyles.set(context, calendarId, (now ?: CalendarStyles.Style(null, "")).copy(color = if (on) null else i)) },
                 )
             }
         }
-        if (now != null) Text(
+        if (now != null && (now.color != null || now.label.isNotBlank())) Text(
             tr("ใช้สีเดิมของแอป", "Use the app's usual colour"),
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable { CalendarStyles.set(context, calendarId, null) }.padding(vertical = 4.dp),
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { CalendarStyles.set(context, calendarId, CalendarStyles.Style(null, "", now.partner)) }.padding(vertical = 4.dp),
             color = C.accentText, fontSize = TS.caption,
         )
-        Box(Modifier.height(0.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.cardBorder))
+        // Whose it is comes from this switch, not from a word in the label (owner's pick, 2026-12-23).
+        val partner = now?.partner == true
+        val scope = rememberCoroutineScope()
+        val app = context.applicationContext
+        Row(
+            Modifier.fillMaxWidth().toggleable(partner, role = Role.Switch) {
+                CalendarStyles.set(context, calendarId, (now ?: CalendarStyles.Style(null, "")).copy(partner = it))
+                // The panel follows by itself; the widgets are drawn again here.
+                scope.launch(NonCancellable + Dispatchers.IO) { OmniWidgets.refresh(app) }
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("ปฏิทินของแฟน", "My partner's calendar"), color = C.text, fontSize = TS.body)
+                Text(tr("นัดที่มีเวลา นับว่าแฟนไม่ว่าง", "Their timed events count as not free"), color = C.muted, fontSize = TS.caption)
+            }
+            Box(Modifier.width(12.dp))
+            OnOff(partner)
+        }
     }
 }
