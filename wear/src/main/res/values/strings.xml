@@ -18,4 +18,6 @@
     <string name="rings_in">อีก %1$s</string>
     <string name="passed">เวลานี้ผ่านไปแล้ว</string>
     <string name="hours_minutes">%1$d ชม. %2$d นาที</string>
+    <string name="no_screen">จอเตือนไม่ขึ้น แตะเพื่อแก้</string>
+    <string name="fix_by_hand">ตั้งค่า &gt; แอป &gt; Omni Watch: เปิดการแจ้งเตือนและเต็มจอ</string>
 </resources>

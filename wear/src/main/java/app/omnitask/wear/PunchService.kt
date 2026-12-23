@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -22,6 +23,9 @@ import app.omnitask.time.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.LocalDateTime
+
+/** What keeps the punch reminder's screen from coming up over the watch face ([PunchService.missing]). */
+enum class Missing { NOTIFICATIONS, CHANNEL, FULL_SCREEN }
 
 /**
  * Rings the punch clock reminder on the watch: buzzes with no sound, as the phone does, and opens [PunchRingActivity]
@@ -81,13 +85,7 @@ class PunchService : Service() {
     }
 
     private fun notification(item: PunchWatch.Item?): Notification {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
-                // The service buzzes itself; the channel stays silent so the two don't double.
-                setSound(null, null)
-                enableVibration(false)
-            },
-        )
+        ensureChannel(this)
         val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -138,7 +136,7 @@ class PunchService : Service() {
     companion object {
         const val ACTION_DONE = "app.omnitask.wear.PUNCH_DONE"
         const val ACTION_SNOOZE = "app.omnitask.wear.PUNCH_SNOOZE"
-        private const val CHANNEL = "punch"
+        const val CHANNEL = "punch"
         private const val NOTIFICATION = 2
 
         // A little short, so the ring is over, and its screen can open anew, when the phone's next comes ten minutes on.
@@ -151,6 +149,31 @@ class PunchService : Service() {
 
         /** Whether reminder [id] rings here now. */
         fun rings(id: String): Boolean = state.value.any { it.id == id }
+
+        private fun ensureChannel(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
+                // The service buzzes itself; the channel stays silent so the two don't double.
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+
+        /**
+         * The first thing that is off: notifications, the reminder's channel (below high), or full screen (Android 14
+         * turns that off for an app installed from a file); null when the screen can come up. Without them the watch
+         * buzzes and nothing says why (owner, 2026-12-24).
+         */
+        fun missing(context: Context): Missing? {
+            ensureChannel(context)
+            val nm = context.getSystemService(NotificationManager::class.java)
+            val high = (nm.getNotificationChannel(CHANNEL)?.importance ?: 0) >= NotificationManager.IMPORTANCE_HIGH
+            return when {
+                !nm.areNotificationsEnabled() -> Missing.NOTIFICATIONS
+                !high -> Missing.CHANNEL
+                Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent() -> Missing.FULL_SCREEN
+                else -> null
+            }
+        }
 
         private var live: PunchService? = null
 

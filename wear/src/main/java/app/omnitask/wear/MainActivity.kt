@@ -1,11 +1,15 @@
 package app.omnitask.wear
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -59,6 +63,10 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var at by mutableStateOf<LocalDateTime?>(null)
     private var editing by mutableStateOf<Draft?>(null)
+    /** What keeps the reminder's screen from coming up; read again whenever the app comes back. */
+    private var missing by mutableStateOf<Missing?>(null)
+    /** Whether Android would still ask when the red line was tapped; a "no" said just now does not open settings. */
+    private var couldExplain = false
     private var testAt by mutableStateOf<LocalDateTime?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +100,8 @@ class MainActivity : ComponentActivity() {
         ) {
             Label("Omni Watch", W.muted, 12)
             val time = at
+            // While the red line shows, "tap to change" gives its room on the round screen; the time itself still opens the editor.
+            val fix = missing
             if (time == null) {
                 Label(stringResource(R.string.none), W.text, 15, modifier = Modifier.padding(top = 6.dp))
                 Label(
@@ -99,15 +109,17 @@ class MainActivity : ComponentActivity() {
                     Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(W.lime)
                         .clickable { editing = Draft(WakeAlarm.next(LocalTime.of(6, 0)), pickedDay = false) }.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+                if (fix != null) FixPill(fix)
             } else {
                 Column(Modifier.clickable { editing = Draft(time, pickedDay = time != WakeAlarm.next(time.toLocalTime())) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(stringResource(R.string.alarm_on, dayWord(time.toLocalDate())), W.text, 14, modifier = Modifier.padding(top = 6.dp))
                     Label(time.format(HM), W.text, 34, FontWeight.Medium)
                     Label(stringResource(R.string.rings_in, until(time)), W.muted, 12)
                 }
+                if (fix != null) FixPill(fix)
                 val sleep = WakeAlarm.sleepMinutes(this@MainActivity)
                 if (sleep > 0) Pill(stringResource(R.string.sleep, hm(sleep)), if (sleep < 5 * 60) W.red else W.lime)
-                Pill(stringResource(R.string.tap_to_edit), W.muted)
+                if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
             }
             val test = testAt
             Label(
@@ -117,8 +129,65 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** "จอเตือนไม่ขึ้น แตะเพื่อแก้" (owner's pick, 2026-12-24): the reminder would buzz with nothing on the screen. */
+    @Composable
+    private fun FixPill(what: Missing) {
+        Box(Modifier.clickable { fix(what) }) { Pill(stringResource(R.string.no_screen), W.red) }
+    }
+
+    /** Asks for what is off, or opens its settings page. */
+    private fun fix(what: Missing) {
+        if (what == Missing.NOTIFICATIONS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            couldExplain = shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            // Refused for good, Android answers at once without asking; [onRequestPermissionsResult] opens the page then.
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_FROM_LINE)
+        } else {
+            openPage(what)
+        }
+    }
+
+    private fun openPage(what: Missing) {
+        val app = Uri.fromParts("package", packageName, null)
+        val page = when (what) {
+            Missing.FULL_SCREEN ->
+                if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app) else null
+            Missing.CHANNEL ->
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, PunchService.CHANNEL)
+            Missing.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        // A watch may lack a page a phone has; the app's own page is on every one.
+        val opened = listOfNotNull(page, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)).firstOrNull { i ->
+            try {
+                startActivity(i)
+                true
+            } catch (e: ActivityNotFoundException) {
+                Log.w("MainActivity", "no page for ${i.action}", e)
+                false
+            } catch (e: SecurityException) {
+                Log.w("MainActivity", "not allowed to open ${i.action}", e)
+                false
+            }
+        }
+        // Not on the page with the switch itself: say where it is.
+        if (opened == null || opened !== page) Toast.makeText(this, R.string.fix_by_hand, Toast.LENGTH_LONG).show()
+    }
+
+    @Deprecated("The activity result API asks the same")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        missing = PunchService.missing(this)
+        val refused = grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED
+        if (requestCode == ASK_FROM_LINE && refused && !couldExplain && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            openPage(Missing.NOTIFICATIONS)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        PunchBell.words()
+        missing = PunchService.missing(this)
         // Puts the saved time back in the alarm clock, in case something (an update, a force stop) cleared it.
         WakeAlarm.schedule(this)
         at = WakeAlarm.at(this)
@@ -133,6 +202,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val ASK_FROM_LINE = 1
         val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

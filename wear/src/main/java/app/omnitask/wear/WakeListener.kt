@@ -1,6 +1,7 @@
 package app.omnitask.wear
 
 import android.os.SystemClock
+import android.util.Log
 import app.omnitask.model.PunchWatch
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -28,7 +29,8 @@ class WakeListener : WearableListenerService() {
 
     /**
      * The phone's reminder came and it asks whether this watch rings it, to stay still if so. The alarm here comes at the
-     * same minute, so one a moment late is waited for.
+     * same minute, so one a moment late is waited for. A watch whose screen cannot come up says no, so the phone buzzes
+     * too and says what for (owner, 2026-12-24).
      */
     override fun onRequest(node: String, path: String, request: ByteArray): Task<ByteArray>? {
         if (path != PunchWatch.ASK_RINGING) return null
@@ -36,9 +38,12 @@ class WakeListener : WearableListenerService() {
         val answer = TaskCompletionSource<ByteArray>()
         // Not on this thread, which also brings the plan that may start the ring.
         thread {
+            PunchBell.words()
+            val canShow = runCatching { PunchService.missing(this) == null }.onFailure { Log.w("WakeListener", "could not tell whether the reminder can show", it) }.getOrDefault(false)
             val until = SystemClock.elapsedRealtime() + WAIT_MS
-            while (!PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
-            answer.setResult(if (PunchService.rings(id)) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
+            // Nothing to wait for when the answer is no anyway: the phone should not come late.
+            while (canShow && !PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
+            answer.setResult(if (canShow && PunchService.rings(id)) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
         }
         return answer.task
     }

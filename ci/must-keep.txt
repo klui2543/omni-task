@@ -113,3 +113,6 @@
 วิดเจ็ตเวลาว่าง: บรรทัดถามเรื่องแฟน | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | AskLine(context, waiting)
 วิดเจ็ตเวลาว่าง: งานที่เหลือของวันนี้ ติ๊กได้ (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | Tasks(context, tasks, left)
 แถบมีรุ่นใหม่: หา APK ใน Download แล้วลงผ่าน Omni | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | UpdateStrip()
+# Klui เลือก 24 ธ.ค. "แถบแดงใต้เวลา" และให้มือถือสั่นด้วยเมื่อนาฬิกาขึ้นจอไม่ได้
+นาฬิกา: แถบแดงเมื่อจอเตือนขึ้นไม่ได้ | wear/src/main/java/app/omnitask/wear/MainActivity.kt | private fun FixPill(
+นาฬิกา: ขึ้นจอไม่ได้ให้มือถือสั่นด้วย | wear/src/main/java/app/omnitask/wear/WakeListener.kt | PunchService.missing(this) == null
