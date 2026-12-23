@@ -1,6 +1,7 @@
 package app.omnitask.notify
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
@@ -45,6 +46,10 @@ class PunchTryTest {
         val settings = before!!.copy(punchOn = true)
         Scheduler.saveSettings(context, settings)
         Scheduler.punchTest(context, settings)
+        // An alarm clock, as a real punch reminder is: the owner's OPPO held the other kind back with the screen locked
+        // (2026-12-24). [PunchProbe]'s own alarm clock comes 20 seconds later, so it does not pass for it.
+        val left = context.getSystemService(AlarmManager::class.java).nextAlarmClock?.let { it.triggerTime - System.currentTimeMillis() }
+        assertTrue("the try is not an alarm clock: the next one is in $left ms", left != null && left <= PunchAlarm.TEST_SECONDS * 1000)
         if (screenOff) run("input keyevent KEYCODE_SLEEP")
         val nm = context.getSystemService(NotificationManager::class.java)
         val until = System.currentTimeMillis() + (PunchAlarm.TEST_SECONDS + 30) * 1000
