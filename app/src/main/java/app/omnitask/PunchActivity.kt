@@ -261,13 +261,19 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
     // A punch in said to be logged, asked about again before work.
     val ask = remember(id) { id in PunchStore.state(context).claimed }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var snoozeMinutes by remember { mutableIntStateOf(PunchStore.snoozeMinutes(context)) }
     LaunchedEffect(Unit) {
+        var picked = PunchStore.snoozePickedAt(context)
         while (true) {
             now = LocalDateTime.now()
+            // Picked on the watch while this screen is up.
+            PunchStore.snoozePickedAt(context).takeIf { it != picked }?.let {
+                picked = it
+                snoozeMinutes = PunchStore.snoozeMinutes(context)
+            }
             delay(1000)
         }
     }
-    var snoozeMinutes by remember { mutableIntStateOf(PunchStore.snoozeMinutes(context)) }
     var sheet by remember { mutableStateOf(false) }
     // Back never closes the reminder (only "ลงเวลาแล้ว" or "เลื่อน N นาที" end it); with the sheet open it closes the sheet.
     BackHandler(enabled = true) { if (sheet) sheet = false }

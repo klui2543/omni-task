@@ -24,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -71,16 +70,20 @@ class PunchRingActivity : ComponentActivity() {
 
     @Composable
     private fun Reminder(item: PunchWatch.Item) {
-        // Read again after a pick here.
-        var picks by remember { mutableIntStateOf(0) }
         var picking by remember(item.id) { mutableStateOf(false) }
-        val watch = remember(item, picks) { PunchBell.watch(this) }
+        // A length picked on the try stays on this screen, as on the phone.
+        val test = item.id.startsWith("punch-test-")
+        var tried by remember(item.id) { mutableStateOf<Int?>(null) }
+        // Read again while up, as the phone may pick another snooze length meanwhile.
+        var watch by remember(item) { mutableStateOf(PunchBell.watch(this)) }
+        val minutes = tried ?: watch.snoozeMinutes
         val ask = watch.asks(item)
         var now by remember { mutableStateOf(LocalDateTime.now()) }
         var inReach by remember { mutableStateOf(true) }
         LaunchedEffect(Unit) {
             while (true) {
                 now = LocalDateTime.now()
+                watch = PunchBell.watch(this@PunchRingActivity)
                 Wearable.getNodeClient(this@PunchRingActivity).connectedNodes
                     .addOnSuccessListener { inReach = it.isNotEmpty() }
                     .addOnFailureListener { inReach = false }
@@ -89,11 +92,15 @@ class PunchRingActivity : ComponentActivity() {
         }
         if (picking) {
             Picker(
-                watch.snoozeMinutes,
+                minutes,
                 onPick = { m ->
-                    PunchBell.pick(this, m)
-                    PunchService.relabel()
-                    picks++
+                    if (test) {
+                        tried = m
+                    } else {
+                        PunchBell.pick(this, m)
+                        PunchService.relabel()
+                        watch = PunchBell.watch(this)
+                    }
                     picking = false
                 },
                 onCancel = { picking = false },
@@ -110,7 +117,7 @@ class PunchRingActivity : ComponentActivity() {
             Label(PunchClock.mainLine(item.kind, item.block, now), Orange, 12)
             key(item.id) { HoldButton(PunchClock.doneLabel(ask)) { send(PunchService.ACTION_DONE, item.id) } }
             if (!inReach) Label(tr("ไม่ได้เชื่อมมือถือ จะส่งให้เมื่อเชื่อม", "Phone out of reach, sent when it is back"), W.muted, 10, modifier = Modifier.padding(top = 3.dp))
-            val later = PunchClock.laterLabel(ask, watch.snoozeMinutes)
+            val later = PunchClock.laterLabel(ask, minutes)
             val snooze = { send(PunchService.ACTION_SNOOZE, item.id) }
             // Asked "did you punch in", the grey button says "ยังไม่ได้ทาบ" and is not held.
             if (ask) Button(later, 12, W.raised, W.text, snooze) else key(item.id) { SnoozeButton(later, snooze) { picking = true } }
@@ -250,6 +257,6 @@ class PunchRingActivity : ComponentActivity() {
         val HeldGrey = Color(0xFF55555E)
 
         /** A press shorter than this is a tap; longer and let go before full, it was a hold given up. */
-        const val TAP_MS = 500L
+        const val TAP_MS = 1000L
     }
 }
