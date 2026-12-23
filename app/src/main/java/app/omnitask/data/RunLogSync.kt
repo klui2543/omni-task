@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.health.connect.client.HealthConnectClient
@@ -113,7 +114,8 @@ object RunLogSync {
     }
 
     fun setOn(context: Context, value: Boolean) {
-        prefs(context).edit().putBoolean(ON, value).remove(TRIED).remove(DONE).apply()
+        prefs(context).edit().putBoolean(ON, value).remove(TRIED).remove(DONE).remove(SLEEPS).apply()
+        sleepsKept++
         failure = null
         runs = null
         load(context)
@@ -128,12 +130,17 @@ object RunLogSync {
         }
     }
 
+    /** Goes up each time what is kept changes, so an open screen reads it again. */
+    var sleepsKept by mutableIntStateOf(0)
+        private set
+
     /** True when what is kept has changed. */
     private fun keep(context: Context, sleeps: List<WatchSleep>): Boolean {
         val since = LocalDate.now().minusDays(KEPT_DAYS)
         val text = sleeps.filter { it.end.date >= since }.sortedBy { it.start }.joinToString("\n") { "${it.start} ${it.end}" }
         if (text == prefs(context).getString(SLEEPS, "")) return false
         prefs(context).edit().putString(SLEEPS, text).apply()
+        sleepsKept++
         return true
     }
 

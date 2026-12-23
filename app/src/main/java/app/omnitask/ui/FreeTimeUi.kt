@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.RunLogSync
 import app.omnitask.model.Countdown
 import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
@@ -77,8 +78,9 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
             now = LocalDateTime.now()
         }
     }
-    // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day.
-    LaunchedEffect(state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date) { vm.loadFreeTime() }
+    // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
+    // the watch's sleeps.
+    LaunchedEffect(state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
     FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier)
 }
 
@@ -308,7 +310,7 @@ private fun DayView(d: FreeTime.Day, today: LocalDate, back: Boolean, on: Boolea
     // The day in order: what takes time, the watch's sleep, the free stretches and bedtime.
     val rows = buildList<Triple<Int, Int, @Composable () -> Unit>> {
         d.blocks.forEach { b -> add(Triple(b.from, b.to) { Line(if (b.allDay) tr("ทั้งวัน", "All day") else span(FreeTime.Span(b.from, b.to)), b.title) }) }
-        d.nap?.let { add(Triple(it.from, it.to) { Line(span(it), tr("นอนชดเชย (จากนาฬิกา)", "Catch-up sleep (from the watch)")) }) }
+        d.pieces.filter { it.kind == FreeTime.Kind.NAP }.forEach { p -> add(Triple(p.from, p.to) { Line(span(FreeTime.Span(p.from, p.to)), tr("นอนชดเชย (จากนาฬิกา)", "Catch-up sleep (from the watch)")) }) }
         d.free.forEach { s -> add(Triple(s.from, s.to) { FreeSlot(d, s) }) }
         if (d.bedKnown) add(Triple(d.bed, Int.MAX_VALUE) { Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime")) })
     }.filter { it.second > d.gone }.sortedBy { it.first }

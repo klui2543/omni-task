@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.PermissionController
 import app.omnitask.data.RunLogSync
+import app.omnitask.widget.FreeTimeWidget
 import app.omnitask.model.tr
 import app.omnitask.time.*
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ fun RunLogSetting(context: Context) {
         RunLogSync.on,
     ) { v ->
         RunLogSync.setOn(app, v)
+        if (!v) scope.launch { FreeTimeWidget.refresh(app) }
         if (v) scope.launch {
             RunLogSync.sync(app, force = true)
             if (RunLogSync.status == RunLogSync.Status.NO_PERMISSION) ask.launch(RunLogSync.permissions(app))

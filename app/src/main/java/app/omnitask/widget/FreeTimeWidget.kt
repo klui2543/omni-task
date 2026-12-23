@@ -129,7 +129,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         val d = n.day.from(n.at)
         fun span(a: Int, b: Int) = DayFill.hm(a) + tr(" ถึง ", " to ") + DayFill.hm(b)
         val rows = d.blocks.filter { it.to > n.at }.map { it.from to Line(if (it.allDay) tr("ทั้งวัน", "All day") else span(it.from, it.to), it.title, "", false) } +
-            listOfNotNull(d.nap?.takeIf { it.to > n.at }?.let { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (เดา)", "Sleep (a guess)"), "", false) }) +
+            d.pieces.filter { it.kind == FreeTime.Kind.NAP && it.to > n.at }.map { it.from to Line(span(it.from, it.to), tr("นอนชดเชย (จากนาฬิกา)", "Sleep (from the watch)"), "", false) } +
             d.free.map { it.from to Line(span(it.from, it.to), FreeTime.name(FreeTime.fit(d, it.len)), FreeTime.dur(it.len), true) } +
             listOfNotNull(if (d.bedKnown) d.bed to Line(DayFill.hm(d.bed), tr("เข้านอน", "Bedtime"), "", false) else null)
         return rows.sortedBy { it.first }.map { it.second }
