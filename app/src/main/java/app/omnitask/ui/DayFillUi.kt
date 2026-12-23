@@ -141,11 +141,23 @@ fun DayFillSetting(context: Context) {
             tr("เปิด: หน้าวันนี้แสดงตารางที่เลขาจัดให้แทนรายการเดิม  ปิด: หน้าวันนี้แบบเดิม", "On: the today page shows the secretary's plan in place of the list. Off: as before"),
             DayFillMode.on,
         ) { DayFillMode.setOn(context, it) }
+        LookAheadSetting(context)
+    }
+}
+
+/** What the watch feeds in: the night for the plan, and the run log. */
+@Composable
+fun WatchSetting(context: Context) {
+    SettingsGroup(tr("จากนาฬิกา", "From the watch")) {
         SleepSetting(context)
         RunLogSetting(context)
-        LookAheadSetting(context)
-        LockCardSetting(context)
     }
+}
+
+/** The lock screen card, kept with the notifications. */
+@Composable
+fun LockSetting(context: Context) {
+    SettingsGroup(tr("หน้าล็อกจอ", "Lock screen")) { LockCardSetting(context) }
 }
 
 

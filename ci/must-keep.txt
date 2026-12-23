@@ -102,3 +102,5 @@
 เตือนทาบบัตร: มือถือเงียบตอนนาฬิกาสั่นอยู่ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | PunchToWatch.rings(context, id)
 เตือนทาบบัตรออก: ตั้งนาทีหลังเลิกก่อนเตือน | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | เตือนออกหลังเลิก
 ปัดเลขากับปฏิทิน: หน้าจริงสองหน้าเลื่อนคู่กัน (Klui 23 ธ.ค.) | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | SidePages(
+ตั้งค่า: สวิตช์การ์ดหน้าล็อกในหมวดการแจ้งเตือน | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | LockSetting(context)
+ตั้งค่า: หมวดการนอนและการวิ่ง สวิตช์จากนาฬิกา | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchSetting(context)
