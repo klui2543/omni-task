@@ -41,7 +41,7 @@ object PunchWatch {
         fun render(): String = "alarm $id $at $until ${shown ?: "-"} ${block.encode()}"
     }
 
-    /** A snooze length picked on the watch at [at] (held "เลื่อน", owner 2026-12-23), for the phone to take over. */
+    /** A snooze length picked on the watch at [at] (tapped "เลื่อน", owner 2026-12-24), for the phone to take over. */
     data class Pick(val minutes: Int, val at: LocalDateTime) {
         fun render(): String = "pick $minutes $at"
     }
