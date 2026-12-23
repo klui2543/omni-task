@@ -94,8 +94,8 @@
 นาฬิกา: จอเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | PunchService.ACTION_DONE
 # Klui เลือก 22 ธ.ค. "Both" แล้ว "A": กดค้าง 3 วินาทีถึงนับว่าลงเวลาแล้ว และถามซ้ำก่อนเริ่มงาน
 เตือนทาบบัตร: กดค้างลงเวลาบนมือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(PunchClock.doneLabel(ask)
-# Klui 23 ธ.ค. "Hold just on watch but phone keeps it"
-เตือนทาบบัตร: นาฬิกากดค้างเปลี่ยนนาทีเลื่อน | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | SnoozeButton(later
+# Klui 23 ธ.ค. "Hold just on watch but phone keeps it", สลับ 24 ธ.ค. "hold to snooze, and a touch to change time" (เฉพาะนาฬิกา)
+เตือนทาบบัตร: นาฬิกากดค้างเลื่อน แตะเปลี่ยนนาที | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | SnoozeButton(later, onTap = { picking = true }, onHeld = snooze)
 เตือนทาบบัตร: กดค้างลงเวลาบนนาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | HoldButton(PunchClock.doneLabel(ask))
 เตือนทาบบัตร: ถามซ้ำก่อนเริ่มงาน | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun askAt(
 # Klui 22 ธ.ค.: "if connect to the watch phone stay Still, if not phone do the work instead"

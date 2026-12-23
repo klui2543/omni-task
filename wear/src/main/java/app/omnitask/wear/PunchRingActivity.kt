@@ -120,13 +120,13 @@ class PunchRingActivity : ComponentActivity() {
             val later = PunchClock.laterLabel(ask, minutes)
             val snooze = { send(PunchService.ACTION_SNOOZE, item.id) }
             // Asked "did you punch in", the grey button says "ยังไม่ได้ทาบ" and is not held.
-            if (ask) Button(later, 12, W.raised, W.text, snooze) else key(item.id) { SnoozeButton(later, snooze) { picking = true } }
+            if (ask) Button(later, 12, W.raised, W.text, snooze) else key(item.id) { SnoozeButton(later, onTap = { picking = true }, onHeld = snooze) }
         }
     }
 
     /**
-     * "เลื่อน N นาที" (owner, 2026-12-23): a tap snoozes; held [PunchClock.HOLD_MS] it picks the length, with the watch
-     * quiet while held. Let go between the two, nothing happens.
+     * "เลื่อน N นาที" (owner, 2026-12-24): held [PunchClock.HOLD_MS] it snoozes, with the watch quiet while held; a tap
+     * picks the length. Let go between the two, nothing happens.
      */
     @Composable
     private fun SnoozeButton(text: String, onTap: () -> Unit, onHeld: () -> Unit) {
@@ -141,7 +141,6 @@ class PunchRingActivity : ComponentActivity() {
                 delay(16)
                 full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
             }
-            Buzz.hush(this@PunchRingActivity, false)
             onHeld()
         }
         Column(
@@ -171,7 +170,7 @@ class PunchRingActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Label(text, W.text, 12, FontWeight.Medium)
-            Label(PunchClock.holdToChangeHint(), W.muted, 10)
+            Label(PunchClock.holdToSnoozeHint(), W.muted, 10)
         }
     }
 
