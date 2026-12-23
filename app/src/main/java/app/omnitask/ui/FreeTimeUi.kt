@@ -86,12 +86,15 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
     LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
-    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot, vm::answerPartner)
+    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner)
 }
 
 /** The strip and the panel for [read] at [now]; apart from the view model, so tests can draw it. */
 @Composable
-fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp, onAnswer: (String, Boolean?) -> Unit = { _, _ -> }) {
+fun FreeTimeCards(
+    read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp,
+    asksOpen: Boolean = false, onAsks: (Boolean) -> Unit = {}, onAnswer: (String, Boolean?) -> Unit = { _, _ -> },
+) {
     val side = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when (read) {
         null -> if (open) Reading(side)
@@ -110,7 +113,7 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
             if (open && LocalPageOnScreen.current) BackHandler { onOpen(false) }
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
-                if (open) Panel(read, state, side, onAnswer)
+                if (open) Panel(read, state, side, asksOpen, onAsks, onAnswer)
                 if (open) Spacer(Modifier.height(foot))
             }
         }
@@ -261,7 +264,7 @@ private fun Key(days: List<FreeTime.Day>) {
 private enum class View { DAY, WEEK, MONTH }
 
 @Composable
-private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modifier, onAnswer: (String, Boolean?) -> Unit) {
+private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modifier, asksOpen: Boolean, onAsks: (Boolean) -> Unit, onAnswer: (String, Boolean?) -> Unit) {
     var view by rememberSaveable { mutableStateOf(View.DAY) }
     var day by rememberSaveable { mutableIntStateOf(0) }
     var week by rememberSaveable { mutableIntStateOf(0) }
@@ -282,7 +285,7 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
             }
         }
         val asks = remember(days) { FreeTime.asks(days) }
-        if (asks.isNotEmpty()) Asks(asks, onAnswer)
+        if (asks.isNotEmpty()) Asks(asks, asksOpen, onAsks, onAnswer)
         when (view) {
             View.DAY -> {
                 val i = day.coerceIn(0, days.lastIndex)
@@ -311,12 +314,11 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
  * with how many wait, opened, each with yes and no; an answer can be changed.
  */
 @Composable
-private fun Asks(asks: List<FreeTime.Ask>, onAnswer: (String, Boolean?) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun Asks(asks: List<FreeTime.Ask>, open: Boolean, onOpen: (Boolean) -> Unit, onAnswer: (String, Boolean?) -> Unit) {
     val waiting = asks.count { it.answer == null }
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).border(1.dp, if (waiting > 0) C.freeTime.both else C.cardBorder, shape).clickable { open = !open }
+        Modifier.fillMaxWidth().clip(shape).border(1.dp, if (waiting > 0) C.freeTime.both else C.cardBorder, shape).clickable { onOpen(!open) }
             .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

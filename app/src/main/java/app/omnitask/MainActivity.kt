@@ -120,9 +120,10 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(EXTRA_ASK)?.let { viewModel.deskFromWidget(it) }
                 intent.removeExtra(EXTRA_ASK)
             }
-            ACTION_FREE -> {
+            ACTION_FREE, ACTION_FREE_ASKS -> {
                 viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
                 viewModel.freeOpen = true
+                if (intent.getStringExtra(EXTRA_ACTION) == ACTION_FREE_ASKS) viewModel.freeAsks = true
             }
             ACTION_STUCK -> viewModel.requestStuck(true)
             ACTION_CALENDAR -> viewModel.requestCalendar(
@@ -159,6 +160,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ASK = "app.omnitask.ASK"
         /** From the free time widget: the secretary's page with the free time panel open. */
         const val ACTION_FREE = "free"
+        /** The same, with the questions about the partner's all-day entries open. */
+        const val ACTION_FREE_ASKS = "free-asks"
         /** From the weekly review: ask why each long-open task is still open. */
         const val ACTION_STUCK = "stuck"
         /** From the month widget: the frames and emoji page, at [EXTRA_DAY], that day selected with [EXTRA_PICK]. */

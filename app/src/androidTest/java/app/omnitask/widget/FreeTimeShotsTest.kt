@@ -29,6 +29,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.omnitask.data.FreeTimeSource
 import app.omnitask.model.Appearance
+import app.omnitask.model.FreeTime
 import app.omnitask.model.ThemeMode
 import app.omnitask.ui.C
 import app.omnitask.ui.FreeTimeCards
@@ -85,6 +86,12 @@ class FreeTimeShotsTest {
         }
     }
 
+    /** The sample with entries of the partner's that wait for an answer. */
+    private fun asking() = FreeTimeSample.read().let { r ->
+        val names = mapOf("2026-12-24" to "Ambu กินเลี้ยง", "2027-01-13" to "ปีใหม่ฝ่าย", "2027-01-20" to "ตีแบดพี่ๆ")
+        r.copy(days = r.days.map { d -> names[d.date.toString()]?.let { d.copy(both = emptyList(), theirs = listOf(FreeTime.Theirs(it, null, asked = true))) } ?: d })
+    }
+
     @Test
     fun drawTheWidget() {
         val medium = DpSize(336.dp, 160.dp)
@@ -98,6 +105,7 @@ class FreeTimeShotsTest {
         val owners = DpSize(325.dp, 350.dp)
         widget("widget-owner-busy-dark", "2026-12-23T15:13", true, owners)
         widget("widget-owner-evening-dark", "2026-12-22T17:00", true, owners)
+        widget("widget-owner-ask-dark", "2026-12-23T15:13", true, owners, asking())
         widget("widget-owner-night-dark", "2026-12-22T23:30", true, owners)
         widget("widget-unread-dark", "2026-12-22T17:00", true, medium, FreeTimeSource.Read.NoCalendar)
     }
@@ -107,12 +115,13 @@ class FreeTimeShotsTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val before = Appearance.themeMode
         val open = mutableStateOf(false)
+        val read = mutableStateOf(FreeTimeSample.read())
         try {
             Appearance.setThemeMode(app, ThemeMode.DARK)
             rule.setContent {
                 OmniTheme {
                     Box(Modifier.size(360.dp, 760.dp).background(C.bg).testTag("page")) {
-                        FreeTimeCards(FreeTimeSample.read(), FreeTimeSample.now, open.value, { open.value = it })
+                        FreeTimeCards(read.value, FreeTimeSample.now, open.value, { open.value = it }, asksOpen = true)
                     }
                 }
             }
@@ -120,6 +129,9 @@ class FreeTimeShotsTest {
             shot("strip-dark")
             rule.runOnIdle { open.value = true }
             shot("day-dark")
+            rule.runOnIdle { read.value = asking() }
+            shot("asks-dark")
+            rule.runOnIdle { read.value = FreeTimeSample.read() }
             rule.onNodeWithText("สัปดาห์").performClick()
             shot("week-dark")
             rule.onNodeWithText("เดือน").performClick()

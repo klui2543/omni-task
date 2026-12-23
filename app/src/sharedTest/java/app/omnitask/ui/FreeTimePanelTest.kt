@@ -30,7 +30,7 @@ class FreeTimePanelTest {
     private var said: Pair<String, Boolean?>? = null
 
     private fun show(read: FreeTimeSource.Read = FreeTimeSample.read()) {
-        rule.setContent { OmniTheme { FreeTimeCards(read, FreeTimeSample.now, open.value, { open.value = it }, onAnswer = { t, b -> said = t to b }) } }
+        rule.setContent { OmniTheme { FreeTimeCards(read, FreeTimeSample.now, open.value, { open.value = it }) } }
         rule.waitForIdle()
     }
 
@@ -103,7 +103,8 @@ class FreeTimePanelTest {
         val today = read.days.first().date
         fun with(takes: Boolean?) = read.copy(days = read.days.map { if (it.date == today) it.copy(both = emptyList(), theirs = listOf(FreeTime.Theirs("ตีแบดพี่ๆ", takes, asked = true))) else it })
         val shownRead = mutableStateOf(with(null))
-        rule.setContent { OmniTheme { FreeTimeCards(shownRead.value, FreeTimeSample.now, true, {}, onAnswer = { t, b -> said = t to b; shownRead.value = with(b) }) } }
+        val asks = mutableStateOf(false)
+        rule.setContent { OmniTheme { FreeTimeCards(shownRead.value, FreeTimeSample.now, true, {}, asksOpen = asks.value, onAsks = { asks.value = it }, onAnswer = { t, b -> said = t to b; shownRead.value = with(b) }) } }
         rule.waitForIdle()
         assertTrue(shown("แฟนมี 1 รายการที่ไม่แน่ใจ") && shown("แฟน: ยังไม่แน่ใจ"))
         assertFalse("only once opened", shown("แฟนไม่ว่างใช่ไหม"))

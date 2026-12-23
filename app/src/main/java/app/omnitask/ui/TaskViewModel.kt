@@ -884,6 +884,8 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The free time panel on top of the secretary's page: open, and what it shows (null until the first read). */
     var freeOpen by androidx.compose.runtime.mutableStateOf(false)
+    /** The panel's questions about the partner's all-day entries are open. */
+    var freeAsks by androidx.compose.runtime.mutableStateOf(false)
     var freeTime by androidx.compose.runtime.mutableStateOf<FreeTimeSource.Read?>(null)
         private set
     private var freeJob: kotlinx.coroutines.Job? = null

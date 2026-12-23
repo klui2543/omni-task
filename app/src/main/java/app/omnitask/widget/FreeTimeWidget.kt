@@ -105,13 +105,14 @@ class FreeTimeWidget : GlanceAppWidget() {
             } else {
                 val tomorrow = (source.read as FreeTimeSource.Read.Ok).days.firstOrNull { it.date > n.day.date }
                 val unread = (source.read as FreeTimeSource.Read.Ok).partner == FreeTimeSource.Partner.UNREAD
-                Now(n, tomorrow, unread, width, small = size.width < SMALL, room = size.height.value - 22f)
+                val waiting = FreeTime.asks((source.read as FreeTimeSource.Read.Ok).days.filter { it.date >= n.day.date }.map { if (it.date == n.day.date) it.from(n.at) else it }).count { it.answer == null }
+                Now(context, n, tomorrow, unread, waiting, width, small = size.width < SMALL, room = size.height.value - 22f)
             }
         }
     }
 
     @Composable
-    private fun androidx.glance.layout.ColumnScope.Now(n: FreeTime.Now, tomorrow: FreeTime.Day?, unread: Boolean, width: Float, small: Boolean, room: Float) {
+    private fun androidx.glance.layout.ColumnScope.Now(context: Context, n: FreeTime.Now, tomorrow: FreeTime.Day?, unread: Boolean, waiting: Int, width: Float, small: Boolean, room: Float) {
         Label(FreeTime.headline(n), cp { if (n.free) it.freeTime.text else it.text }, if (small) 18.sp else 23.sp, bold = true, maxLines = if (small) 2 else 1)
         Label(FreeTime.detail(n), cp { it.text2 }, if (small) 12.sp else 13.sp, maxLines = 2)
         val bar = n.bar
@@ -127,6 +128,9 @@ class FreeTimeWidget : GlanceAppWidget() {
         }
         val pink = bar.isNotEmpty() && rest.both.isNotEmpty() && left >= 7f
         if (pink) left -= 7f
+        // One line for what the owner has to say about the partner's entries: a tap opens the questions in the app.
+        val ask = waiting > 0 && !small && left >= ASK
+        if (ask) left -= ASK
         // The rest goes to today's list and then tomorrow's (owner, 2026-12-23: "daily and list in the day with pink line
         // of my girlfriend free time"). A narrow widget has no room for the lists.
         val all = if (small) emptyList() else lines(rest)
@@ -153,6 +157,21 @@ class FreeTimeWidget : GlanceAppWidget() {
                 Label(tr("พรุ่งนี้ ", "Tomorrow ") + FreeTime.dateName(tomorrow.date) + posted, cp { if (tomorrow.posted) it.accentText else it.amber }, 13.sp, bold = true)
             }
             Column(GlanceModifier.fillMaxWidth()) { next.forEach { DayLine(it) } }
+        }
+        if (ask) {
+            if (today.isNotEmpty() || next.isNotEmpty()) Spacer(GlanceModifier.defaultWeight())
+            AskLine(context, waiting)
+        }
+    }
+
+    @Composable
+    private fun AskLine(context: Context, waiting: Int) = Box(GlanceModifier.fillMaxWidth().height(ASK.dp).padding(top = 6.dp)) {
+        // A pink box with the card's colour inside: Glance draws no border.
+        Box(GlanceModifier.fillMaxSize().cornerRadius(12.dp).background(cp { it.freeTime.both }).padding(1.dp).clickable(open(context, MainActivity.ACTION_FREE_ASKS))) {
+            Row(GlanceModifier.fillMaxSize().cornerRadius(11.dp).background(cp { it.card }).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(tr("แฟนมี $waiting รายการที่ไม่แน่ใจ", "Not sure about $waiting entries"), cp { it.text }, 13.sp, modifier = GlanceModifier.defaultWeight())
+                Label(tr("ตอบในแอป", "Answer in the app"), cp { it.freeTime.both }, 13.sp, bold = true)
+            }
         }
     }
 
@@ -253,6 +272,7 @@ class FreeTimeWidget : GlanceAppWidget() {
         private const val ROW = 25f
         private const val ROW_BOTH = 17f
         private const val HEADING = 28f
+        private const val ASK = 40f
         private const val PREFS = "omni-freetime"
         private const val NEXT = "next"
 
