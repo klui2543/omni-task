@@ -123,6 +123,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- A try of the punch reminder also sets these two, to tell which kind of alarm comes with the screen locked (see PunchProbe). -->
+        <receiver android:name=".notify.PunchProbeReceiver" android:exported="false" />
+        <service
+            android:name=".notify.PunchProbeService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <!-- A wake time set on Omni on the watch, and taps on its punch clock reminder, come back through here. -->
         <service android:name=".notify.WatchListener" android:exported="true">
             <intent-filter>

@@ -8,6 +8,8 @@ import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.omnitask.time.*
+import kotlinx.datetime.LocalDateTime
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,4 +62,20 @@ class PunchTryTest {
 
     @Test
     fun tryComesUpWithTheScreenOff() = tryNow(screenOff = true)
+
+    /** The two extra alarms and the watch of the app ([PunchProbe]) all end in the log, with the screen off too. */
+    @Test
+    fun aTryKeepsWhatItsExtraAlarmsDid() {
+        val since = LocalDateTime.now()
+        tryNow(screenOff = true)
+        val wanted = setOf(PunchLog.Step.PROBES_SET, PunchLog.Step.PROBE_CLOCK, PunchLog.Step.PROBE_SERVICE, PunchLog.Step.HELD)
+        val until = System.currentTimeMillis() + 100_000
+        var kept = emptyList<PunchLog.Entry>()
+        while (System.currentTimeMillis() < until) {
+            kept = PunchLog.entries(context).filter { it.at >= since }
+            if (kept.map { it.step }.containsAll(wanted)) break
+            Thread.sleep(1_000)
+        }
+        assertTrue("missing ${wanted - kept.map { it.step }.toSet()}: $kept", kept.map { it.step }.containsAll(wanted))
+    }
 }

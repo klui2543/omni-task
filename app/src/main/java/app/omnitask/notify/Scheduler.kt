@@ -348,6 +348,7 @@ object Scheduler {
         scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, at, id, PunchClock.title(sample.kind), sample.block.encode()))
         PunchToWatch.tryAt(context, id, at, sample)
         PunchLog.add(context, id, PunchLog.Step.TRY_SET, at.toString())
+        PunchProbe.start(context, id)
     }
 
     /**

@@ -40,10 +40,13 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Lang.load(context)
         val pending = goAsync()
+        // The next wake waits for this one, so a long one is kept beside a try ([PunchProbe]).
+        val wake = PunchProbe.wakeBegan(intent.getStringExtra(Scheduler.EXTRA_KIND) ?: intent.action.orEmpty().substringAfterLast('.'))
         thread {
             try {
                 handle(context.applicationContext, intent)
             } finally {
+                PunchProbe.wakeEnded(context.applicationContext, wake)
                 pending.finish()
             }
         }
