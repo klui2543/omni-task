@@ -65,6 +65,22 @@ class NextThingTest {
     }
 
     @Test
+    fun leftTodayIsLateWorkThenTodays() {
+        val tasks = listOf(
+            t("- [ ] ไม่มีเวลา 📅 2026-11-03", path = "a.md"),
+            t("- [ ] ตอนเย็น #remind-at-due ⏰ 19:00 📅 2026-11-03", path = "a.md"),
+            t("- [ ] เลย 1 วัน 📅 2026-11-02", path = "a.md"),
+            t("- [ ] เลย 9 วัน 📅 2026-10-25", path = "a.md"),
+            t("- [x] เสร็จวันนี้ 📅 2026-11-03 ✅ 2026-11-03", path = "a.md"),
+            t("- [ ] พรุ่งนี้ 📅 2026-11-04", path = "a.md"),
+        )
+        val left = DayPlan.leftToday(DayPlan.build(tasks, emptyList(), today, includeDone = true), today)
+        assertEquals(listOf("เลย 9 วัน", "เลย 1 วัน", "ตอนเย็น", "ไม่มีเวลา"), left.map { it.task.title })
+        assertEquals(listOf(9, 1, 0, 0), left.map { it.days })
+        assertEquals(listOf(null, null, "19:00", null), left.map { it.time?.toString() })
+    }
+
+    @Test
     fun readsDaysAsWritten() {
         assertEquals(LocalDate.parse("2026-11-05"), NextThing.day("5 พ.ย. (เดา)", today))
         assertEquals(LocalDate.parse("2026-11-19"), NextThing.day("ราว 14 ถึง 19 พ.ย. (เดา)", today))

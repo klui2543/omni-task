@@ -87,6 +87,14 @@ object DayPlan {
             .map { t -> LateTask(t, ((t.due?.takeIf { it < today } ?: t.scheduled)?.daysUntil(today) ?: 0).coerceAtLeast(0)) }
             .sortedByDescending { it.days }
 
+    /** A task still to do today: [days] late (0 when it is today's), and its [time] when it has one. */
+    data class DayTask(val task: Task, val days: Int, val time: LocalTime?)
+
+    /** What is left to do on [plan]'s day (the free time widget's list): [lateTasks] first, then today's open tasks in the plan's order. */
+    fun leftToday(plan: List<Section>, today: LocalDate): List<DayTask> =
+        lateTasks(plan, today).map { DayTask(it.task, it.days, null) } +
+            plan.filter { it.part != Part.LATE }.flatMap { it.items }.filterIsInstance<Item.TaskItem>().filter { it.task.isOpen }.map { DayTask(it.task, 0, it.time) }
+
     /** Events on [plan]'s day, all-day ones included: the Focus card's events number, as many as the timeline shows. */
     fun eventCount(plan: List<Section>): Int = plan.sumOf { s -> s.items.count { it is Item.EventItem } }
 
