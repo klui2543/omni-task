@@ -165,6 +165,10 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     }
     val reviewCount = remember(state.tasks, state.today) { reviewDeck(state).size }
 
+    // Slim mode on a phone: the tray's ball floats over the page, so the chat box goes down to the bottom (owner's pick
+    // ข, 2026-12-23) and what scrolls gets room at its end to come out from under the ball.
+    val floating = LocalTrayHooks.current != null
+    val foot = if (floating) TRAY_BALL_ROOM else 0.dp
     // The page ends above the keyboard, so the chat box stays in sight while typing (the window does not resize itself:
     // the app draws edge to edge).
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -180,10 +184,10 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
         }
         KeyWarning(vm) { aiSettingsOpen = true }
         // The free time (owner, 2026-12-22: "On the top"): a strip, and opened, the panel in the chat's place.
-        FreeTimePanel(state, vm, if (vm.freeOpen) Modifier.weight(1f) else Modifier)
+        FreeTimePanel(state, vm, if (vm.freeOpen) Modifier.weight(1f) else Modifier, foot)
         if (!vm.freeOpen) LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = list,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + foot),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(turns) { i, t ->
@@ -262,7 +266,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
         // The chat box, like Claude's: the rules by default, a Claude model only when picked here (owner, 2026-10-26).
         ChatBox(
             input, { input = it }, vm,
-            bottom = if (keyboard) 8.dp else NavClearance - 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            bottom = if (keyboard) 8.dp else (if (floating) 8.dp else NavClearance - 12.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             keyboard = keyboard,
             onSend = { if (input.isNotBlank()) { vm.deskSend(input.trim()); input = "" } },
             onTalk = { claudeOpen = true },

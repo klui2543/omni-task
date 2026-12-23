@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -72,7 +73,7 @@ import kotlinx.datetime.LocalDateTime
  * named, in the bars and in the key under them. It only shows: nothing here writes to the calendar or the notes.
  */
 @Composable
-fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifier) {
+fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     // Back from another app or a night's sleep: the time is now's at once, not at the next minute.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now(); vm.loadFreeTime() }
@@ -85,12 +86,12 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
     LaunchedEffect(CalendarStyles.labels(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
-    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier)
+    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it }, modifier, foot)
 }
 
 /** The strip and the panel for [read] at [now]; apart from the view model, so tests can draw it. */
 @Composable
-fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     val side = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when (read) {
         null -> if (open) Reading(side)
@@ -110,6 +111,7 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
                 if (open) Panel(read, state, side)
+                if (open) Spacer(Modifier.height(foot))
             }
         }
     }
