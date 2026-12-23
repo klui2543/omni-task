@@ -88,7 +88,9 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Once the vault has been read, not on the copy of the tasks shown at the start.
-    LaunchedEffect(state.tasksRead) { if (state.tasksRead) vm.deskOpen() }
+    // Made ready beside Tasks it gets its greeting too, worked out again when it comes in sight.
+    val shown = LocalPageShown.current
+    LaunchedEffect(state.tasksRead, shown) { if (state.tasksRead) vm.deskOpen(shown) }
     val turns = vm.desk
     val list = rememberLazyListState()
     // The deck of decisions follows the last turn, so a new answer shows with the deck under it.
@@ -106,7 +108,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     LaunchedEffect(resetAt) { if (resetAt > 0) { kotlinx.coroutines.delay(6000); resetAt = 0L } }
 
     // The guide (เลขา คู่มือ.md): read again whenever the chat opens, since it may have changed in Obsidian.
-    LaunchedEffect(Unit) { vm.refreshGuide() }
+    LaunchedEffect(shown) { vm.refreshGuide() }
     var guideOpen by remember { mutableStateOf(false) }
     var editingBubble by remember { mutableStateOf<SecretaryGuide.Bubble?>(null) }
     var teaching by remember { mutableStateOf<String?>(null) }

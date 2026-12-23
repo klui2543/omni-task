@@ -102,7 +102,7 @@ fun FreeTimeCards(read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean,
             val state = remember(read, now) { FreeTime.now(read.days, now) }
             // Just past midnight the days still start with yesterday, until they are read again.
             if (state == null) { if (open) Reading(side); return }
-            if (open) BackHandler { onOpen(false) }
+            if (open && LocalPageShown.current) BackHandler { onOpen(false) }
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
                 if (open) Panel(read, state, side)

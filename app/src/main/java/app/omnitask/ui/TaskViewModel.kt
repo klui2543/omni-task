@@ -842,8 +842,27 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** The chat's greeting was made before the page came in sight (see [deskOpen]). */
+    private var deskEarly = false
+
     /** Opens the chat with a greeting and the first buttons, unless it has been used in the last hour. */
-    fun deskOpen() {
+    fun deskOpen(shown: Boolean = true) {
+        // Beside Tasks, not in sight yet: only an empty chat gets its greeting, so there is something to slide in.
+        if (!shown) {
+            if (desk.isEmpty()) {
+                deskOpenedAt = System.currentTimeMillis()
+                desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+                deskEarly = true
+            }
+            return
+        }
+        // That greeting may be hours old by now; with nothing said after it, it is worked out again, in its place.
+        if (deskEarly && desk.size == 1) {
+            deskOpenedAt = System.currentTimeMillis()
+            deskOffered = emptySet()
+            desk[0] = DeskTurn(reply = SecretaryDesk.opening(deskCtx()))
+        }
+        deskEarly = false
         val last = desk.lastOrNull()
         if (last == null || System.currentTimeMillis() - deskOpenedAt >= 60 * 60 * 1000L) {
             deskOpenedAt = System.currentTimeMillis()
