@@ -375,8 +375,7 @@ private fun Heading(title: String, back: Boolean, on: Boolean, go: (Int) -> Unit
 }
 
 private fun color(fit: Fit): Color = when (fit) {
-    Fit.DAY_OFF, Fit.DEEP -> C.freeTime.text
-    Fit.LIGHT_REST, Fit.LIGHT -> C.freeTime.light
+    Fit.DAY_OFF -> C.freeTime.text
     Fit.UNKNOWN -> C.amber
 }
 
@@ -432,8 +431,7 @@ private fun FreeSlot(d: FreeTime.Day, s: FreeTime.Span) =
             Text(span(s), Modifier.weight(1f), color = C.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold)
             Text(FreeTime.dur(s.len), color = C.freeTime.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold)
         }
-        val fit = FreeTime.fit(d, s.len)
-        Text(FreeTime.name(fit), color = color(fit), fontSize = TS.caption)
+        FreeTime.fit(d)?.let { Text(FreeTime.name(it), color = color(it), fontSize = TS.caption) }
         val shared = d.both.any { it.from >= s.from && it.to <= s.to }
         if (shared) Together(together(d, s))
         val busy = d.theirs.filter { it.takes == true }
@@ -456,13 +454,13 @@ private fun PickBox(title: String, big: String, content: @Composable () -> Unit)
 @Composable
 private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolean, back: Boolean, on: Boolean, go: (Int) -> Unit, open: (FreeTime.Day) -> Unit) {
     Heading(FreeTime.dateName(days.first().date) + tr(" ถึง ", " to ") + FreeTime.dateName(days.last().date), back, on, go)
-    val deep = remember(days) { FreeTime.deepDays(days) }
+    val freest = remember(days) { FreeTime.freest(days) }
     fun name(d: FreeTime.Day) = FreeTime.dayName(d.date, today) + " " + FreeTime.dateName(d.date)
-    val best = deep.firstOrNull()
-    PickBox(tr("วันทำงานลึกที่ดีที่สุด", "Best day for deep work"), best?.let(::name) ?: tr("ไม่มีวันที่เหมาะ", "No day suits it")) {
-        if (best == null) Text(tr("ไม่มีช่วงว่าง 3 ชม. ในวันที่ไม่ได้เพิ่งลงเวรดึก", "No free stretch of 3 hours on a day that is not after a night shift"), color = C.text, fontSize = TS.body)
-        else Text(best.free.joinToString(", ", transform = ::span) + tr(" นาน ", ", ") + FreeTime.dur(best.total), color = C.text, fontSize = TS.body)
-        deep.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
+    val best = freest.firstOrNull()
+    val none = if (days.none { it.posted }) tr("ยังไม่รู้", "Not known yet") else tr("ไม่มีวันที่ว่าง", "No free day")
+    PickBox(tr("วันว่างมากที่สุด", "Most free day"), best?.let(::name) ?: none) {
+        if (best != null) Text(best.free.joinToString(", ", transform = ::span) + tr(" นาน ", ", ") + FreeTime.dur(best.total), color = C.text, fontSize = TS.body)
+        freest.getOrNull(1)?.let { Text(tr("รองลงมา ${name(it)} นาน ${FreeTime.dur(it.total)}", "Next best ${name(it)}, ${FreeTime.dur(it.total)}"), color = C.text2, fontSize = TS.caption) }
         if (partner) FreeTime.togetherDays(days).firstOrNull().let {
             // None so far on days whose shifts are still to come is not "none": the note under the box says why.
             if (it != null || days.all { d -> d.posted && !(d.unsure && d.free.isNotEmpty()) }) Together(
@@ -484,9 +482,8 @@ private fun WeekView(days: List<FreeTime.Day>, today: LocalDate, partner: Boolea
                 Column(Modifier.width(96.dp).padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                     if (d.free.isEmpty()) Text(if (d.away != null) tr("ไม่อยู่", "Away") else tr("เต็ม", "Full"), color = C.muted, fontSize = TS.caption)
                     else {
-                        val fit = FreeTime.fit(d, d.longest)
                         Text(FreeTime.dur(d.total), color = C.text, fontSize = TS.caption, maxLines = 1)
-                        Text(FreeTime.name(fit), color = color(fit), fontSize = TS.micro, maxLines = 1)
+                        FreeTime.fit(d)?.let { Text(FreeTime.name(it), color = color(it), fontSize = TS.micro, maxLines = 1) }
                     }
                 }
             }
@@ -509,9 +506,9 @@ private fun MonthView(first: LocalDate, days: List<FreeTime.Day>, today: LocalDa
                 "${FreeTime.dateName(m.run.first().date)} to ${FreeTime.dateName(m.run.last().date)}: ${m.run.size} days with no full day off"),
             color = C.text, fontSize = TS.body,
         )
-        m.rest?.let {
+        m.freestInRun?.let {
             val name = app.omnitask.model.Profile.dayName(it.date.dayOfWeek) + " " + FreeTime.dateName(it.date)
-            Text(tr("ถ้าจะกันไว้พัก: $name ว่าง ${FreeTime.dur(it.total)}", "Best day to rest: $name, ${FreeTime.dur(it.total)} free"), color = C.freeTime.calm, fontSize = TS.body)
+            Text(tr("ช่วงนั้นว่างมากสุด: $name ว่าง ${FreeTime.dur(it.total)}", "Most free in that run: $name, ${FreeTime.dur(it.total)}"), color = C.freeTime.calm, fontSize = TS.body)
         }
         if (m.nights > 0) Text(if (left) tr("เวรดึกที่เหลือ ${m.nights} คืน", "${m.nights} night shifts left") else tr("เวรดึก ${m.nights} คืน", "${m.nights} night shifts"), color = C.text2, fontSize = TS.caption)
         if (partner) FreeTime.togetherDays(days).size.let {

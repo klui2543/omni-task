@@ -21,7 +21,7 @@ object FreeTime {
     enum class Kind { FREE, JOB, SHIFT, EVENT, NAP, REST, NIGHT, PAST }
 
     /** What a free stretch suits. */
-    enum class Fit { DAY_OFF, DEEP, LIGHT_REST, LIGHT, UNKNOWN }
+    enum class Fit { DAY_OFF, UNKNOWN }
 
     /** A stretch in minutes from the day's start. */
     data class Span(val from: Int, val to: Int) {
@@ -80,8 +80,6 @@ object FreeTime {
 
     /** A free stretch shorter than this is not worth telling. */
     const val MIN_FREE = 60
-    /** Long enough for deep work. */
-    const val DEEP = 180
     /** Hours of a shift with no times in the calendar, and of a day away. */
     private const val UNTIMED_FROM = 8 * 60 + 30
     /** The partner's shift with no times: as the one that had them, 12 December 2026. */
@@ -256,13 +254,14 @@ object FreeTime {
         },
     )
 
-    /** What [len] free minutes on [day] suit; not known while its shifts are not posted. */
-    fun fit(day: Day, len: Int): Fit = when {
+    /**
+     * The fact told beside [day]'s free time, if there is one. What the time suits is the owner's to judge (2026-12-24,
+     * "ก"): no word for deep or light work.
+     */
+    fun fit(day: Day): Fit? = when {
         !day.posted -> Fit.UNKNOWN
         day.dayOff -> Fit.DAY_OFF
-        day.afterNight -> Fit.LIGHT_REST
-        len >= DEEP -> Fit.DEEP
-        else -> Fit.LIGHT
+        else -> null
     }
 
     // ---- Now ----
@@ -330,15 +329,15 @@ object FreeTime {
 
     // ---- Week and month ----
 
-    /** The days for deep work, best first: not after a night shift, a long free stretch, the shifts known. */
-    fun deepDays(days: List<Day>): List<Day> = days.filter { it.posted && !it.afterNight && it.longest >= DEEP }.sortedByDescending { it.total }
+    /** The days with free time and their shifts known, the most first. */
+    fun freest(days: List<Day>): List<Day> = days.filter { it.posted && it.total > 0 }.sortedByDescending { it.total }
 
     data class Month(
         val off: List<Day>,
         /** The longest run of days without a full day off, when it is a week or more. */
         val run: List<Day>,
-        /** The day in [run] with the most free time, for a rest. */
-        val rest: Day?,
+        /** The day in [run] with the most free time. */
+        val freestInRun: Day?,
         /** Night shifts still to come: mornings after one, today's left out once the morning has come. */
         val nights: Int,
         /** The first day the shifts are not posted for. */
@@ -355,9 +354,7 @@ object FreeTime {
             if (cur.size > run.size) run = cur
         }
         if (run.size < LONG_RUN) run = emptyList()
-        // In a long run, a rest in its middle breaks it best.
-        val middle = if (run.size > 2 * LONG_RUN) run.drop(LONG_RUN).dropLast(3) else run
-        return Month(known.filter { it.dayOff }, run, middle.maxByOrNull { it.total }?.takeIf { it.total > 0 }, days.count { it.afterNight && it.gone < 6 * 60 }, days.firstOrNull { !it.posted }?.date)
+        return Month(known.filter { it.dayOff }, run, run.maxByOrNull { it.total }?.takeIf { it.total > 0 }, days.count { it.afterNight && it.gone < 6 * 60 }, days.firstOrNull { !it.posted }?.date)
     }
 
     // ---- Words, the same on the widget and in the panel ----
@@ -385,9 +382,6 @@ object FreeTime {
 
     fun name(fit: Fit): String = when (fit) {
         Fit.DAY_OFF -> tr("หยุดเต็มวัน", "Full day off")
-        Fit.DEEP -> tr("ทำงานลึกได้", "Deep work")
-        Fit.LIGHT_REST -> tr("งานเบาหรือพัก", "Light work or rest")
-        Fit.LIGHT -> tr("งานเบา", "Light work")
         Fit.UNKNOWN -> tr("ยังไม่รวมเวร", "Shifts not posted")
     }
 

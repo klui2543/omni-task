@@ -169,11 +169,16 @@ class FreeTimeTest {
     }
 
     @Test
-    fun theBestDayForDeepWorkIsFriday() {
+    fun theFreestDayIsToldWithNoWordForWhatItSuits() {
         val week = days(to = "2026-12-28")
-        assertEquals(listOf(d("2026-12-25")), FreeTime.deepDays(week).map { it.date })
-        assertEquals(FreeTime.Fit.DEEP, week.on("2026-12-25").let { FreeTime.fit(it, it.longest) })
-        assertEquals(FreeTime.Fit.LIGHT_REST, week.on("2026-12-26").let { FreeTime.fit(it, it.longest) })
+        val freest = FreeTime.freest(week)
+        assertEquals(week.filter { it.total > 0 }.maxOf { it.total }, freest.first().total)
+        assertEquals(freest.map { it.total }.sortedDescending(), freest.map { it.total })
+        // A morning after a night shift counts like any other day: it is free time all the same.
+        assertTrue(freest.any { it.date == d("2026-12-26") })
+        // No word for deep or light work, on a weekday or after a night shift.
+        assertNull(FreeTime.fit(week.on("2026-12-25")))
+        assertNull(FreeTime.fit(week.on("2026-12-26")))
     }
 
     @Test
@@ -183,7 +188,7 @@ class FreeTimeTest {
         assertEquals(listOf(d("2026-12-31")), dec.off.map { it.date })
         assertEquals(6, dec.nights)
         assertEquals(9, dec.run.size)
-        assertEquals(d("2026-12-26"), dec.rest?.date)
+        assertEquals(dec.run.maxOf { it.total }, dec.freestInRun?.total)
         assertTrue(FreeTime.month(all.filter { it.date.monthNumber == 1 }).off.any { it.date == d("2027-01-01") })
         assertNull(dec.unknownFrom)
     }
@@ -192,10 +197,10 @@ class FreeTimeTest {
     fun aMonthNotPostedYetIsNeverPromised() {
         val feb = days(from = "2027-02-01", to = "2027-02-28")
         assertTrue(feb.none { it.posted })
-        assertTrue(FreeTime.deepDays(feb).isEmpty())
-        assertTrue(feb.all { FreeTime.fit(it, it.longest) == FreeTime.Fit.UNKNOWN })
+        assertTrue(FreeTime.freest(feb).isEmpty())
+        assertTrue(feb.all { FreeTime.fit(it) == FreeTime.Fit.UNKNOWN })
         val m = FreeTime.month(feb)
-        assertTrue(m.off.isEmpty() && m.rest == null && m.run.isEmpty())
+        assertTrue(m.off.isEmpty() && m.freestInRun == null && m.run.isEmpty())
         assertEquals(d("2027-02-01"), m.unknownFrom)
         assertTrue(days(from = "2027-01-28").all { it.posted }, "a month with a shift in it is posted to its end")
     }
