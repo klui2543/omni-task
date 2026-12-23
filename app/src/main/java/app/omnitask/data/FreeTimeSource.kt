@@ -42,7 +42,7 @@ object FreeTimeSource {
         val last = month.plusMonths(2).minusDays(1)
         // From the start of this month at least: a shift early in it says the month is posted.
         val from = minOf(month, today.minusDays(BACK_DAYS))
-        // Two days past the last one: a night shift the morning after makes its evening short.
+        // Two days past the last one: a shift there tells that the days before it are posted.
         val input = Scheduler.readPunch(context, now, (last.toEpochDays() - today.toEpochDays()) + 2L, from, strict = true)
         if (!input.read) return Read.NoCalendar
         val memory = DayFill.decode(context.getSharedPreferences(DayFillMode.PREFS, Context.MODE_PRIVATE).getString(DayFillMode.MEMORY, null)) ?: DayFill.Memory()

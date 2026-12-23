@@ -315,8 +315,8 @@ object FreeTime {
             Kind.SHIFT -> tr("อยู่เวรถึง $to", "On shift until $to")
             Kind.EVENT -> tr("มีนัดถึง $to", "Busy until $to")
             Kind.NAP -> tr("นอนถึง $to", "Asleep until $to")
-            Kind.NIGHT -> tr("กลางคืน", "Night")
-            Kind.REST, Kind.PAST -> tr("ยังไม่ว่างถึง $to", "Not free until $to")
+            // With no time: what comes next can be the job or an event, and [detail] says when it is free.
+            Kind.NIGHT, Kind.REST, Kind.PAST -> tr("ยังไม่ว่าง", "Not free yet")
         }
     }
 

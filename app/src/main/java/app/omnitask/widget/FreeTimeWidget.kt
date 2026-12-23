@@ -246,7 +246,8 @@ class FreeTimeWidget : GlanceAppWidget() {
                         // The 2 dp between stretches are the card showing through.
                         Box(GlanceModifier.width(w.dp).fillMaxHeight().padding(end = if (p === pieces.last() || w < 5f) 0.dp else 2.dp)) {
                             Box(GlanceModifier.fillMaxSize().background(cp { color(it, p.kind) }), contentAlignment = Alignment.Center) {
-                                val text = FreeTime.short(p.kind)
+                                // The widget has no key under its bar, so its grey says what it is here.
+                                val text = if (p.kind == Kind.REST) tr("ไม่นับ", "Not free") else FreeTime.short(p.kind)
                                 if (text.isNotEmpty() && w >= 34f) Label(text, cp { if (p.kind == Kind.FREE) it.freeTime.onFree else it.freeTime.on }, 12.sp, bold = p.kind == Kind.FREE)
                             }
                         }

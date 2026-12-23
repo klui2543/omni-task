@@ -162,7 +162,7 @@ object Scheduler {
             ?.takeIf { it.day == now.date && app.omnitask.widget.LockCardMode.isOn(context) }
             ?.let { app.omnitask.model.LockPlan.nextChange(it, now.hour * 60 + now.minute) }
             ?.let { now.date.atStartOfDay().plusMinutes(it.toLong()) }
-        // The free time widget says "ว่างถึง 20:30": it is redrawn when that stops being true.
+        // The free time widget says "ว่างถึง 24:00": it is redrawn when that stops being true.
         val byFree = app.omnitask.widget.FreeTimeWidget.nextChange(context)?.takeIf { it > now }
         val at = listOfNotNull(byEvents, byPlan, byFree).minOrNull()
         val tick = PlannedAlarm(AlarmKind.RESCAN, at ?: now, "widget-tick")
