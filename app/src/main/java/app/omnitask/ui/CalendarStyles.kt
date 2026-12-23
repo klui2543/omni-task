@@ -49,13 +49,16 @@ object CalendarStyles {
     /** [partner]: the owner's switch "ปฏิทินของแฟน" (2026-12-23): its timed entries are when the partner is not free. */
     data class Style(val color: Int?, val label: String, val partner: Boolean = false)
 
-    /** As kept on the phone: "colour|label|1 or 0". One kept before the switch has no third part: its label said whose it is. */
-    internal fun encode(s: Style): String = "${s.color ?: ""}|${s.label.replace('|', ' ')}|${if (s.partner) 1 else 0}"
+    /** The colour and label as kept on the phone, under the calendar's id: "colour|label", as before the switch. */
+    internal fun encode(s: Style): String = "${s.color ?: ""}|${s.label}"
 
-    internal fun decode(text: String): Style {
-        val parts = text.split('|')
-        val label = parts.getOrElse(1) { "" }
-        return Style(parts[0].toIntOrNull(), label, if (parts.size > 2) parts[2] == "1" else FreeTime.labelSaysPartner(label))
+    /**
+     * What is kept for one calendar. [partner] is the switch, under a key of its own ([PARTNER]) so an older build still
+     * reads the colour and label as they are; null when it was never touched: then the label says whose it is, as before.
+     */
+    internal fun decode(text: String?, partner: Boolean?): Style {
+        val label = text?.substringAfter('|', "").orEmpty()
+        return Style(text?.substringBefore('|')?.toIntOrNull(), label, partner ?: FreeTime.labelSaysPartner(label))
     }
 
     /** Quiet colours that sit with the app's themes; the index is what is stored. */
@@ -65,6 +68,7 @@ object CalendarStyles {
     )
 
     private const val PREFS = "omni-calendar-style"
+    private const val PARTNER = "partner:"
     private val styles = mutableStateMapOf<Long, Style>()
     private var loaded = false
 
@@ -72,11 +76,14 @@ object CalendarStyles {
     fun load(context: Context) {
         if (loaded) return
         loaded = true
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.forEach { (k, v) ->
-            val id = k.toLongOrNull() ?: return@forEach
-            val text = v as? String ?: return@forEach
-            styles[id] = decode(text)
-        }
+        styles.putAll(kept(context))
+    }
+
+    /** Every calendar with something kept on the phone. */
+    internal fun kept(context: Context): Map<Long, Style> {
+        val all = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        return all.keys.mapNotNull { it.removePrefix(PARTNER).toLongOrNull() }.distinct()
+            .associateWith { decode(all[it.toString()] as? String, all[PARTNER + it] as? Boolean) }
     }
 
     fun of(calendarId: Long): Style? = styles[calendarId]
@@ -101,10 +108,11 @@ object CalendarStyles {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         if (style == null || (style.color == null && style.label.isBlank() && !style.partner)) {
             styles.remove(calendarId)
-            prefs.remove(calendarId.toString())
+            prefs.remove(calendarId.toString()).remove(PARTNER + calendarId)
         } else {
             styles[calendarId] = style
-            prefs.putString(calendarId.toString(), encode(style))
+            if (style.color == null && style.label.isBlank()) prefs.remove(calendarId.toString()) else prefs.putString(calendarId.toString(), encode(style))
+            prefs.putBoolean(PARTNER + calendarId, style.partner)
         }
         prefs.apply()
     }

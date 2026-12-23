@@ -298,7 +298,7 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
         if (read.noHolidays) Note(tr("เครื่องนี้ไม่มีปฏิทินวันหยุด จึงนับงานประจำทุกวันจันทร์ถึงศุกร์", "This phone has no holiday calendar, so the day job is counted every weekday"))
         when (read.partner) {
             Partner.READ -> {}
-            Partner.UNREAD -> Note(tr("อ่านปฏิทินของแฟนไม่ได้ จึงไม่รู้ว่าว่างตรงกันเมื่อไร ลองเปิดปฏิทินนั้นและการซิงก์ในแอปปฏิทิน", "Your partner's calendar could not be read, so shared free time is not known. Check that it is shown and synced in the calendar app"))
+            Partner.UNREAD -> Note(tr("อ่านปฏิทินของแฟนไม่ได้ จึงไม่รู้ว่าว่างตรงกันเมื่อไร ลองเปิดปฏิทินนั้นและการซิงก์ในแอปปฏิทิน และเปิด อ่านปฏิทินจาก Google ตรง ในตั้งค่า", "Your partner's calendar could not be read, so shared free time is not known. Check that it is shown and synced in the calendar app, and that Read calendars straight from Google is on in Settings"))
             Partner.NONE -> Text(tr("ถ้าอยากเห็นช่วงที่แฟนว่างด้วย ให้แตะวงกลมสีหน้าปฏิทินของแฟนในตั้งค่า แล้วเปิด ปฏิทินของแฟน", "To see when your partner is free too, tap the colour circle of their calendar in Settings and switch on My partner's calendar"), color = C.muted, fontSize = TS.caption)
         }
     }

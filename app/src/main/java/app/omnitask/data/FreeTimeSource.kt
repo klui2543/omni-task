@@ -51,10 +51,19 @@ object FreeTimeSource {
         val noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS
         if (!partner) return Read.Ok(days, noHolidays)
         val theirs = input.facts.othersCalendars.filter(CalendarStyles::isPartner).toSet()
+        if (partnerMissing(context)) return Read.Ok(days, noHolidays, Partner.UNREAD)
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
         return Read.Ok(FreeTime.withPartner(days, events), noHolidays, Partner.READ)
     }
+
+    /**
+     * Whether a calendar switched on as the partner's can't be seen just now: one read from Google directly (its id is
+     * below zero) while that reading is switched off, or before Google's list was ever read. Without it their time would
+     * look free. One that Google's list no longer has is gone, as is a phone calendar no longer listed.
+     */
+    internal fun partnerMissing(context: Context): Boolean =
+        CalendarStyles.partners().any { it < 0 } && GoogleOnlyCalendars.calendars(context).isEmpty()
 
     /**
      * The events of the partner's calendars, switched off in Omni's list or not. Null when they could not be read or

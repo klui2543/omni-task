@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.data.CalendarReader
+import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.GoogleReadMode
 import app.omnitask.model.Profile
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,11 +66,33 @@ class PartnerSwitchTest {
 
     @Test
     fun whatWasKeptBeforeTheSwitchStillReads() {
-        assertEquals(CalendarStyles.Style(1, "แฟน", partner = true), CalendarStyles.decode("1|แฟน"))
-        assertEquals(CalendarStyles.Style(1, "เบบี้รักยิ้ม"), CalendarStyles.decode("1|เบบี้รักยิ้ม"))
-        assertEquals(CalendarStyles.Style(null, "เวร"), CalendarStyles.decode("|เวร"))
-        listOf(CalendarStyles.Style(null, "แฟน"), CalendarStyles.Style(2, "", partner = true), CalendarStyles.Style(0, "เบบี้รักยิ้ม", partner = true)).forEach {
-            assertEquals("switched off stays off, whatever the label", it, CalendarStyles.decode(CalendarStyles.encode(it)))
+        assertEquals(CalendarStyles.Style(1, "แฟน", partner = true), CalendarStyles.decode("1|แฟน", null))
+        assertEquals(CalendarStyles.Style(1, "เบบี้รักยิ้ม"), CalendarStyles.decode("1|เบบี้รักยิ้ม", null))
+        assertEquals("switched off stays off, whatever the label", CalendarStyles.Style(null, "แฟน"), CalendarStyles.decode("|แฟน", false))
+    }
+
+    @Test
+    fun theSwitchIsKeptBesideTheColourAndLabelWhichAnOlderBuildStillReads() {
+        listOf(CalendarStyles.Style(null, "แฟน"), CalendarStyles.Style(null, "", partner = true), CalendarStyles.Style(0, "เบบี้รักยิ้ม", partner = true)).forEach {
+            CalendarStyles.set(context, job, it)
+            assertEquals(it, CalendarStyles.kept(context)[job])
+        }
+        val prefs = context.getSharedPreferences("omni-calendar-style", Context.MODE_PRIVATE)
+        assertEquals("0|เบบี้รักยิ้ม", prefs.getString(job.toString(), null))
+        CalendarStyles.set(context, job, null)
+        assertNull(CalendarStyles.kept(context)[job])
+    }
+
+    @Test
+    fun aPartnersCalendarReadFromGoogleIsMissedWhileThatReadingIsOff() {
+        val was = GoogleReadMode.isOn(context)
+        try {
+            GoogleReadMode.set(context, false)
+            assertFalse(FreeTimeSource.partnerMissing(context))
+            CalendarStyles.set(context, job, CalendarStyles.Style(null, "เบบี้รักยิ้ม", partner = true))
+            assertTrue(FreeTimeSource.partnerMissing(context))
+        } finally {
+            GoogleReadMode.set(context, was)
         }
     }
 }
