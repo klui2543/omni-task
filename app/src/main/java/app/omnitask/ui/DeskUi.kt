@@ -288,7 +288,6 @@ private fun Answer(
     onApplyMoves: (List<SecretaryDesk.Move>) -> Unit, onTeach: (String) -> Unit, onAskAi: ((String) -> Unit)? = null, onClaude: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("เลขา", "Secretary"), color = C.faint, fontSize = TS.micro)
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp)).background(C.card).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
