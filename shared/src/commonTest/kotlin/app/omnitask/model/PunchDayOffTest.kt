@@ -132,7 +132,8 @@ class PunchDayOffTest {
         val work = listOf(PunchWatch.Work("งานประจำ", t("08:30"), t("16:30")), PunchWatch.Work("O11", t("12:30"), t("16:30")))
         val p = Plan.of(listOf(PunchClock.Alarm(Kind.IN, jobOnly, t("07:30"))), PunchClock.State(), 10, Plan(), true, t("06:00"), work = mapOf(jobOnly to work))
         val w = Watch().gets(p).rangAt(listOf(id), t("07:30")).dayOff(DayOff(day, true, t("07:31"), id))
-        assertEquals(t("07:41"), w.next(t("07:32")))
+        // The job's punch at 08:30 is gone: the shift's comes, the same hour ahead of it.
+        assertEquals(t("11:30"), w.next(t("07:32")))
     }
 
     @Test

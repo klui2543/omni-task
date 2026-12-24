@@ -234,9 +234,9 @@ class PunchActivity : ComponentActivity() {
         // Before the cancel, whose word that this reminder closed must not take the screen down.
         offDay = day
         PunchAlarm.cancel(this, id)
+        PunchAlarm.tick(this)
         // Another reminder still ringing goes on: the hold had quieted the phone.
         PunchAlarm.buzz(this)
-        PunchAlarm.tick(this)
         if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendDay(PunchAlarm.ACTION_DAY_OFF, id, day)
     }
 

@@ -46,12 +46,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.PunchClock
-import app.omnitask.model.RealDay
 import app.omnitask.model.PunchWatch
 import app.omnitask.model.tr
 import app.omnitask.time.*
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -273,6 +273,7 @@ class PunchRingActivity : ComponentActivity() {
         val now = LocalDateTime.now()
         val day = offDay(item, now) ?: return
         stopped = item
+        heldDay = day
         held = PunchBell.watch(this).plan.items.filter { it.block == item.block }
         Buzz.tick(this)
         // A try keeps nothing: it only ends, here and on the phone.
@@ -286,10 +287,13 @@ class PunchRingActivity : ComponentActivity() {
     /** The alarms of the round as they were when "วันนี้หยุด" was held, for the undo. */
     private var held = emptyList<PunchWatch.Item>()
 
+    /** The day held, which the undo takes back even after midnight. */
+    private var heldDay: LocalDate? = null
+
     private fun offDay(item: PunchWatch.Item, now: LocalDateTime) = PunchClock.offDay(
         item.block, now,
-        // The pieces that run the job's own hours, where the phone named them.
-        item.work.filter { it.start.time == RealDay.Job.WEEKDAYS.from && it.end == it.start.date.atTime(RealDay.Job.WEEKDAYS.to) }.map { it.start.date },
+        // The job's own pieces, where the phone named them.
+        item.work.filter { it.isJob }.map { it.start.date },
     )
 
     /** "กดค้าง วันนี้หยุด": outlined, filling grey while held, with the watch quiet, as [HoldButton] counts. */
@@ -345,7 +349,7 @@ class PunchRingActivity : ComponentActivity() {
             if (item.shiftStays) Label(PunchClock.offShiftStays(), W.muted, 10)
             Button(PunchClock.offUndo(), 11, W.raised, W.text) {
                 val now = LocalDateTime.now()
-                val day = offDay(item, now)
+                val day = heldDay
                 if (day != null && !item.id.startsWith("punch-test-")) PunchBell.dayOff(this@PunchRingActivity, PunchWatch.DayOff(day, false, now, item.id), held)
                 stopped = null
             }

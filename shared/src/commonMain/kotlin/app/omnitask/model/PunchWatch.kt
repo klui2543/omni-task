@@ -55,6 +55,11 @@ object PunchWatch {
     /** One piece of a round as the watch names it: "O11 รอบ 3", [hours] "02:30 ถึง 08:30" (owner, 2026-12-24). */
     data class Work(val name: String, val start: LocalDateTime, val end: LocalDateTime) {
         val hours: String get() = PunchClock.workHours(start, end)
+
+        /** Whether this piece is the day job: its name, in either language the phone may use, and its hours. */
+        val isJob: Boolean
+            get() = (name == "งานประจำ" || name == "Day job") &&
+                start.time == RealDay.Job.WEEKDAYS.from && end == start.date.atTime(RealDay.Job.WEEKDAYS.to)
     }
 
     /** [PunchClock.work] in the words of the phone's own reminder. */
@@ -228,6 +233,18 @@ object PunchWatch {
          * the end of a snooze tapped here each ring once, so out of reach it rings for the time it knows and then stops. A punch in snoozed here or
          * asked about goes on, until [GO_ON_MINUTES] into the round.
          */
+        /**
+         * When [i], held at [at], comes again: a snooze later; but a punch in of a round the job began, with a shift
+         * starting later, comes the same lead before that shift instead, as the job's punch is gone.
+         */
+        private fun heldAgain(i: Item, at: LocalDateTime): LocalDateTime {
+            val snoozed = at.plusMinutes(snoozeMinutes.toLong())
+            if (i.kind != PunchClock.Kind.IN) return snoozed
+            val shift = i.work.filterNot { it.isJob }.minByOrNull { it.start }?.takeIf { it.start > i.block.start } ?: return snoozed
+            val lead = ChronoUnit.MINUTES.between(i.at, i.block.start).coerceAtLeast(0)
+            return maxOf(shift.start.minusMinutes(lead), snoozed)
+        }
+
         private fun nextOf(i: Item): LocalDateTime? {
             if (silenced(i)) return null
             val tap = tapOn(i)
@@ -241,7 +258,7 @@ object PunchWatch {
             // "วันนี้หยุด" held on a round with a shift in it takes the job away, not the shift's punch: out of the
             // phone's reach it comes again like a snooze.
             val held = last?.let { l -> daysOff.firstOrNull { it.off && it.id == i.id && it.at >= l } }
-                ?.takeIf { !moved }?.at?.plusMinutes(snoozeMinutes.toLong())
+                ?.takeIf { !moved }?.let { heldAgain(i, it.at) }
             return listOfNotNull(i.shown, i.at, until, again, held)
                 .filter { until == null || it >= until }
                 .filter { last == null || it > last.plusSeconds(SKEW_SECONDS) }
