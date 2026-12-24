@@ -211,6 +211,28 @@ class PunchWatchTest {
     }
 
     @Test
+    fun namesTheWorkThePunchIsFor() {
+        val round = PunchClock.Block(t("02:30"), t("16:30"), hasJob = true)
+        val work = PunchWatch.work(
+            listOf(
+                PunchClock.Source(PunchClock.SourceKind.SHIFT, t("02:30"), t("08:30"), title = "O11\tรอบ 3\nจาก  เพลง"),
+                PunchClock.Source(PunchClock.SourceKind.JOB, t("08:30"), t("16:30")),
+            ),
+        )
+        val alarms = listOf(PunchClock.Alarm(Kind.IN, round, t("01:30")), PunchClock.Alarm(Kind.OUT, round, t("16:30")))
+        val sent = Plan.of(alarms, none, 10, Plan(), true, t("01:00"), work = mapOf(round to work))
+        val watch = Watch.parse(Watch().gets(sent).render())
+        val (into, out) = watch.plan.items
+        assertEquals(PunchWatch.Work("O11 รอบ 3 จาก เพลง", "02:30 ถึง 08:30"), into.now)
+        assertEquals("08:30 ถึง 16:30", out.now?.hours)
+        assertEquals(sent, watch.plan)
+        // One from before this has the alarm lines only.
+        val old = Plan.parse(sent.render().lines().filterNot { it.startsWith("work") }.joinToString("\n"))
+        assertNull(old.items.first().now)
+        assertEquals(sent.items.map { it.id }, old.items.map { it.id })
+    }
+
+    @Test
     fun aPlanThatCouldNotReadTheCalendarsKeepsTheShifts() {
         val last = Plan(listOf(PunchWatch.Item(shift.id(Kind.IN), shift.start.minusHours(1), shift.end, null, shift)))
         val now = t("06:00")

@@ -14,7 +14,9 @@ android {
         applicationId = "app.omnitask"
         // Wear OS 3, the oldest a Galaxy Watch 4 or later runs.
         minSdk = 30
-        targetSdk = 34
+        // Not 34: from there Android lets only apps with a special access turn the screen on by themselves
+        // (REQUIRE_TURN_SCREEN_ON_PERMISSION), which the punch reminder does when its screen stays dark.
+        targetSdk = 33
         val build = (System.getenv("OMNI_BUILD_NUMBER") ?: "1").toInt()
         versionCode = build
         versionName = "0.2.$build"
@@ -37,6 +39,11 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    lint {
+        // Google Play's rule; this app is installed from a file.
+        disable += "ExpiredTargetSdkVersion"
     }
 
     buildFeatures {

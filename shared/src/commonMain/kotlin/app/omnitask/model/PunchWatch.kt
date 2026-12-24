@@ -33,13 +33,31 @@ object PunchWatch {
 
     /**
      * One alarm. [at]: when the phone rings it next. [shown]: when the phone rang it, while it waits for a tap there.
-     * It is over at [until] whatever happens. [claimed]: said to be logged, and now asked about again.
+     * It is over at [until] whatever happens. [claimed]: said to be logged, and now asked about again. [work]: the pieces
+     * of the round, oldest first; empty when the phone could not tell.
      */
-    data class Item(val id: String, val at: LocalDateTime, val until: LocalDateTime, val shown: LocalDateTime?, val block: PunchClock.Block, val claimed: Boolean = false) {
+    data class Item(
+        val id: String, val at: LocalDateTime, val until: LocalDateTime, val shown: LocalDateTime?, val block: PunchClock.Block,
+        val claimed: Boolean = false, val work: List<Work> = emptyList(),
+    ) {
         val kind: PunchClock.Kind get() = if (id.startsWith("punch-in-") || id == "${TEST}in") PunchClock.Kind.IN else PunchClock.Kind.OUT
+
+        /** The piece this punch is for: the first of the round on the way in, the last on the way out. */
+        val now: Work? get() = if (kind == PunchClock.Kind.IN) work.firstOrNull() else work.lastOrNull()
 
         fun render(): String = "alarm $id $at $until ${shown ?: "-"} ${block.encode()}"
     }
+
+    /** One piece of a round as the watch names it: "O11 รอบ 3" and "02:30 ถึง 08:30" (owner, 2026-12-24). */
+    data class Work(val name: String, val hours: String)
+
+    /** [PunchClock.work] in the words of the phone's own reminder. */
+    fun work(sources: List<PunchClock.Source>): List<Work> =
+        sources.map { Work(PunchClock.workName(it).split(Regex("\\s+")).joinToString(" "), PunchClock.workHours(it)) }
+
+    // Its own line, which a watch app from before it leaves out; the fields hold spaces, so tabs part them.
+    private const val TAB = '\t'
+    private fun workLines(i: Item): List<String> = i.work.map { listOf("work", i.id, it.hours, it.name).joinToString("$TAB") }
 
     /** A snooze length picked on the watch at [at] (tapped "เลื่อน", owner 2026-12-24), for the phone to take over. */
     data class Pick(val minutes: Int, val at: LocalDateTime) {
@@ -55,7 +73,7 @@ object PunchWatch {
 
     /** [pickedAt]: when [snoozeMinutes] was last picked, on either device; null when never. */
     data class Plan(val items: List<Item> = emptyList(), val snoozeMinutes: Int = PunchClock.DEFAULT_SNOOZE, val pickedAt: LocalDateTime? = null) {
-        fun render(): String = (listOf("snooze $snoozeMinutes") + listOfNotNull(pickedAt?.let { "picked $it" }) + items.map { it.render() } + items.filter { it.claimed }.map { "claim ${it.id}" }).joinToString("\n")
+        fun render(): String = (listOf("snooze $snoozeMinutes") + listOfNotNull(pickedAt?.let { "picked $it" }) + items.map { it.render() } + items.filter { it.claimed }.map { "claim ${it.id}" } + items.flatMap(::workLines)).joinToString("\n")
 
         /** These alarms as [state] has them now: without the logged ones, a snoozed one at its snooze, one that rang marked so. */
         fun with(state: PunchClock.State): Plan = copy(
@@ -74,12 +92,15 @@ object PunchWatch {
         companion object {
             /**
              * The plan to send for the [alarms] the phone just set. When the calendars were not [read] those are the day
-             * job's only, so the alarms of the [last] plan stay beside them.
+             * job's only, so the alarms of the [last] plan stay beside them. [work]: the pieces of each round.
              */
-            fun of(alarms: List<PunchClock.Alarm>, state: PunchClock.State, snoozeMinutes: Int, last: Plan, read: Boolean, now: LocalDateTime, pickedAt: LocalDateTime? = null): Plan {
+            fun of(
+                alarms: List<PunchClock.Alarm>, state: PunchClock.State, snoozeMinutes: Int, last: Plan, read: Boolean, now: LocalDateTime,
+                pickedAt: LocalDateTime? = null, work: Map<PunchClock.Block, List<Work>> = emptyMap(),
+            ): Plan {
                 val items = alarms.map { a ->
                     val until = if (a.kind == PunchClock.Kind.IN) a.block.end else a.block.end.plusHours(PunchClock.LATE_OUT_HOURS)
-                    Item(a.id, a.at, until, null, a.block)
+                    Item(a.id, a.at, until, null, a.block, work = work[a.block].orEmpty())
                 }
                 val ids = items.map { it.id }.toSet()
                 val kept = if (read) emptyList() else last.items.filter { it.id !in ids && it.until > now }
@@ -91,8 +112,14 @@ object PunchWatch {
                 var snooze = PunchClock.DEFAULT_SNOOZE
                 val items = ArrayList<Item>()
                 val claimed = HashSet<String>()
+                val work = HashMap<String, MutableList<Work>>()
                 var pickedAt: LocalDateTime? = null
                 text.orEmpty().lines().forEach { line ->
+                    val w = line.trim().split(TAB)
+                    if (w.size == 4 && w[0] == "work") {
+                        work.getOrPut(w[1]) { ArrayList() } += Work(w[3], w[2])
+                        return@forEach
+                    }
                     val f = line.trim().split(' ')
                     when {
                         f.size == 2 && f[0] == "snooze" -> snooze = PunchClock.minutes(f[1].toIntOrNull(), PunchClock.DEFAULT_SNOOZE)
@@ -104,7 +131,7 @@ object PunchWatch {
                         }
                     }
                 }
-                return Plan(items.map { it.copy(claimed = it.id in claimed) }, snooze, pickedAt)
+                return Plan(items.map { it.copy(claimed = it.id in claimed, work = work[it.id].orEmpty()) }, snooze, pickedAt)
             }
         }
     }

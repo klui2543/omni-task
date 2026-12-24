@@ -89,6 +89,10 @@
 บันทึกวิ่ง: อ่านเองตอนไม่ได้เปิดแอป | app/src/main/java/app/omnitask/notify/AlarmReceiver.kt | RunLogSync.sync(context, background = true)
 # Klui เลือก 22 ธ.ค. "ส่งเวลาล่วงหน้า นาฬิกาตั้งปลุกเอง" หน้าตา A: เตือนทาบบัตรบนนาฬิกา
 นาฬิกา: มือถือส่งเตือนทาบบัตรล่วงหน้า | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchToWatch.plan(context, alarms
+# Klui เลือก 24 ธ.ค. "ปลุกจอเอง มือถือช่วยสำรอง" และ "it not show the details of shift ID/work"
+นาฬิกา: จอไม่ขึ้นก็ปลุกจอเอง | wear/src/main/java/app/omnitask/wear/PunchService.kt | ACQUIRE_CAUSES_WAKEUP
+นาฬิกา: มือถือเงียบเมื่อจอนาฬิกาขึ้นจริงเท่านั้น | wear/src/main/java/app/omnitask/wear/WakeListener.kt | PunchService.shows(this, id)
+นาฬิกา: จอเตือนบอกชื่องานหรือเวร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | item.now
 นาฬิกา: ปิดที่มือถือแล้วนาฬิกาปิด | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | tellWatch(context, id)
 นาฬิกา: ปิดที่นาฬิกาแล้วมือถือปิด | app/src/main/java/app/omnitask/notify/WatchListener.kt | PunchToWatch.taps(this
 นาฬิกา: จอเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | PunchService.ACTION_DONE

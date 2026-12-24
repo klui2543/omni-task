@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.omnitask.model.PunchClock
@@ -34,6 +35,7 @@ enum class Missing { NOTIFICATIONS, CHANNEL, FULL_SCREEN }
 class PunchService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
+    private var light: PowerManager.WakeLock? = null
     private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,7 +73,29 @@ class PunchService : Service() {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:punch").apply { acquire(RING_MS + 60_000L) }
         Buzz.start(this, this, pastScreenOff = true)
         handler.postDelayed(::end, RING_MS)
+        handler.postDelayed(::lightUp, LIGHT_AFTER_MS)
     }
+
+    /**
+     * The full-screen notification did not bring the screen up (owner, 2026-12-24, with the battery saver on): lights it
+     * and opens the reminder. Where Android refuses to open it from here, the notification comes again on the lit screen
+     * and pops up there. Not sooner, as on a lit screen a full-screen notification only pops up.
+     */
+    private fun lightUp() {
+        if (up(this) || state.value.isEmpty()) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP
+            light = getSystemService(PowerManager::class.java).newWakeLock(flags, "omni:punch-screen").apply { acquire(LIGHT_MS) }
+        }.onFailure { Log.w(TAG, "could not light the screen", it) }
+        runCatching { startActivity(screenIntent()) }.onFailure { Log.w(TAG, "could not open the reminder", it) }
+        handler.postDelayed({
+            val item = state.value.firstOrNull()
+            if (item != null && !up(this)) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(item))
+        }, AGAIN_AFTER_MS)
+    }
+
+    private fun screenIntent() = Intent(this, PunchRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** Drops what is over; the ringing ends with the last one. */
     private fun check() {
@@ -94,13 +118,14 @@ class PunchService : Service() {
             .setOngoing(true)
         if (item == null) return b.setContentTitle(tr("ทาบบัตร", "Punch clock")).build()
         val screen = PendingIntent.getActivity(
-            this, 4, Intent(this, PunchRingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            this, 4, screenIntent(),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val watch = PunchBell.watch(this)
         val ask = watch.asks(item)
         return b.setContentTitle(PunchClock.title(item.kind, ask))
-            .setContentText(PunchClock.mainLine(item.kind, item.block, LocalDateTime.now()))
+            .setContentText(item.now?.let { "${it.name} ${it.hours}" } ?: PunchClock.mainLine(item.kind, item.block, LocalDateTime.now()))
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setFullScreenIntent(screen, true)
             .setContentIntent(screen)
             // Held, which only the screen can do.
@@ -117,6 +142,8 @@ class PunchService : Service() {
         Buzz.stop(this, this)
         wake?.takeIf { it.isHeld }?.release()
         wake = null
+        light?.takeIf { it.isHeld }?.release()
+        light = null
     }
 
     private fun end() {
@@ -138,6 +165,12 @@ class PunchService : Service() {
         const val ACTION_SNOOZE = "app.omnitask.wear.PUNCH_SNOOZE"
         const val CHANNEL = "punch"
         private const val NOTIFICATION = 2
+        private const val TAG = "PunchService"
+
+        // Time for the full-screen notification to do it alone, for the reminder to open once lit, and to read it.
+        private const val LIGHT_AFTER_MS = 1_500L
+        private const val AGAIN_AFTER_MS = 1_200L
+        private const val LIGHT_MS = 15_000L
 
         // A little short, so the ring is over, and its screen can open anew, when the phone's next comes ten minutes on.
         private const val RING_MS = PunchWatch.RING_MINUTES * 60_000L - 10_000L
@@ -149,6 +182,15 @@ class PunchService : Service() {
 
         /** Whether reminder [id] rings here now. */
         fun rings(id: String): Boolean = state.value.any { it.id == id }
+
+        /** Set by [PunchRingActivity] while it is in front. */
+        @Volatile
+        var inFront = false
+
+        private fun up(context: Context) = inFront && context.getSystemService(PowerManager::class.java).isInteractive
+
+        /** Whether reminder [id] rings here now with its screen lit, so the owner can see why. */
+        fun shows(context: Context, id: String): Boolean = rings(id) && up(context)
 
         private fun ensureChannel(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {

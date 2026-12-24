@@ -20,11 +20,14 @@ import kotlinx.datetime.LocalDateTime
 object PunchToWatch {
     private const val TAG = "PunchToWatch"
 
-    /** The alarms the phone just set; none when the switch is off. [read]: whether the calendars could be read. */
+    /**
+     * The alarms the phone just set; none when the switch is off. [read]: whether the calendars could be read. [work]: the
+     * pieces of work of a round, which the watch names.
+     */
     @Synchronized
-    fun plan(context: Context, alarms: List<PunchClock.Alarm>, read: Boolean, now: LocalDateTime) {
+    fun plan(context: Context, alarms: List<PunchClock.Alarm>, read: Boolean, now: LocalDateTime, work: (PunchClock.Block) -> List<PunchClock.Source> = { emptyList() }) {
         val last = PunchWatch.Plan.parse(PunchStore.watchPlan(context))
-        val plan = PunchWatch.Plan.of(alarms, PunchStore.state(context), PunchStore.snoozeMinutes(context), last, read, now, PunchStore.snoozePickedAt(context))
+        val plan = PunchWatch.Plan.of(alarms, PunchStore.state(context), PunchStore.snoozeMinutes(context), last, read, now, PunchStore.snoozePickedAt(context), alarms.map { it.block }.distinct().associateWith { PunchWatch.work(work(it)) })
         PunchStore.keepWatchPlan(context, plan.render())
         push(context)
     }
@@ -42,16 +45,17 @@ object PunchToWatch {
     }
 
     /** "ลองเตือนตอนนี้" tries the watch too: [alarm] rings there as well, under the try's [id]. */
-    fun tryAt(context: Context, id: String, at: LocalDateTime, alarm: PunchClock.Alarm) {
-        val item = PunchWatch.Item(id, at, at.plusMinutes(PunchWatch.RING_MINUTES), null, alarm.block)
+    fun tryAt(context: Context, id: String, at: LocalDateTime, alarm: PunchClock.Alarm, work: List<PunchClock.Source>) {
+        val item = PunchWatch.Item(id, at, at.plusMinutes(PunchWatch.RING_MINUTES), null, alarm.block, work = PunchWatch.work(work))
         PunchStore.keepWatchTry(context, PunchWatch.Plan(listOf(item)).render())
         push(context)
     }
 
     /**
      * Whether a watch in reach is ringing reminder [id] now, so this phone can stay still (owner, 2026-12-22). The watch
-     * says so itself: one without Omni, whose alarm did not come, or whose screen cannot come up, leaves the ringing to the phone, as does no answer
-     * in time. Waits for the answer, so never call it on the main thread.
+     * says so itself: one without Omni, whose alarm did not come, or whose screen
+     * did not come up, leaves the ringing to the phone, as does no answer in time. Waits for the answer, so never call it
+     * on the main thread.
      */
     fun rings(context: Context, id: String): Boolean = runCatching {
         val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 2, TimeUnit.SECONDS)
@@ -67,7 +71,7 @@ object PunchToWatch {
         }
     }.onFailure { Log.w(TAG, "could not ask the watch about $id", it) }.getOrDefault(false)
 
-    private const val ANSWER_MS = 5_000L
+    private const val ANSWER_MS = 5_500L
 
     private fun trial(context: Context): PunchWatch.Item? =
         PunchWatch.Plan.parse(PunchStore.watchTry(context)).items.firstOrNull()?.takeIf { it.until > LocalDateTime.now() }

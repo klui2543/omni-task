@@ -29,8 +29,8 @@ class WakeListener : WearableListenerService() {
 
     /**
      * The phone's reminder came and it asks whether this watch rings it, to stay still if so. The alarm here comes at the
-     * same minute, so one a moment late is waited for. A watch whose screen cannot come up says no, so the phone buzzes
-     * too and says what for (owner, 2026-12-24).
+     * same minute, so one a moment late is waited for, and so is its screen. A watch whose screen did not come up says no,
+     * so the phone buzzes too and says what for (owner, 2026-12-24).
      */
     override fun onRequest(node: String, path: String, request: ByteArray): Task<ByteArray>? {
         if (path != PunchWatch.ASK_RINGING) return null
@@ -42,13 +42,14 @@ class WakeListener : WearableListenerService() {
             val canShow = runCatching { PunchService.missing(this) == null }.onFailure { Log.w("WakeListener", "could not tell whether the reminder can show", it) }.getOrDefault(false)
             val until = SystemClock.elapsedRealtime() + WAIT_MS
             // Nothing to wait for when the answer is no anyway: the phone should not come late.
-            while (canShow && !PunchService.rings(id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
-            answer.setResult(if (canShow && PunchService.rings(id)) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
+            while (canShow && !PunchService.shows(this, id) && SystemClock.elapsedRealtime() < until) SystemClock.sleep(100)
+            answer.setResult(if (canShow && PunchService.shows(this, id)) PunchWatch.YES.encodeToByteArray() else ByteArray(0))
         }
         return answer.task
     }
 
     private companion object {
-        const val WAIT_MS = 3_000L
+        // Past PunchService's own try at lighting the screen; the phone waits longer still (PunchToWatch.ANSWER_MS).
+        const val WAIT_MS = 4_000L
     }
 }

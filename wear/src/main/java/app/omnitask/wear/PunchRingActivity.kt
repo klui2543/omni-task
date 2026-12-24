@@ -68,6 +68,16 @@ class PunchRingActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        PunchService.inFront = true
+    }
+
+    override fun onPause() {
+        PunchService.inFront = false
+        super.onPause()
+    }
+
     @Composable
     private fun Reminder(item: PunchWatch.Item) {
         var picking by remember(item.id) { mutableStateOf(false) }
@@ -114,7 +124,18 @@ class PunchRingActivity : ComponentActivity() {
         ) {
             Label(hhmm(now.hour, now.minute), W.text, 32, FontWeight.Medium)
             Label(PunchClock.title(item.kind, ask), W.text, 14)
-            Label(PunchClock.mainLine(item.kind, item.block, now), Orange, 12)
+            val work = item.now
+            if (work == null) {
+                Label(PunchClock.mainLine(item.kind, item.block, now), Orange, 12)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // A long name is cut, never the hours.
+                    Label(work.name, Orange, 12, FontWeight.Medium, Modifier.weight(1f, fill = false), maxLines = 1)
+                    Label(work.hours, Orange, 12, FontWeight.Medium, maxLines = 1)
+                }
+                // How long is left, which the hours do not say.
+                if (item.kind == PunchClock.Kind.IN) Label(PunchClock.mainLine(item.kind, item.block, now), W.muted, 10)
+            }
             key(item.id) { HoldButton(PunchClock.doneLabel(ask)) { send(PunchService.ACTION_DONE, item.id) } }
             if (!inReach) Label(tr("ไม่ได้เชื่อมมือถือ จะส่งให้เมื่อเชื่อม", "Phone out of reach, sent when it is back"), W.muted, 10, modifier = Modifier.padding(top = 3.dp))
             val later = PunchClock.laterLabel(ask, minutes)
