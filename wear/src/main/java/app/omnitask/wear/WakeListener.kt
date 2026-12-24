@@ -51,6 +51,6 @@ class WakeListener : WearableListenerService() {
     private companion object {
         // Past PunchService's own try at lighting the screen (LIGHT_AFTER_MS), and no longer: the phone buzzes only after a
         // no, and the owner's OPPO holds Omni still again soon after an alarm.
-        const val WAIT_MS = 2_500L
+        const val WAIT_MS = 2_300L
     }
 }

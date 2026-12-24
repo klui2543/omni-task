@@ -353,14 +353,14 @@ object Scheduler {
 
     private fun punchTestOrThrow(context: Context, settings: NotifySettings) {
         val now = LocalDateTime.now()
-        val (profile, events, facts) = readPunch(context, now, PUNCH_READ_DAYS)
+        val (profile, events, facts, read) = readPunch(context, now, PUNCH_READ_DAYS)
         val sample = PunchClock.sample(settings, events, profile, facts, PunchStore.state(context), now, PunchStore.snoozeMinutes(context))
         val id = PunchAlarm.testId(sample.kind)
         val am = context.getSystemService(AlarmManager::class.java)
         PunchAlarm.TEST_IDS.filter { it != id }.forEach { am.cancel(pendingIntent(context, PlannedAlarm(AlarmKind.PUNCH, now, it))) }
         val at = now.plusSeconds(PunchAlarm.TEST_SECONDS)
         scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, at, id, PunchClock.title(sample.kind), sample.block.encode()))
-        PunchToWatch.tryAt(context, id, at, sample, PunchClock.work(sample.block, events, profile, facts, PunchStore.state(context).ends))
+        PunchToWatch.tryAt(context, id, at, sample, if (read) PunchClock.work(sample.block, events, profile, facts, PunchStore.state(context).ends) else emptyList())
         PunchLog.add(context, id, PunchLog.Step.TRY_SET, at.toString())
         PunchProbe.start(context, id)
     }

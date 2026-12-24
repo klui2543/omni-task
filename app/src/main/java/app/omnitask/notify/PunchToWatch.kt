@@ -71,7 +71,7 @@ object PunchToWatch {
         }
     }.onFailure { Log.w(TAG, "could not ask the watch about $id", it) }.getOrDefault(false)
 
-    private const val ANSWER_MS = 5_000L
+    private const val ANSWER_MS = 3_500L
 
     private fun trial(context: Context): PunchWatch.Item? =
         PunchWatch.Plan.parse(PunchStore.watchTry(context)).items.firstOrNull()?.takeIf { it.until > LocalDateTime.now() }
