@@ -16,7 +16,10 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToLong
 
-/** Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day. */
+/**
+ * Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day.
+ * A tap on an event opens its countdown ([Detail]), where the bezel goes to the event before or after it.
+ */
 class DialActivity : Activity() {
     private lateinit var dial: DialView
 
@@ -51,8 +54,13 @@ class DialActivity : Activity() {
     }
 }
 
-class DialView(context: Context, private val back: () -> Unit) : View(context) {
-    private var now = SampleDay.minuteOf(LocalDateTime.now())
+class DialView(
+    context: Context, private val time: () -> Long = { SampleDay.minuteOf(LocalDateTime.now()) }, private val back: () -> Unit,
+) : View(context) {
+    private var now = time()
+
+    /** The event whose countdown covers the dial, or null while the dial shows. */
+    private var open: Event? = null
 
     /** Exact, so that slow turning adds up; what is shown is rounded to five minutes once it has moved. */
     private var turned = 0.0
@@ -74,7 +82,7 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
     /** Moves "now" on. A dial that has been turned stays on the time it was turned to. */
     fun readClock() {
         val was = now
-        now = SampleDay.minuteOf(LocalDateTime.now())
+        now = time()
         if (turned != 0.0) turned += (was - now).toDouble()
         describe()
         invalidate()
@@ -87,14 +95,24 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
     }
 
     private fun describe() {
-        contentDescription = "${Dial.day(shown)} ${Dial.clock(shown)}"
+        contentDescription = open?.let {
+            val status = Detail.status(it, now)
+            listOf(it.title, Detail.times(it), it.place, "${status.words} ${status.time}").filter(String::isNotEmpty).joinToString(", ")
+        } ?: "${Dial.day(shown)} ${Dial.clock(shown)}"
+    }
+
+    private fun open(event: Event?) {
+        open = event
+        describe()
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val scale = minOf(width, height) / Dial.SIZE
         canvas.translate((width - Dial.SIZE * scale) / 2, (height - Dial.SIZE * scale) / 2)
         canvas.scale(scale, scale)
-        Dial.draw(canvas, now, shown, scrub = true)
+        val event = open
+        if (event == null) Dial.draw(canvas, now, shown, scrub = true) else Detail.draw(canvas, event, SampleDay.beside(event, 1), now)
     }
 
     private fun angleOf(e: MotionEvent, finger: Int = 0) = Math.toDegrees(atan2(e.getY(finger) - height / 2.0, e.getX(finger) - width / 2.0))
@@ -111,6 +129,7 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 if (!moved && hypot(e.x - downX, e.y - downY) < slop) return true
                 moved = true
+                if (open != null) return true
                 val at = angleOf(e)
                 // Near the centre a small move is a wild angle, so the finger only counts further out.
                 if (fromCentre(e) > MIN_RADIUS) {
@@ -123,14 +142,18 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
             // Either finger may become the first one here; without these two lines the dial would jump to it.
             MotionEvent.ACTION_POINTER_DOWN -> angle = angleOf(e)
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
-            MotionEvent.ACTION_UP -> if (!moved && fromCentre(e) <= Dial.HUB + 4) performClick()
+            MotionEvent.ACTION_UP -> when {
+                moved -> Unit
+                open != null || fromCentre(e) <= Dial.HUB + 4 -> performClick()
+                else -> Dial.at(angleOf(e) + 90, shown)?.let(::open)
+            }
         }
         return true
     }
 
     override fun performClick(): Boolean {
         super.performClick()
-        back()
+        if (open != null) open(null) else back()
         return true
     }
 
@@ -140,7 +163,12 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
         bezel -= e.getAxisValue(MotionEvent.AXIS_SCROLL)
         val clicks = bezel.toInt()
         bezel -= clicks
-        if (clicks != 0) turn(clicks * MINUTES_PER_CLICK)
+        val event = open
+        when {
+            clicks == 0 -> Unit
+            event == null -> turn(clicks * MINUTES_PER_CLICK)
+            else -> SampleDay.beside(event, if (clicks > 0) 1 else -1)?.let(::open)
+        }
         return true
     }
 

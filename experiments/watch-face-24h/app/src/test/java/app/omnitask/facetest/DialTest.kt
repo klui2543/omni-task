@@ -96,15 +96,75 @@ class DialTest {
         assertEquals(0.0, shown(view).toDouble(), 4.0)
     }
 
-    @Test fun onlyATapInTheMiddleGoesBack() {
-        val activity = open().get()
-        val view = dial(activity)
-        val c = view.width / 2f
-        send(view, MotionEvent.ACTION_DOWN, c * 1.7f, c); send(view, MotionEvent.ACTION_UP, c * 1.7f, c)
-        assertFalse(activity.isFinishing)
-        send(view, MotionEvent.ACTION_DOWN, c, c); send(view, MotionEvent.ACTION_UP, c, c)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(activity.isFinishing)
+    private var minute = now
+    private var left = false
+
+    /** The screen as it is at 14:20 on a Thursday: a shift from 8 to 16, a run at 17:30, dinner at 19 and a reminder at 22. */
+    private fun screen() = DialView(open().get(), { minute }) { left = true }.apply { layout(0, 0, 450, 450) }
+
+    private fun tap(view: View, minuteOfDay: Int, r: Float = 150f) {
+        val a = Math.toRadians(minuteOfDay * .5 - 90)
+        val x = 225 + r * cos(a).toFloat()
+        val y = 225 + r * sin(a).toFloat()
+        send(view, MotionEvent.ACTION_DOWN, x, y)
+        send(view, MotionEvent.ACTION_UP, x, y)
+    }
+
+    @Test fun onlyATapInTheMiddleLeavesTheDial() {
+        val view = screen()
+        tap(view, 0, 200f)
+        tap(view, 12 * 60 + 660)
+        assertFalse(left)
+        tap(view, 0, 0f)
+        assertTrue(left)
+    }
+
+    @Test fun aTapOnAnEventOpensItsCountdownAndAnotherTapReturns() {
+        val view = screen()
+        tap(view, 15 * 60)
+        assertEquals("เวรเช้า, 8:00 - 16:00, ห้องยา ชั้น 2, เหลือ 1:40", view.contentDescription)
+        minute = now + 30
+        view.readClock()
+        assertEquals("เวรเช้า, 8:00 - 16:00, ห้องยา ชั้น 2, เหลือ 1:10", view.contentDescription)
+        tap(view, 0, 0f)
+        assertFalse(left)
+        assertEquals("${Dial.day(minute)} 14:50", view.contentDescription)
+    }
+
+    @Test fun theBezelGoesFromEventToEvent() {
+        val view = screen()
+        tap(view, 18 * 60)
+        assertEquals("ออกวิ่ง, 17:30 - 18:30, สวนลุมพินี, เริ่มในอีก 3:10", view.contentDescription)
+        scroll(view, -1f); scroll(view, -1f)
+        assertEquals("อาบน้ำ, 22:00, เริ่มในอีก 7:40", view.contentDescription)
+        scroll(view, -1f)
+        assertEquals("เวรดึก, 0:00 - 8:00, เริ่มในอีก 9:40", view.contentDescription)
+        repeat(4) { scroll(view, 1f) }
+        assertEquals("เวรเช้า, 8:00 - 16:00, ห้องยา ชั้น 2, เหลือ 1:40", view.contentDescription)
+    }
+
+    @Test fun aTurnedDialOpensWhatItShows() {
+        val view = screen()
+        repeat(48) { scroll(view, -1f) }
+        tap(view, 6 * 60)
+        assertEquals("เวรดึก, 0:00 - 8:00, เริ่มในอีก 9:40", view.contentDescription)
+        drag(view, 90)
+        assertEquals("เวรดึก, 0:00 - 8:00, เริ่มในอีก 9:40", view.contentDescription)
+        tap(view, 0, 0f)
+        assertEquals("${Dial.day(now + 720)} 2:20", view.contentDescription)
+    }
+
+    @Test fun drawsTheCountdown() {
+        fun save(name: String, event: Event, after: Event?) {
+            val bitmap = Bitmap.createBitmap(450, 450, Bitmap.Config.ARGB_8888)
+            Detail.draw(Canvas(bitmap), event, after, now)
+            File("build/dial").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val day = SampleDay.items(now - 600, now + 720)
+        val run = day.first { it.title == "ออกวิ่ง" && it.start > now }
+        save("detail-running", day.first { it.title == "เวรเช้า" && it.end > now }, run)
+        save("detail-next", run, SampleDay.beside(run, 1))
+        save("detail-long", Event("ประชุมคณะกรรมการเภสัชกรรมและการบำบัด ครั้งที่ 12", now + 2000, now + 2090, 0xFF0F8A7A.toInt(), "ห้องประชุมใหญ่ อาคารเฉลิมพระเกียรติ ชั้น 10"), Event("นัดเพื่อนที่ร้านกาแฟหน้าปากซอย", now + 2800, now + 2900, 0))
     }
 
     @Test fun standbyClosesIt() {

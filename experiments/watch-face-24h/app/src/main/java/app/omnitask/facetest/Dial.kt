@@ -14,6 +14,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /**
@@ -27,6 +28,8 @@ object Dial {
     private const val C = SIZE / 2
     private const val BACK = 120L
     private const val AHEAD = 600L
+    private const val LINE_ROOM = 10L
+    private const val FINGER_ROOM = 20L
     private const val RED = 0xFFFF2348.toInt()
     private const val AMBER = 0xFFFFB52E.toInt()
     private const val BLUE = 0xFF59B8EA.toInt()
@@ -48,6 +51,7 @@ object Dial {
     }
 
     fun clock(minute: Long): String = Math.floorMod(minute, 1440L).let { "${it / 60}:%02d".format(Locale.ROOT, it % 60) }
+    fun span(event: Event): String = "${clock(event.start)} - ${if (Math.floorMod(event.end, 1440L) == 0L) "24:00" else clock(event.end)}"
     private fun length(minutes: Long) = "${minutes / 60}:%02d".format(Locale.ROOT, minutes % 60)
     fun day(minute: Long): String = LocalDate.ofEpochDay(Math.floorDiv(minute, 1440L)).let {
         "${it.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${it.dayOfMonth}"
@@ -89,6 +93,17 @@ object Dial {
         if (edge != 0) drawText(words, 0f, size * .33f, Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = 6f; this.color = edge; strokeJoin = Paint.Join.ROUND })
         drawText(words, 0f, size * .33f, paint)
         restore()
+    }
+
+    /** What is drawn at [deg] (clockwise from the top) on a dial showing [shown]. A thin line or block gets some room for the finger. */
+    fun at(deg: Double, shown: Long): Event? {
+        val from = shown - BACK
+        val minute = from + Math.floorMod((deg * 2).roundToLong() - from, 720L)
+        val seen = SampleDay.items(from, shown + AHEAD).filter { it.end >= from && it.start < shown + AHEAD }
+        fun near(room: Long) = seen.filter { minute in it.start - room..it.end + room }
+        return near(LINE_ROOM).filter { it.start == it.end }.minByOrNull { abs(minute - it.start) }
+            ?: seen.lastOrNull { minute >= it.start && minute < it.end }
+            ?: near(FINGER_ROOM).minByOrNull { min(abs(minute - it.start), abs(minute - it.end)) }
     }
 
     fun draw(canvas: Canvas, now: Long, shown: Long = now, scrub: Boolean = false) = with(canvas) {
@@ -170,7 +185,7 @@ object Dial {
             else -> (start + shown) / 2
         }
         if (both || long >= 26) {
-            val words = if (both) "${clock(event.start)} - ${if (Math.floorMod(event.end, 1440L) == 0L) "24:00" else clock(event.end)}" else clock(event.start)
+            val words = if (both) span(event) else clock(event.start)
             canvas.curved(words, 208f, degrees(middle), if (both) 21f else 19f, white(if (bright) .9f else .5f))
         }
         if (event.end > shown && event.end <= end && left >= 55) {
