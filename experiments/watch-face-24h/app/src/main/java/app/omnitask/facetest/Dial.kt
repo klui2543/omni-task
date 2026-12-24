@@ -33,7 +33,6 @@ object Dial {
     private const val RED = 0xFFFF2348.toInt()
     private const val AMBER = 0xFFFFB52E.toInt()
     private const val BLUE = 0xFF59B8EA.toInt()
-    private const val PLATE = 0xFF17181A.toInt()
 
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -116,7 +115,6 @@ object Dial {
         val lines = SampleDay.reminders(from + 13, end - 16)
 
         drawCircle(C, C, C, fill(Color.BLACK))
-        drawCircle(C, C, 194f, fill(PLATE))
         for (i in 0 until 60) ray(if (i % 5 == 0) 208f else 216f, 221f, i * 6f, stroke(white(if (i % 5 == 0) 1f else .45f), if (i % 5 == 0) 3f else 1.5f))
         for (hour in Math.floorDiv(from, 60L) + 1..Math.floorDiv(end - 1, 60L)) {
             val at = hour * 60
@@ -137,7 +135,7 @@ object Dial {
         for (event in seen) block(this, event, from, end, shown, event === running, event === running || event === next)
         if (scrub) hands(this, now, shown, from, end)
         // Names last, so that neither a hand nor a line crosses them out.
-        for (at in lines) radial(SampleDay.REMINDER, 141f, degrees(at), 25f, if (at < shown) BLUE and 0x66FFFFFF else BLUE, medium, PLATE)
+        for (at in lines) radial(SampleDay.REMINDER, 141f, degrees(at), 25f, if (at < shown) BLUE and 0x66FFFFFF else BLUE, medium, Color.BLACK)
         for (event in seen) name(this, event, from, end, shown, event === running, event === running || event === next)
         if (scrub) hub(this, shown)
     }
@@ -171,7 +169,7 @@ object Dial {
         val stop = min(event.end, end)
         val long = stop - start
         val shape = sector(HUB, 222f, degrees(start) + .3f, long * .5f - .6f)
-        canvas.drawPath(shape, fill(if (bright) event.color else event.color and 0x4DFFFFFF))
+        canvas.drawPath(shape, fill(if (bright) event.tone else event.tone and 0x4DFFFFFF))
         canvas.drawPath(shape, stroke(Color.BLACK, 2f))
         canvas.drawPath(sector(194f, 222f, degrees(start) + .3f, long * .5f - .6f), fill(0x66000000))
         if (running && shown - start > 3) canvas.drawPath(sector(HUB, 222f, degrees(start) + .3f, (shown - start) * .5f), fill(0x80000000.toInt()))

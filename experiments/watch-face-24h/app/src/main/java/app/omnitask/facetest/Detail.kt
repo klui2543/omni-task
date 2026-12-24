@@ -45,8 +45,8 @@ object Detail {
         val status = status(event, now)
         canvas.drawCircle(C, C, C, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
         val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 22f; strokeCap = Paint.Cap.ROUND }
-        canvas.drawCircle(C, C, RING, ring.apply { color = event.color and 0x47FFFFFF })
-        if (status.left != null) canvas.drawArc(C - RING, C - RING, C + RING, C + RING, -90f, 360f * status.left, false, ring.apply { color = event.color })
+        canvas.drawCircle(C, C, RING, ring.apply { color = event.tone and 0x47FFFFFF })
+        if (status.left != null) canvas.drawArc(C - RING, C - RING, C + RING, C + RING, -90f, 360f * status.left, false, ring.apply { color = event.tone })
 
         canvas.line(status.words, 118f, 25f, .75f, 260f)
         canvas.line(status.time, 192f, 82f, 1f, 330f, bold)

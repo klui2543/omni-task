@@ -1,10 +1,25 @@
 package app.omnitask.facetest
 
+import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** One thing on the dial. Times are minutes since 1970 on the watch's own clock, so days join up without a gap. */
-class Event(val title: String, val start: Long, val end: Long, val color: Int, val place: String = "")
+class Event(val title: String, val start: Long, val end: Long, val color: Int, val place: String = "") {
+    /** [color] as it is drawn. */
+    val tone: Int by lazy { softened(color) }
+}
+
+/** The same hue, lighter and less glaring, but dark enough for white words on it (Klui, 24 Dec 2026: the plain colours looked too solid). */
+private fun softened(color: Int): Int {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(color, hsl)
+    hsl[1] = minOf(hsl[1], .85f) * .92f
+    hsl[2] = .62f
+    while (ColorUtils.calculateContrast(Color.WHITE, ColorUtils.HSLToColor(hsl)) < 3.1) hsl[2] -= .01f
+    return ColorUtils.HSLToColor(hsl)
+}
 
 /** Made-up shifts and errands, repeating every week. The real face will get these from Omni on the phone. */
 object SampleDay {

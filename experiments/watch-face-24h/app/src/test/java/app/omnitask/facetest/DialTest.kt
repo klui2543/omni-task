@@ -154,6 +154,15 @@ class DialTest {
         assertEquals("${Dial.day(now + 720)} 2:20", view.contentDescription)
     }
 
+    /** Calendars come in any colour, bright yellow and near black too. */
+    @Test fun whiteWordsReadOnEveryColour() {
+        for (color in listOf(0xFFF6BF26, 0xFFFFFFFF, 0xFF000000, 0xFF616161, 0xFF33B679, 0xFFD50000, 0xFF039BE5, 0xFF00FF00)) {
+            val tone = Event("", 0, 60, color.toInt()).tone
+            val contrast = androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, tone)
+            assertTrue("%x becomes %x, contrast $contrast".format(color, tone), contrast in 3.1..5.5)
+        }
+    }
+
     @Test fun drawsTheCountdown() {
         fun save(name: String, event: Event, after: Event?) {
             val bitmap = Bitmap.createBitmap(450, 450, Bitmap.Config.ARGB_8888)
