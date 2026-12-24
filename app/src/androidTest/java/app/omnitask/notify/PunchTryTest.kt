@@ -83,7 +83,7 @@ class PunchTryTest {
     fun swipedAwayItComesBack() {
         tryNow(screenOff = false)
         val nm = context.getSystemService(NotificationManager::class.java)
-        fun up() = nm.activeNotifications.firstOrNull { it.notification.channelId == PunchAlarm.CHANNEL || it.notification.channelId == PunchAlarm.CHANNEL_STILL }
+        fun up() = nm.activeNotifications.firstOrNull { it.tag == PunchAlarm.TEST_TAG }
         fun swipe(n: Notification, tag: String?, id: Int) {
             nm.cancel(tag, id)
             n.deleteIntent.send()

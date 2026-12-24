@@ -227,7 +227,10 @@ object PunchAlarm {
         }
         // Not ringing: a hold not kept yet, a round no longer planned, or Android closed the app since. The plan this wake
         // ends with rings it again if it is still due.
-        if (!back && !isTest(id)) PunchStore.update(context) { it.anew(id) }
+        if (!back && !isTest(id)) {
+            // Snoozed on the watch this moment: that holds.
+            PunchStore.update(context) { s -> if (s.snoozed[id]?.let { it > LocalDateTime.now() } == true) s else s.anew(id) }
+        }
     }
 
     /**
