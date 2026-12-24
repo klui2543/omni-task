@@ -16,8 +16,10 @@ import androidx.wear.watchfacepush.WatchFacePushManager
 import androidx.wear.watchfacepush.WatchFacePushManagerFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 
 /** Puts the watch face on the watch and makes it the active one, or says what stopped it. */
@@ -65,7 +67,10 @@ class MainActivity : ComponentActivity() {
         button.isEnabled = false
         lifecycleScope.launch {
             try {
-                step()
+                withTimeout(WAIT_MS) { step() }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "The watch did not answer", e)
+                say("นาฬิกาไม่ตอบ ปิดแอปนี้แล้วเปิดใหม่")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "FaceTest"
+        const val WAIT_MS = 60_000L
         const val SET_ACTIVE = "com.google.wear.permission.SET_PUSHED_WATCH_FACE_AS_ACTIVE"
         const val IN_USE = "ใช้หน้าปัดนี้อยู่\nกดปุ่มข้างกลับไปดูได้เลย"
         const val BY_HAND = "กดค้างที่หน้าปัดเดิม แล้วเลือก ลองหน้าปัด 24 ชม."

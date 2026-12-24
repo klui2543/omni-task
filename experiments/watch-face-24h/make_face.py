@@ -67,9 +67,10 @@ w('    </PartDraw>')
 for hour in (0, 6, 12, 18):
     a = math.radians(hour * 15)
     w("    " + text(round(C + 189 * math.sin(a)) - 20, round(C - 189 * math.cos(a)) - 12, 40, 24, 18, hour or 24, "#FFD0D0D0", f"hour_{hour}", "BOLD"))
-# Noon is free of sample events, so the letters sit there.
+# 21:00 is free of sample events, and the system draws its own icons at the bottom, so the letters sit there.
 for letter, radius in (("A", 211), ("B", 166), ("C", 130)):
-    w("    " + text(C - 15, C + radius - 12, 30, 24, 18, letter, "#FFFFFFFF", f"label_{letter}", "BOLD"))
+    offset = radius * math.sqrt(0.5)
+    w("    " + text(round(C - offset) - 15, round(C - offset) - 12, 30, 24, 18, letter, "#FFFFFFFF", f"label_{letter}", "BOLD"))
 
 # The hand goes round once a day, midnight at the top.
 w('''    <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="now">
