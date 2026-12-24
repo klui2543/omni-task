@@ -552,7 +552,8 @@ object PunchClock {
     }
 
     /** On the right: "02:30 ถึง 08:30". */
-    fun workHours(s: Source): String = "${hm(s.start)} " + tr("ถึง", "to") + " ${hm(s.end)}"
+    fun workHours(s: Source): String = workHours(s.start, s.end)
+    fun workHours(start: LocalDateTime, end: LocalDateTime): String = "${hm(start)} " + tr("ถึง", "to") + " ${hm(end)}"
 
     /** The small line under a shift: "เวรจาก SiRxShift"; none for the day job or a calendar the phone has no name for. */
     fun workFrom(s: Source): String? =

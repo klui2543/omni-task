@@ -223,13 +223,23 @@ class PunchWatchTest {
         val sent = Plan.of(alarms, none, 10, Plan(), true, t("01:00"), work = mapOf(round to work))
         val watch = Watch.parse(Watch().gets(sent).render())
         val (into, out) = watch.plan.items
-        assertEquals(PunchWatch.Work("O11 รอบ 3 จาก เพลง", "02:30 ถึง 08:30"), into.now)
+        assertEquals("O11 รอบ 3 จาก เพลง 02:30 ถึง 08:30", into.now?.let { "${it.name} ${it.hours}" })
         assertEquals("08:30 ถึง 16:30", out.now?.hours)
         assertEquals(sent, watch.plan)
         // One from before this has the alarm lines only.
         val old = Plan.parse(sent.render().lines().filterNot { it.startsWith("work") }.joinToString("\n"))
         assertNull(old.items.first().now)
         assertEquals(sent.items.map { it.id }, old.items.map { it.id })
+    }
+
+    @Test
+    fun namesTheWorkThatEndsLastOnTheWayOut() {
+        val short = PunchWatch.Work("เวรสั้น", t("10:00"), t("12:00"))
+        val long = PunchWatch.Work("งานประจำ", t("08:30"), t("16:30"))
+        val round = PunchClock.Block(t("08:30"), t("16:30"), hasJob = true)
+        fun item(kind: Kind) = PunchWatch.Item(round.id(kind), t("08:00"), t("20:00"), null, round, work = listOf(long, short))
+        assertEquals(long, item(Kind.OUT).now)
+        assertEquals(long, item(Kind.IN).now)
     }
 
     @Test

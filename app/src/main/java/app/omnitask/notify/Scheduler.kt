@@ -251,7 +251,10 @@ object Scheduler {
         val alarms = PunchClock.plan(settings, events, profile, facts, planning.ringBy, now, PunchStore.snoozeMinutes(context))
         // Without the calendars the plan has the day job only, so a shift reminder ringing is not taken for over.
         PunchAlarm.quietOrphans(context, if (read) alarms.map { it.id }.toSet() else null)
-        PunchToWatch.plan(context, alarms, read, now) { PunchClock.work(it, events, profile, facts, planning.ringBy.ends) }
+        PunchToWatch.plan(context, alarms, read, now) {
+            // Unread, there may be a shift nobody knows of, as in [punchWork].
+            if (read) PunchClock.work(it, events, profile, facts, planning.ringBy.ends) else emptyList()
+        }
         val next = PunchClock.next(settings, events, profile, facts, planning.ringBy, now)
         val after = next?.let { PunchClock.after(it, settings, events, profile, facts, planning.ringBy, now, CARD_READ_DAYS - 1) }
         PunchCountdown.update(context, next, now, after)

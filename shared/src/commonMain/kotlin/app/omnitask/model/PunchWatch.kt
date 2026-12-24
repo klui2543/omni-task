@@ -42,22 +42,23 @@ object PunchWatch {
     ) {
         val kind: PunchClock.Kind get() = if (id.startsWith("punch-in-") || id == "${TEST}in") PunchClock.Kind.IN else PunchClock.Kind.OUT
 
-        /** The piece this punch is for: the first of the round on the way in, the last on the way out. */
-        val now: Work? get() = if (kind == PunchClock.Kind.IN) work.firstOrNull() else work.lastOrNull()
+        /** The piece this punch is for: the first to start on the way in, the last to end on the way out. */
+        val now: Work? get() = if (kind == PunchClock.Kind.IN) work.minByOrNull { it.start } else work.maxByOrNull { it.end }
 
         fun render(): String = "alarm $id $at $until ${shown ?: "-"} ${block.encode()}"
     }
 
-    /** One piece of a round as the watch names it: "O11 รอบ 3" and "02:30 ถึง 08:30" (owner, 2026-12-24). */
-    data class Work(val name: String, val hours: String)
+    /** One piece of a round as the watch names it: "O11 รอบ 3", [hours] "02:30 ถึง 08:30" (owner, 2026-12-24). */
+    data class Work(val name: String, val start: LocalDateTime, val end: LocalDateTime) {
+        val hours: String get() = PunchClock.workHours(start, end)
+    }
 
     /** [PunchClock.work] in the words of the phone's own reminder. */
     fun work(sources: List<PunchClock.Source>): List<Work> =
-        sources.map { Work(PunchClock.workName(it).split(Regex("\\s+")).joinToString(" "), PunchClock.workHours(it)) }
+        sources.map { Work(PunchClock.workName(it).split(Regex("\\s+")).joinToString(" "), it.start, it.end) }
 
-    // Its own line, which a watch app from before it leaves out; the fields hold spaces, so tabs part them.
-    private const val TAB = '\t'
-    private fun workLines(i: Item): List<String> = i.work.map { listOf("work", i.id, it.hours, it.name).joinToString("$TAB") }
+    // Its own line, which a watch app from before it leaves out; the name holds spaces and comes last.
+    private fun workLines(i: Item): List<String> = i.work.map { "work ${i.id} ${it.start} ${it.end} ${it.name}" }
 
     /** A snooze length picked on the watch at [at] (tapped "เลื่อน", owner 2026-12-24), for the phone to take over. */
     data class Pick(val minutes: Int, val at: LocalDateTime) {
@@ -115,9 +116,9 @@ object PunchWatch {
                 val work = HashMap<String, MutableList<Work>>()
                 var pickedAt: LocalDateTime? = null
                 text.orEmpty().lines().forEach { line ->
-                    val w = line.trim().split(TAB)
-                    if (w.size == 4 && w[0] == "work") {
-                        work.getOrPut(w[1]) { ArrayList() } += Work(w[3], w[2])
+                    val w = line.trim().split(' ', limit = 5)
+                    if (w.size == 5 && w[0] == "work") {
+                        runCatching { Work(w[4], LocalDateTime.parse(w[2]), LocalDateTime.parse(w[3])) }.onSuccess { work.getOrPut(w[1]) { ArrayList() } += it }
                         return@forEach
                     }
                     val f = line.trim().split(' ')
