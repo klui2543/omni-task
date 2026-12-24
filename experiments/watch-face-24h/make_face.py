@@ -44,6 +44,14 @@ hand = [
     line(150, 66, "#FF000000", 13), line(216, 150, "#FF000000", 8),
     line(150, 66, "#FFFF2348", 7), line(212, 153, "#FFFF2348", 4, ' dashIntervals="8 6" dashPhase="0"'),
 ]
+# The minute hand: thin and dotted, all the way to the rim, under the hour hand.
+w('''    <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="minute">
+      <Transform target="angle" value="[MINUTE] * 6" />
+      <PartDraw x="0" y="0" width="450" height="450">''')
+w("        " + line(221, 66, "#BF000000", 8))
+w("        " + line(221, 66, "#FFFF2348", 4.5, ' dashIntervals="6 5" dashPhase="0"'))
+w('''      </PartDraw>
+    </Group>''')
 w('''    <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="now">
       <Transform target="angle" value="(([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5" />
       <PartDraw x="0" y="0" width="450" height="450">''')
@@ -51,6 +59,14 @@ for part in hand:
     w("        " + part)
 w('''        <Ellipse x="213.5" y="-0.5" width="23" height="23"><Fill color="#FF000000" /></Ellipse>
         <Ellipse x="216.5" y="2.5" width="17" height="17"><Fill color="#FFFF2348" /></Ellipse>
+      </PartDraw>
+    </Group>
+''' + f'''    <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="second">
+      <Variant mode="AMBIENT" target="alpha" value="0" />
+      <Transform target="angle" value="[SECOND] * 6" />
+      <PartDraw x="0" y="0" width="450" height="450">
+        {line(225, 186, "#FF000000", 10)}
+        {line(225, 188, "#FFFF2348", 6)}
       </PartDraw>
     </Group>
     <PartDraw x="0" y="0" width="450" height="450" name="hub">
