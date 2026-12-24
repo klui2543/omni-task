@@ -48,9 +48,9 @@ private fun ringPicture(size: Int, thickness: Float, outlined: Boolean): Icon {
     return Icon.createWithBitmap(bitmap)
 }
 
-/** Ring A: one large picture. The format's documentation advises against showing this type in ambient mode. */
+/** Ring A: one large picture, hollow to keep the Standby screen dim. The format's documentation advises against showing this type in ambient mode. */
 class PhotoRing : SuspendingComplicationDataSourceService() {
-    private fun data() = PhotoImageComplicationData.Builder(ringPicture(450, 24f, outlined = false), words("วง A")).build()
+    private fun data() = PhotoImageComplicationData.Builder(ringPicture(450, 24f, outlined = true), words("วง A")).build()
     override fun getPreviewData(type: ComplicationType): ComplicationData? = data()
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? = data()
 }
@@ -97,7 +97,7 @@ abstract class HalfRing(private val from: Int, private val to: Int) : Suspending
     private companion object {
         const val RUNNING = Color.WHITE
         val LATER = Color.rgb(0x8A, 0x8A, 0x8A)
-        val EMPTY = Color.rgb(0x26, 0x26, 0x26)
+        val EMPTY = Color.BLACK
     }
 }
 

@@ -23,14 +23,14 @@
       <DefaultProviderPolicy primaryProvider="app.omnitask.facetest/app.omnitask.facetest.MorningRing" primaryProviderType="WEIGHTED_ELEMENTS" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
       <BoundingArc centerX="143" centerY="143" width="260" height="260" startAngle="0" endAngle="180" thickness="24" />
       <Complication type="WEIGHTED_ELEMENTS">
-        <PartDraw x="0" y="0" width="286" height="286"><Arc centerX="143" centerY="143" width="260" height="260" startAngle="0" endAngle="180"><WeightedStroke colors="[COMPLICATION.WEIGHTED_ELEMENTS_COLORS]" weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="24" cap="BUTT" /></Arc></PartDraw>
+        <PartDraw x="0" y="0" width="286" height="286"><Arc centerX="143" centerY="143" width="260" height="260" startAngle="0" endAngle="180"><WeightedStroke colors="[COMPLICATION.WEIGHTED_ELEMENTS_COLORS]" weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="12" cap="BUTT" /></Arc></PartDraw>
       </Complication>
     </ComplicationSlot>
     <ComplicationSlot slotId="4" name="ring_c2" displayName="ring_c2" x="82" y="82" width="286" height="286" supportedTypes="WEIGHTED_ELEMENTS EMPTY" isCustomizable="TRUE">
       <DefaultProviderPolicy primaryProvider="app.omnitask.facetest/app.omnitask.facetest.EveningRing" primaryProviderType="WEIGHTED_ELEMENTS" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
       <BoundingArc centerX="143" centerY="143" width="260" height="260" startAngle="180" endAngle="360" thickness="24" />
       <Complication type="WEIGHTED_ELEMENTS">
-        <PartDraw x="0" y="0" width="286" height="286"><Arc centerX="143" centerY="143" width="260" height="260" startAngle="180" endAngle="360"><WeightedStroke colors="[COMPLICATION.WEIGHTED_ELEMENTS_COLORS]" weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="24" cap="BUTT" /></Arc></PartDraw>
+        <PartDraw x="0" y="0" width="286" height="286"><Arc centerX="143" centerY="143" width="260" height="260" startAngle="180" endAngle="360"><WeightedStroke colors="[COMPLICATION.WEIGHTED_ELEMENTS_COLORS]" weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="12" cap="BUTT" /></Arc></PartDraw>
       </Complication>
     </ComplicationSlot>
     <PartDraw x="0" y="0" width="450" height="450" name="ticks">

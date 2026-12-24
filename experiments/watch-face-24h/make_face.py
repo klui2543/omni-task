@@ -53,7 +53,7 @@ for number, name, service, start, end in ((3, "ring_c1", "MorningRing", 0, 180),
     arc = f'centerX="143" centerY="143" width="260" height="260" startAngle="{start}" endAngle="{end}"'
     slot(number, name, (82, 82, 286, 286), "WEIGHTED_ELEMENTS", service,
          f'<PartDraw x="0" y="0" width="286" height="286"><Arc {arc}><WeightedStroke colors="[COMPLICATION.WEIGHTED_ELEMENTS_COLORS]" '
-         'weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="24" cap="BUTT" /></Arc></PartDraw>',
+         'weights="[COMPLICATION.WEIGHTED_ELEMENTS_WEIGHTS]" thickness="12" cap="BUTT" /></Arc></PartDraw>',
          f'<BoundingArc {arc} thickness="24" />')
 
 # Hour ticks and numbers, on the dark band between A and B.

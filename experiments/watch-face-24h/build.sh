@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 bt="$ANDROID_HOME/build-tools/35.0.0"
 face=app/src/main/assets/default_watchface.apk
 app=app.omnitask.facetest
+# The app replaces the face on the watch only when this number is higher.
+export FACE_VERSION="${FACE_VERSION:?Set FACE_VERSION, one higher than the last build sent}"
 mkdir -p build keys app/src/main/assets
 
 # Watch Face Push wants the face signed with another key than the app. Both are throwaway test keys, never committed.
@@ -17,7 +19,7 @@ done
 python3 make_face.py
 "$bt/aapt2" compile --dir face/res -o build/face-res.zip
 "$bt/aapt2" link -o build/face-raw.apk -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest face/AndroidManifest.xml \
-  --min-sdk-version 34 --target-sdk-version 34 --version-code "${FACE_VERSION:-1}" --version-name "${FACE_VERSION:-1}" build/face-res.zip
+  --min-sdk-version 34 --target-sdk-version 34 --version-code "$FACE_VERSION" --version-name "$FACE_VERSION" build/face-res.zip
 "$bt/zipalign" -f 4 build/face-raw.apk "$face"
 "$bt/apksigner" sign --ks keys/face.jks --ks-pass pass:facetest --v4-signing-enabled false "$face"
 

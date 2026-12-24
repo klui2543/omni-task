@@ -13,8 +13,8 @@ android {
         applicationId = "app.omnitask.facetest"
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "test-1"
+        versionCode = (System.getenv("FACE_VERSION") ?: "1").toInt()
+        versionName = "test-${System.getenv("FACE_VERSION") ?: "1"}"
     }
 
     signingConfigs {
