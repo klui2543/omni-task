@@ -64,6 +64,10 @@ class AlarmReceiver : BroadcastReceiver() {
             PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
             PunchAlarm.ACTION_SKIP -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.skip(context, it) }
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
+            PunchAlarm.ACTION_DAY_OFF, PunchAlarm.ACTION_DAY_ON -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { id ->
+                val day = intent.getStringExtra(PunchAlarm.EXTRA_DAY)?.let { LocalDate.parse(it) } ?: return@let
+                PunchAlarm.dayOff(context, id, day, intent.action == PunchAlarm.ACTION_DAY_OFF)
+            }
             // A reboot took every punch reminder off the screen: the plan below rings the ones not logged again.
             Intent.ACTION_BOOT_COMPLETED -> PunchStore.clearShown(context)
             // Replaced by its own install: says so, with the full screen permission as it is now.

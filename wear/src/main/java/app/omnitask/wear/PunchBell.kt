@@ -64,7 +64,10 @@ object PunchBell {
     /** A snooze length picked here: in force at once, and the phone takes it over. */
     fun pick(context: Context, minutes: Int) = tell(context, update(context) { it.picked(minutes, LocalDateTime.now()) })
 
-    // One item holds both, as writing it replaces what is still on its way.
+    /** "วันนี้หยุด" held here, or taken back: in force at once; the phone takes it over now or when back in reach. */
+    fun dayOff(context: Context, tap: PunchWatch.DayOff) = tell(context, update(context) { it.dayOff(tap) })
+
+    // One item holds them all, as writing it replaces what is still on its way.
     private fun tell(context: Context, watch: PunchWatch.Watch) {
         val request = PutDataMapRequest.create(PunchWatch.TO_PHONE).apply {
             dataMap.putString(PunchWatch.KEY_TEXT, watch.outbox())

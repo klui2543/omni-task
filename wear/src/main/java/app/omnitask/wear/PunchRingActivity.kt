@@ -8,11 +8,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,10 +65,16 @@ class PunchRingActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() {} })
         setContent {
             val ringing by PunchService.ringing.collectAsState()
-            LaunchedEffect(ringing.isEmpty()) { if (ringing.isEmpty()) finish() }
-            ringing.firstOrNull()?.let { Reminder(it) }
+            val off = stopped
+            LaunchedEffect(ringing.isEmpty(), off == null) { if (ringing.isEmpty() && off == null) finish() }
+            val first = ringing.firstOrNull()
+            // Another reminder than the one stopped takes the screen.
+            if (off != null && (first == null || first.id == off.id)) Stopped(off) else first?.let { Reminder(it) }
         }
     }
+
+    /** The reminder "วันนี้หยุด" was just held on, while the screen says so and offers the undo. */
+    private var stopped by mutableStateOf<PunchWatch.Item?>(null)
 
     override fun onResume() {
         super.onResume()
@@ -122,7 +130,9 @@ class PunchRingActivity : ComponentActivity() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Label(hhmm(now.hour, now.minute), W.text, 32, FontWeight.Medium)
+            // At the top (owner, 2026-12-24), on a round that has the day job.
+            if (item.block.hasJob) key(item.id) { OffButton { dayOff(item) } }
+            Label(hhmm(now.hour, now.minute), W.text, if (item.block.hasJob) 26 else 32, FontWeight.Medium)
             Label(PunchClock.title(item.kind, ask), W.text, 14)
             val work = item.now
             if (work == null) {
@@ -255,6 +265,77 @@ class PunchRingActivity : ComponentActivity() {
         ) {
             Label(text, Color.White, 14, FontWeight.Medium)
             Label(PunchClock.holdHint(), Color.White, 10)
+        }
+    }
+
+    private fun dayOff(item: PunchWatch.Item) {
+        val now = LocalDateTime.now()
+        val day = PunchClock.offDay(item.block, now) ?: return
+        stopped = item
+        Buzz.tick(this)
+        // A try keeps nothing: it only ends, here and on the phone.
+        if (item.id.startsWith("punch-test-")) return send(PunchService.ACTION_DONE, item.id)
+        PunchBell.dayOff(this, PunchWatch.DayOff(day, true, now, item.id))
+        PunchService.recheck()
+    }
+
+    /** "กดค้าง วันนี้หยุด": outlined, filling grey while held, with the watch quiet, as [HoldButton] counts. */
+    @Composable
+    private fun OffButton(onDone: () -> Unit) {
+        var held by remember { mutableStateOf(false) }
+        var full by remember { mutableFloatStateOf(0f) }
+        val done by rememberUpdatedState(onDone)
+        LaunchedEffect(held) {
+            full = 0f
+            if (!held) return@LaunchedEffect
+            val from = SystemClock.elapsedRealtime()
+            while (full < 1f) {
+                delay(16)
+                full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
+            }
+            done()
+        }
+        Box(
+            Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(50)).border(1.dp, W.raised, RoundedCornerShape(50))
+                .drawBehind { drawRect(HeldGrey, size = Size(size.width * full, size.height)) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        held = true
+                        Buzz.hush(this@PunchRingActivity, true)
+                        try {
+                            waitForUpOrCancellation()
+                        } finally {
+                            held = false
+                            if (full < 1f) Buzz.hush(this@PunchRingActivity, false)
+                        }
+                    }
+                }
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) { Label(PunchClock.offLabel(), W.text, 10, FontWeight.Medium) }
+    }
+
+    /** After "วันนี้หยุด": says so, with the undo. It leaves by itself after half a minute, and on back. */
+    @Composable
+    private fun Stopped(item: PunchWatch.Item) {
+        BackHandler { stopped = null }
+        LaunchedEffect(item.id) {
+            delay(30_000)
+            stopped = null
+        }
+        Column(
+            Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Label(PunchClock.offDone(), W.text, 14, FontWeight.Medium)
+            if (PunchClock.shiftStays(item.block)) Label(PunchClock.offShiftStays(), W.muted, 10)
+            Button(PunchClock.offUndo(), 11, W.raised, W.text) {
+                val now = LocalDateTime.now()
+                val day = PunchClock.offDay(item.block, now)
+                if (day != null && !item.id.startsWith("punch-test-")) PunchBell.dayOff(this@PunchRingActivity, PunchWatch.DayOff(day, false, now, item.id))
+                stopped = null
+            }
         }
     }
 

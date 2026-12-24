@@ -279,7 +279,8 @@ object Scheduler {
      */
     fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long, from: LocalDate = now.date.minusDays(PunchClock.READ_BACK_DAYS), strict: Boolean = false): PunchInput {
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
-        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false, warning = PunchStore.Warning.NO_CALENDAR)
+        val off = PunchStore.state(context).offDays()
+        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS).withOff(off), read = false, warning = PunchStore.Warning.NO_CALENDAR)
         if (!CalendarReader.hasPermission(context)) {
             Log.w(TAG, "punch clock: no calendar permission, planning the day job only")
             return jobOnly
@@ -295,7 +296,7 @@ object Scheduler {
                 jobOnly
             } else {
                 CalendarStyles.load(context)
-                val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
+                val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to)).withOff(off)
                 // Shift calendars are read even when switched off in Omni's calendar list: a shift must still ring.
                 val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
                 else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars, strict = strict)

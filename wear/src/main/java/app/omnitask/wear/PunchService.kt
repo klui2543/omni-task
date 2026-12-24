@@ -113,7 +113,8 @@ class PunchService : Service() {
         val watch = PunchBell.watch(this)
         val now = LocalDateTime.now()
         val before = state.value
-        val left = before.filterNot { watch.over(it.id, now) }
+        // Each as the phone has it now: with the day off, a round keeps only its shift.
+        val left = before.filterNot { watch.over(it.id, now) }.map { old -> watch.plan.items.firstOrNull { it.id == old.id } ?: old }
         state.value = left
         if (left.isEmpty()) end()
         else if (left != before) {

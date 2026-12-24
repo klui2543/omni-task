@@ -1630,6 +1630,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What the planner knows beyond the events ([realDayFacts], shared with the punch clock reminders). */
     private fun planFacts(s: UiState = _state.value) = realDayFacts(s.calendars, s.profile, s.daysOff)
+        .withOff(app.omnitask.notify.PunchStore.state(getApplication()).offDays())
 
     /** The pinned countdown events over the year ahead, by their ids on this phone. */
     private fun loadPinned(app: Application, pins: List<Countdown.Pin>): List<CalendarEvent> = runCatching {

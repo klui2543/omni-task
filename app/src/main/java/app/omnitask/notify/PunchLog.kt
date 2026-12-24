@@ -57,6 +57,9 @@ object PunchLog {
         EXITED,
         /** Another alarm wake ran long during a try: [Entry.note] is when it began, its millis, and what it was (+ when still running). */
         LONG_WAKE,
+        /** "วันนี้หยุด" held, and taken back. */
+        DAY_OFF,
+        DAY_ON,
     }
 
     /** One step at [at] of reminder [id], with the phone's state then ([state]) and a [note]. */

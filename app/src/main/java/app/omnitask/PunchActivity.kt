@@ -100,6 +100,9 @@ class PunchActivity : ComponentActivity() {
 
     private var shown by mutableStateOf<Pair<String, PunchClock.Block>?>(null)
 
+    /** The day of the job "วันนี้หยุด" was just held for, while the screen says so and offers the undo. */
+    private var offDay by mutableStateOf<LocalDate?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.load(this)
@@ -128,7 +131,11 @@ class PunchActivity : ComponentActivity() {
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
             OmniTheme {
                 // Keyed by the reminder, so one shown next starts with its own end and the sheet closed.
-                shown?.let { (id, block) -> key(id) { PunchScreen(id, block, ::hold, { done(id) }, { snooze(id, it) }) } }
+                shown?.let { (id, block) ->
+                    val off = offDay
+                    if (off != null) OffScreen(PunchClock.shiftStays(block), onUndo = { dayOn(id, off) }, onLeave = ::leaveOff)
+                    else key(id) { PunchScreen(id, block, ::hold, { done(id) }, { snooze(id, it) }, { dayOff(id, block) }) }
+                }
             }
         }
     }
@@ -139,6 +146,7 @@ class PunchActivity : ComponentActivity() {
         // the newer one and vibrate afresh. The activity's intent always names the reminder shown, so a recreation
         // shows that one; an intent that cannot be shown leaves both as they are.
         if (read(intent)) {
+            offDay = null
             intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchLog.add(this, it, PunchLog.Step.SCREEN_OPENED) }
             setIntent(intent)
             vibrate()
@@ -155,12 +163,14 @@ class PunchActivity : ComponentActivity() {
         super.onResume()
         // Logged on the notification while this screen was not in front.
         val id = shown?.first ?: return
+        if (offDay != null) return
         if (PunchAlarm.isLogged(PunchStore.state(this), id, shown?.second?.encode())) close()
     }
 
     /** Vibrates for the reminder shown, through [PunchAlarm.ring] (stopped there, then started), unless it was logged or snoozed meanwhile or it cannot come up. */
     private fun vibrate() {
         val id = shown?.first ?: return
+        if (offDay != null) return
         val state = PunchStore.state(this)
         val snoozedAhead = state.snoozed[id]?.let { it > LocalDateTime.now() } == true
         when {
@@ -201,11 +211,39 @@ class PunchActivity : ComponentActivity() {
         close()
     }
 
+    /** "วันนี้หยุด" held: quiet at once; the receiver keeps the day and plans again. A try only shows the screen. */
+    private fun dayOff(id: String, block: PunchClock.Block) {
+        val day = PunchClock.offDay(block, LocalDateTime.now()) ?: return
+        // Before the cancel, whose word that this reminder closed must not take the screen down.
+        offDay = day
+        PunchAlarm.cancel(this, id)
+        PunchAlarm.tick(this)
+        if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendDay(PunchAlarm.ACTION_DAY_OFF, id, day)
+    }
+
+    /** "กดผิด เอาเตือนคืน": the next plan rings the reminder again. */
+    private fun dayOn(id: String, day: LocalDate) {
+        if (!PunchAlarm.isTest(id)) sendDay(PunchAlarm.ACTION_DAY_ON, id, day)
+        leaveOff()
+    }
+
+    private fun sendDay(action: String, id: String, day: LocalDate) =
+        sendBroadcast(PunchAlarm.intent(this, action, id).putExtra(PunchAlarm.EXTRA_DAY, day.toString()))
+
+    private fun leaveOff() {
+        offDay = null
+        val id = shown?.first
+        // Not [close], which would ring this one again before the receiver has kept the tap.
+        if (id == null || !showNext(id)) finishAndRemoveTask() else vibrate()
+    }
+
     /**
      * The reminder shown is over (tapped here or on the notification, or logged or snoozed meanwhile): its vibration
      * stops, and the screen shows another reminder still ringing, or closes when none is.
      */
     private fun close() {
+        // The screen says the day is off until it is left.
+        if (offDay != null) return
         val id = shown?.first
         if (id != null) {
             PunchAlarm.quiet(id)
@@ -253,7 +291,7 @@ private val FieldBg = Color(0xFF11151F)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -> Unit, onDone: () -> Unit, onSnooze: (Int) -> Unit) {
+private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -> Unit, onDone: () -> Unit, onSnooze: (Int) -> Unit, onDayOff: () -> Unit) {
     val context = LocalContext.current
     val kind = PunchAlarm.kindOf(id)
     // "ลองเตือนตอนนี้" from the settings: the same screen, marked, and nothing it does is kept.
@@ -287,6 +325,10 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B1A10), Color(0xFF120C08))))) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Top right, held like "ลงเวลาแล้ว" (owner, 2026-12-24, "ค with hold"), on a round that has the day job.
+            if (block.hasJob) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) { OffPill(onHold, onDayOff) }
+            }
             if (test) {
                 Text(
                     tr("ลองเตือน", "Test"),
@@ -486,6 +528,61 @@ private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit
             Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(PunchClock.holdHint(), color = Color.White, fontSize = 12.sp, maxLines = 1)
         }
+    }
+}
+
+/** "กดค้าง วันนี้หยุด": outlined, filling grey while held, as [HoldPill] counts. */
+@Composable
+private fun OffPill(onHold: (Boolean) -> Unit, onDone: () -> Unit) {
+    var held by remember { mutableStateOf(false) }
+    var full by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(held) {
+        full = 0f
+        if (!held) return@LaunchedEffect
+        val from = SystemClock.elapsedRealtime()
+        while (full < 1f) {
+            delay(16)
+            full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
+        }
+        onDone()
+    }
+    Box(
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).border(1.dp, ChipBorder, RoundedCornerShape(50))
+            .drawBehind { drawRect(Grey, size = Size(size.width * full, size.height)) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    held = true
+                    onHold(true)
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        held = false
+                        if (full < 1f) onHold(false)
+                    }
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(PunchClock.offLabel(), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+}
+
+/** After "วันนี้หยุด": says so, with the undo. It leaves by itself after half a minute, and on back. */
+@Composable
+private fun OffScreen(shiftStays: Boolean, onUndo: () -> Unit, onLeave: () -> Unit) {
+    BackHandler(onBack = onLeave)
+    LaunchedEffect(Unit) {
+        delay(30_000)
+        onLeave()
+    }
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFF120C08)).systemBarsPadding().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(PunchClock.offDone(), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        if (shiftStays) Text(PunchClock.offShiftStays(), Modifier.padding(top = 8.dp), color = Muted, fontSize = 14.sp)
+        Pill(PunchClock.offUndo(), Grey, Ink, Modifier.padding(top = 20.dp), onUndo)
     }
 }
 

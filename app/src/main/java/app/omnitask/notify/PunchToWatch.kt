@@ -97,6 +97,11 @@ object PunchToWatch {
                 else -> PunchAlarm.snoozeUntil(context, t.id, until)
             }
         }
-        return pick != null || news.any { !PunchAlarm.isTest(it.id) }
+        // "วันนี้หยุด" there, unless the phone has a later word on that day; a try keeps nothing.
+        val kept = PunchStore.state(context)
+        val days = PunchWatch.parseDaysOff(text).filter { d -> !PunchAlarm.isTest(d.id) && kept.off[d.day].let { it == null || d.at > it.at } }
+        days.forEach { PunchAlarm.dayOff(context, it.id, it.day, it.off, it.at) }
+        if (PunchWatch.parseDaysOff(text).any { PunchAlarm.isTest(it.id) }) tryOver(context)
+        return pick != null || days.isNotEmpty() || news.any { !PunchAlarm.isTest(it.id) }
     }
 }

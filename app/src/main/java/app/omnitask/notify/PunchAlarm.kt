@@ -24,6 +24,7 @@ import app.omnitask.R
 import app.omnitask.model.PunchClock
 import app.omnitask.model.tr
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.time.*
 
@@ -48,6 +49,9 @@ object PunchAlarm {
     const val ACTION_DONE = "app.omnitask.PUNCH_DONE"
     const val ACTION_SKIP = "app.omnitask.PUNCH_SKIP"
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
+    const val ACTION_DAY_OFF = "app.omnitask.PUNCH_DAY_OFF"
+    const val ACTION_DAY_ON = "app.omnitask.PUNCH_DAY_ON"
+    const val EXTRA_DAY = "day"
     const val EXTRA_MINUTES = "minutes"
 
     /** The buzz, over and over: the notification's and the alarm vibration's ([ring]). */
@@ -272,6 +276,21 @@ object PunchAlarm {
     }
 
     fun snoozeUntil(context: Context, id: String, until: LocalDateTime) = change(context, id) { it.snooze(id, until) }
+
+    /**
+     * "วันนี้หยุด" ([isOff]) or its undo, for [day] of the job, on reminder [id]. Off: this reminder is quiet, and the
+     * next plan leaves the job out of that day; a shift in the same round keeps its alarm. Undo: the reminder rings
+     * again as soon as it is due.
+     */
+    fun dayOff(context: Context, id: String, day: LocalDate, isOff: Boolean, at: LocalDateTime = LocalDateTime.now()) {
+        if (isTest(id)) return change(context, id) { it }
+        if (isOff) change(context, id) { it.dayOff(day, true, at) }
+        else {
+            PunchStore.update(context) { it.dayOff(day, false, at).anew(id) }
+            PunchToWatch.push(context)
+        }
+        PunchLog.add(context, id, if (isOff) PunchLog.Step.DAY_OFF else PunchLog.Step.DAY_ON)
+    }
 
     /** What ended here ends on the watch too. */
     private fun tellWatch(context: Context, id: String) = if (isTest(id)) PunchToWatch.tryOver(context) else PunchToWatch.push(context)

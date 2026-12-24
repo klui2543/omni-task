@@ -45,6 +45,10 @@ object RealDay {
         val calendarNames: Map<Long, String> = emptyMap(),
     ) {
         fun isOthers(e: CalendarEvent) = e.calendarId != 0L && e.calendarId in othersCalendars
+
+        /** With the days the owner held "วันนี้หยุด" on the punch reminder: the job is off, shifts are not. */
+        fun withOff(days: Set<LocalDate>): Facts =
+            if (days.isEmpty()) this else copy(daysOff = daysOff + days.associateWith { tr("วันนี้หยุด", "Day off") })
     }
 
     /** Night hours: a shift running through any of them is a night shift. */
@@ -107,6 +111,9 @@ object RealDay {
         "leave", "vacation", "day off", "holiday", "trip",
     )
 
+    /** Whole titles only: inside a longer one these are other words ("ตลาด", "เวลา", "หยุดยา"). */
+    private val AWAY_TITLES = listOf("ลา", "หยุด")
+
     /**
      * An all-day event of the owner's that takes the whole day away from the job: a day off the owner wrote in (the
      * cabinet's special holidays are missing from Google's holiday calendar, so the owner adds them, such as "วันหยุด
@@ -116,7 +123,7 @@ object RealDay {
     fun isDayAway(e: CalendarEvent, facts: Facts): Boolean {
         if (!e.allDay || e.calendarId in facts.shiftCalendars || e.calendarId in facts.holidayCalendars || facts.isOthers(e)) return false
         val title = e.title.trim()
-        if (AWAY_WORDS.any { title.contains(it, ignoreCase = true) }) return true
+        if (title in AWAY_TITLES || AWAY_WORDS.any { title.contains(it, ignoreCase = true) }) return true
         if (!title.startsWith("ไป")) return false
         val days = e.end.date.toEpochDays() - e.begin.date.toEpochDays()
         return days >= 2 || Planner.kindOf(title) == Planner.Kind.GENERAL

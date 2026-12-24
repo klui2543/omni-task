@@ -124,3 +124,5 @@
 เตือนทาบบัตร: ตั้งแบบนาฬิกาปลุก | app/src/main/java/app/omnitask/notify/Scheduler.kt | am.setAlarmClock(
 วิดเจ็ตเวลาว่าง: หัวสองฝั่งแถวเดียว (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | val side = if (small) null else FreeTime.side(n)
 เตือนทาบบัตรเข้า: เวรดึกเตือนคนละเวลา ตั้งช่วงดึกเอง (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | เวรดึกคือรอบที่เริ่มระหว่าง
+ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร มือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | OffPill(onHold, onDayOff)
+ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร นาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | OffButton { dayOff(item) }
