@@ -1,5 +1,6 @@
 package app.omnitask.facetest
 
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -12,10 +13,12 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchfacepush.WatchFacePushManager
 import androidx.wear.watchfacepush.WatchFacePushManagerFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +29,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var button: Button
+    private var step: Job? = null
     private val push: WatchFacePushManager by lazy { WatchFacePushManagerFactory.createWatchFacePushManager(this) }
 
     private val askToSet = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -56,18 +60,30 @@ class MainActivity : ComponentActivity() {
             addView(status)
             addView(button)
         })
+    }
+
+    override fun onStart() {
+        super.onStart()
         run(::install)
+        // Fresh pictures whenever the app is opened, in case the watch has not asked for a while.
+        for (source in listOf(BigPicture::class.java, SmallPicture::class.java)) {
+            ComplicationDataSourceUpdateRequester.create(this, ComponentName(this, source)).requestUpdateAll()
+        }
     }
 
     private fun say(text: String) {
         status.text = text
     }
 
-    private fun run(step: suspend () -> Unit) {
+    private fun run(work: suspend () -> Unit) {
         button.isEnabled = false
-        lifecycleScope.launch {
+        val before = step
+        step = lifecycleScope.launch {
+            // One at a time: coming back from the permission question starts both steps.
+            before?.join()
+            button.isEnabled = false
             try {
-                withTimeout(WAIT_MS) { step() }
+                withTimeout(WAIT_MS) { work() }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "The watch did not answer", e)
                 say("นาฬิกาไม่ตอบ ปิดแอปนี้แล้วเปิดใหม่")

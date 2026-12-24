@@ -1,6 +1,7 @@
 package app.omnitask.facetest
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -102,6 +103,13 @@ class DialTest {
         send(view, MotionEvent.ACTION_DOWN, c * 1.7f, c); send(view, MotionEvent.ACTION_UP, c * 1.7f, c)
         assertFalse(activity.isFinishing)
         send(view, MotionEvent.ACTION_DOWN, c, c); send(view, MotionEvent.ACTION_UP, c, c)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test fun standbyClosesIt() {
+        val activity = open().get()
+        activity.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(activity.isFinishing)
     }

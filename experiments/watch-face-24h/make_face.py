@@ -30,8 +30,9 @@ w('''<?xml version="1.0" encoding="utf-8"?>
   <Metadata key="PREVIEW_TIME" value="14:20:00" />
   <Scene backgroundColor="#FF000000">''')
 
-slot(12, "small_picture", "SMALL_IMAGE", "SmallPicture", image("SMALL_IMAGE", 255, 0) + "\n        " + image("SMALL_IMAGE_AMBIENT", 0, 255))
-slot(11, "big_picture", "PHOTO_IMAGE", "BigPicture", image("PHOTO_IMAGE", 255, 255))
+# Not the numbers an earlier test used (1 to 5): the watch may remember what those slots showed.
+slot(6, "small_picture", "SMALL_IMAGE", "SmallPicture", image("SMALL_IMAGE", 255, 0) + "\n        " + image("SMALL_IMAGE_AMBIENT", 0, 255))
+slot(7, "big_picture", "PHOTO_IMAGE", "BigPicture", image("PHOTO_IMAGE", 255, 255))
 
 
 def line(top, bottom, color, thickness, dash=""):

@@ -1,7 +1,10 @@
 package app.omnitask.facetest
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.os.Bundle
 import android.view.InputDevice
@@ -15,20 +18,41 @@ import kotlin.math.roundToLong
 
 /** Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day. */
 class DialActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(DialView(this) { finish() }.apply { requestFocus() })
+    private lateinit var dial: DialView
+
+    /** In Standby the watch keeps an app on screen without stopping it, so this has to notice the screen going off. */
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) finish() else dial.readClock()
+        }
     }
 
-    /** Gone once it is out of sight, so that the next tap always opens at the time it is then. */
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        dial = DialView(this) { finish() }
+        setContentView(dial)
+        dial.requestFocus()
+        registerReceiver(clock, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        })
+    }
+
+    /** Gone once it is out of sight, so that the watch face shows again and the next tap opens at the time it is then. */
     override fun onStop() {
         super.onStop()
         finish()
     }
+
+    override fun onDestroy() {
+        unregisterReceiver(clock)
+        super.onDestroy()
+    }
 }
 
 class DialView(context: Context, private val back: () -> Unit) : View(context) {
-    private val now = SampleDay.minuteOf(LocalDateTime.now())
+    private var now = SampleDay.minuteOf(LocalDateTime.now())
 
     /** Exact, so that slow turning adds up; what is shown is rounded to five minutes once it has moved. */
     private var turned = 0.0
@@ -45,6 +69,15 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
         isFocusable = true
         isFocusableInTouchMode = true
         describe()
+    }
+
+    /** Moves "now" on. A dial that has been turned stays on the time it was turned to. */
+    fun readClock() {
+        val was = now
+        now = SampleDay.minuteOf(LocalDateTime.now())
+        if (turned != 0.0) turned += (was - now).toDouble()
+        describe()
+        invalidate()
     }
 
     private fun turn(minutes: Double) {
@@ -87,7 +120,8 @@ class DialView(context: Context, private val back: () -> Unit) : View(context) {
                 }
                 angle = at
             }
-            // The first finger may be the one that left; without this the dial would jump to the other.
+            // Either finger may become the first one here; without these two lines the dial would jump to it.
+            MotionEvent.ACTION_POINTER_DOWN -> angle = angleOf(e)
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
             MotionEvent.ACTION_UP -> if (!moved && fromCentre(e) <= Dial.HUB + 4) performClick()
         }

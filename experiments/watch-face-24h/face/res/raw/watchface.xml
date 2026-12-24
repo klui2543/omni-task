@@ -4,7 +4,7 @@
   <Metadata key="CLOCK_TYPE" value="DIGITAL" />
   <Metadata key="PREVIEW_TIME" value="14:20:00" />
   <Scene backgroundColor="#FF000000">
-    <ComplicationSlot slotId="12" name="small_picture" displayName="small_picture" x="0" y="0" width="450" height="450" supportedTypes="SMALL_IMAGE EMPTY" isCustomizable="TRUE">
+    <ComplicationSlot slotId="6" name="small_picture" displayName="small_picture" x="0" y="0" width="450" height="450" supportedTypes="SMALL_IMAGE EMPTY" isCustomizable="TRUE">
       <DefaultProviderPolicy primaryProvider="app.omnitask.facetest/app.omnitask.facetest.SmallPicture" primaryProviderType="SMALL_IMAGE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
       <BoundingOval x="0" y="0" width="450" height="450" />
       <Complication type="SMALL_IMAGE">
@@ -12,7 +12,7 @@
         <PartImage x="0" y="0" width="450" height="450" alpha="0"><Variant mode="AMBIENT" target="alpha" value="255" /><Image resource="[COMPLICATION.SMALL_IMAGE_AMBIENT]" /></PartImage>
       </Complication>
     </ComplicationSlot>
-    <ComplicationSlot slotId="11" name="big_picture" displayName="big_picture" x="0" y="0" width="450" height="450" supportedTypes="PHOTO_IMAGE EMPTY" isCustomizable="TRUE">
+    <ComplicationSlot slotId="7" name="big_picture" displayName="big_picture" x="0" y="0" width="450" height="450" supportedTypes="PHOTO_IMAGE EMPTY" isCustomizable="TRUE">
       <DefaultProviderPolicy primaryProvider="app.omnitask.facetest/app.omnitask.facetest.BigPicture" primaryProviderType="PHOTO_IMAGE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
       <BoundingOval x="0" y="0" width="450" height="450" />
       <Complication type="PHOTO_IMAGE">

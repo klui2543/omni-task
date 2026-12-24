@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.Icon
+import android.os.SystemClock
 import android.util.Log
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
@@ -37,6 +38,7 @@ abstract class DialPicture(private val mark: String, private val copies: Int) : 
         wrap(icon(picture(SampleDay.minuteOf(LocalDateTime.of(2026, 12, 24, 14, 20)))), null)
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline = withContext(Dispatchers.Default) {
+        val asked = SystemClock.elapsedRealtime()
         val zone = ZoneId.systemDefault()
         val now = LocalDateTime.now().withSecond(0).withNano(0)
         val first = now.minusMinutes(now.minute % STEP)
@@ -45,6 +47,8 @@ abstract class DialPicture(private val mark: String, private val copies: Int) : 
         var bytes = 0
         var last: ByteArray? = null
         for (i in 0 until MOST) {
+            // The watch gives up on an answer after about 20 seconds, so a slow moment sends fewer pictures, not none.
+            if (entries.isNotEmpty() && SystemClock.elapsedRealtime() - asked > ENOUGH_MS) break
             val start = first.plusMinutes(i * STEP)
             val picture = picture(SampleDay.minuteOf(start))
             // One answer has to fit in one message between apps, which holds a little under 1 MB.
@@ -53,7 +57,7 @@ abstract class DialPicture(private val mark: String, private val copies: Int) : 
             entries += TimelineEntry(TimeInterval(start.atZone(zone).toInstant(), start.plusMinutes(STEP).atZone(zone).toInstant()), wrap(icon(picture), tap))
             last = picture
         }
-        Log.i("FaceTest", "$mark: ${entries.size} pictures, $bytes bytes, from $first")
+        Log.i("FaceTest", "$mark: ${entries.size} pictures, $bytes bytes, from $first, took ${SystemClock.elapsedRealtime() - asked} ms")
         // The fallback must be its own object: one that is also in the list would contain itself when it is sent.
         ComplicationDataTimeline(wrap(icon(checkNotNull(last) { "one picture is over $ROOM bytes" }), tap), entries)
     }
@@ -75,6 +79,7 @@ abstract class DialPicture(private val mark: String, private val copies: Int) : 
         const val STEP = 5L
         const val MOST = 36
         const val ROOM = 450_000
+        const val ENOUGH_MS = 4_000L
     }
 }
 
