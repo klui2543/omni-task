@@ -11,6 +11,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.window.OnBackInvokedDispatcher
 import java.time.LocalDateTime
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -35,6 +36,8 @@ class DialActivity : Activity() {
         dial = DialView(this) { finish() }
         setContentView(dial)
         dial.requestFocus()
+        // The watch's back button does what a tap in the middle does: from a countdown to the dial, from the dial to the face.
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dial.performClick() }
         registerReceiver(clock, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -140,7 +143,10 @@ class DialView(
                 angle = at
             }
             // Either finger may become the first one here; without these two lines the dial would jump to it.
-            MotionEvent.ACTION_POINTER_DOWN -> angle = angleOf(e)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                moved = true
+                angle = angleOf(e)
+            }
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
             MotionEvent.ACTION_UP -> when {
                 moved -> Unit
@@ -167,7 +173,7 @@ class DialView(
         when {
             clicks == 0 -> Unit
             event == null -> turn(clicks * MINUTES_PER_CLICK)
-            else -> SampleDay.beside(event, if (clicks > 0) 1 else -1)?.let(::open)
+            else -> SampleDay.beside(event, clicks)?.let(::open)
         }
         return true
     }

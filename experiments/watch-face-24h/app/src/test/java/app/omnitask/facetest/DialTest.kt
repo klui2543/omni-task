@@ -143,6 +143,47 @@ class DialTest {
         assertEquals("เวรเช้า, 8:00 - 16:00, ห้องยา ชั้น 2, เหลือ 1:40", view.contentDescription)
     }
 
+    @Test fun severalBezelClicksAtOnceCountEach() {
+        val view = screen()
+        tap(view, 18 * 60)
+        scroll(view, -3f)
+        assertEquals("เวรดึก, 0:00 - 8:00, เริ่มในอีก 9:40", view.contentDescription)
+    }
+
+    @Test fun onlyWhatIsDrawnOpens() {
+        // Tuesday 12:05: the reminder at 22:00 has no room on the dial, the evening shift covers that place.
+        minute = SampleDay.minuteOf(LocalDateTime.of(2026, 12, 22, 12, 5))
+        val shift = screen()
+        tap(shift, 21 * 60 + 55)
+        assertEquals("เวรบ่าย, 16:00 - 24:00, เริ่มในอีก 3:55", shift.contentDescription)
+        // Wednesday 7:35: the run at 17:30 has no room either, and nothing is drawn there.
+        minute = SampleDay.minuteOf(LocalDateTime.of(2026, 12, 23, 7, 35))
+        val empty = screen()
+        tap(empty, 17 * 60 + 20)
+        assertEquals("${Dial.day(minute)} 7:35", empty.contentDescription)
+    }
+
+    @Test fun twoFingersAreNotATap() {
+        val view = screen()
+        val ids = Array(2) { MotionEvent.PointerProperties().apply { id = it } }
+        val spots = arrayOf(MotionEvent.PointerCoords().apply { x = 225f; y = 40f }, MotionEvent.PointerCoords().apply { x = 225f; y = 375f })
+        fun both(action: Int) = view.dispatchTouchEvent(MotionEvent.obtain(0, 0, action, 2, ids, spots, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0))
+        send(view, MotionEvent.ACTION_DOWN, 225f, 40f)
+        both(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT))
+        both(MotionEvent.ACTION_POINTER_UP)
+        send(view, MotionEvent.ACTION_UP, 225f, 375f)
+        assertEquals("${Dial.day(now)} 14:20", view.contentDescription)
+    }
+
+    @Test fun aMiddleTapClosesTheScreen() {
+        val activity = open().get()
+        val view = dial(activity)
+        val c = view.width / 2f
+        send(view, MotionEvent.ACTION_DOWN, c, c); send(view, MotionEvent.ACTION_UP, c, c)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isFinishing)
+    }
+
     @Test fun aTurnedDialOpensWhatItShows() {
         val view = screen()
         repeat(48) { scroll(view, -1f) }

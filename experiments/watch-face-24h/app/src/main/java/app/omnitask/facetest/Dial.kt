@@ -94,11 +94,17 @@ object Dial {
         restore()
     }
 
+    /** The events with room enough to be drawn on a dial showing [shown], and the reminders. */
+    private fun blocks(shown: Long) = SampleDay.items(shown - BACK, shown + AHEAD)
+        .filter { it.end > it.start && it.end > shown - BACK + 6 && it.start < shown + AHEAD - 10 }
+    private fun lines(shown: Long) = SampleDay.items(shown - BACK, shown + AHEAD)
+        .filter { it.end == it.start && it.start in shown - BACK + 13..shown + AHEAD - 16 }
+
     /** What is drawn at [deg] (clockwise from the top) on a dial showing [shown]. A thin line or block gets some room for the finger. */
     fun at(deg: Double, shown: Long): Event? {
         val from = shown - BACK
         val minute = from + Math.floorMod((deg * 2).roundToLong() - from, 720L)
-        val seen = SampleDay.items(from, shown + AHEAD).filter { it.end >= from && it.start < shown + AHEAD }
+        val seen = lines(shown) + blocks(shown)
         fun near(room: Long) = seen.filter { minute in it.start - room..it.end + room }
         return near(LINE_ROOM).filter { it.start == it.end }.minByOrNull { abs(minute - it.start) }
             ?: seen.lastOrNull { minute >= it.start && minute < it.end }
@@ -109,10 +115,10 @@ object Dial {
         val from = shown - BACK
         val end = shown + AHEAD
         val all = SampleDay.events(from, end)
-        val running = all.firstOrNull { shown >= it.start && shown < it.end }
-        val next = all.filter { it.start > shown }.minByOrNull { it.start }
-        val seen = all.filter { it.end > from + 6 && it.start < end - 10 }
-        val lines = SampleDay.reminders(from + 13, end - 16)
+        val running = all.firstOrNull { shown >= it.start && shown < it.end }?.start
+        val next = all.filter { it.start > shown }.minOfOrNull { it.start }
+        val seen = blocks(shown)
+        val lines = lines(shown).map { it.start }
 
         drawCircle(C, C, C, fill(Color.BLACK))
         for (i in 0 until 60) ray(if (i % 5 == 0) 208f else 216f, 221f, i * 6f, stroke(white(if (i % 5 == 0) 1f else .45f), if (i % 5 == 0) 3f else 1.5f))
@@ -132,11 +138,11 @@ object Dial {
             ray(HUB, 92f, degrees(at), stroke(color, 3f))
             ray(190f, 222f, degrees(at), stroke(color, 3f))
         }
-        for (event in seen) block(this, event, from, end, shown, event === running, event === running || event === next)
+        for (event in seen) block(this, event, from, end, shown, event.start == running, event.start == running || event.start == next)
         if (scrub) hands(this, now, shown, from, end)
         // Names last, so that neither a hand nor a line crosses them out.
         for (at in lines) radial(SampleDay.REMINDER, 141f, degrees(at), 25f, if (at < shown) BLUE and 0x66FFFFFF else BLUE, medium, Color.BLACK)
-        for (event in seen) name(this, event, from, end, shown, event === running, event === running || event === next)
+        for (event in seen) name(this, event, from, end, shown, event.start == running, event.start == running || event.start == next)
         if (scrub) hub(this, shown)
     }
 
