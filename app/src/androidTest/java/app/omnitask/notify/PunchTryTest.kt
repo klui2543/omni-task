@@ -78,6 +78,28 @@ class PunchTryTest {
     @Test
     fun tryComesUpWithTheScreenOff() = tryNow(screenOff = true)
 
+    /** Swiped away it comes back and buzzes on; after a hold it stays away (owner, 2026-12-24, "กดค้างทุกทาง"). */
+    @Test
+    fun swipedAwayItComesBack() {
+        tryNow(screenOff = false)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        fun up() = nm.activeNotifications.firstOrNull { it.notification.channelId == PunchAlarm.CHANNEL || it.notification.channelId == PunchAlarm.CHANNEL_STILL }
+        fun swipe(n: Notification, tag: String?, id: Int) {
+            nm.cancel(tag, id)
+            n.deleteIntent.send()
+        }
+        val first = up()!!
+        swipe(first.notification, first.tag, first.id)
+        val until = System.currentTimeMillis() + 20_000
+        while (up() == null && System.currentTimeMillis() < until) Thread.sleep(200)
+        assertTrue("swiped away, it did not come back", up() != null)
+        assertTrue("it came back but the phone is still", PunchAlarm.TEST_IDS.any(PunchAlarm::buzzes))
+        PunchAlarm.TEST_IDS.forEach { PunchAlarm.cancel(context, it) }
+        first.notification.deleteIntent.send()
+        Thread.sleep(5_000)
+        assertTrue("it came back after it was ended", up() == null)
+    }
+
     /** The two extra alarms and the watch of the app ([PunchProbe]) all end in the log, with the screen off too. */
     @Test
     fun aTryKeepsWhatItsExtraAlarmsDid() {

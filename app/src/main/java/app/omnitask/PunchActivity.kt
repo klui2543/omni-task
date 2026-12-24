@@ -93,7 +93,7 @@ import app.omnitask.time.*
  * or out, when the round starts or that it is over, "ลงเวลาแล้ว", and "เลื่อน N นาที" with "เปลี่ยน" beside it for the
  * snooze length. A round with an all-day shift asks its end on the punch-in screen. It vibrates as an alarm (so silent
  * mode does not quiet it) through [PunchAlarm.ring], started again whenever the screen comes back, until one of the
- * buttons is tapped, here or on the notification, which closes this screen as well, or shows another reminder that
+ * two is held here ("ยังไม่ได้ทาบ" is tapped), or on the watch, which closes this screen as well, or shows another reminder that
  * is still ringing (two due at the same minute). Back does not close it. A try from the settings ([PunchAlarm.isTest])
  * is this screen marked "ลองเตือน", whose buttons close it and keep nothing.
  */
@@ -134,7 +134,7 @@ class PunchActivity : ComponentActivity() {
             offShift = savedInstanceState.getBoolean(KEY_OFF_SHIFT)
         }
         setContent {
-            // Logged or snoozed from the notification: this screen goes too.
+            // Logged or snoozed on the watch: this screen goes too.
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
             OmniTheme {
                 // Keyed by the reminder, so one shown next starts with its own end and the sheet closed.
@@ -306,6 +306,7 @@ private val Orange = Color(0xFFFF8A3D)
 private val OnOrange = Color(0xFF1A0D04)
 private val OrangeDim = Color(0xFF7A4320)
 private val Grey = Color(0xFF2C3447)
+private val HeldGrey = Color(0xFF55607A)
 private val SheetBg = Color(0xFF1E2330)
 private val ChipBorder = Color(0xFF3A4459)
 private val FieldBg = Color(0xFF11151F)
@@ -388,11 +389,14 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
                     }
                 }
             }
-            HoldPill(PunchClock.doneLabel(ask), onHold, onDone)
+            HoldPill(PunchClock.doneLabel(ask), onHold, onDone, Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(PunchClock.laterLabel(ask, snoozeMinutes), Grey, Ink, Modifier.weight(1f)) { onSnooze(snoozeMinutes) }
+                val later = PunchClock.laterLabel(ask, snoozeMinutes)
+                // Asked "did you punch in", "ยังไม่ได้ทาบ" is a tap, as on the watch.
+                if (ask) Pill(later, Grey, Ink, Modifier.weight(1f)) { onSnooze(snoozeMinutes) }
+                else HoldPill(later, onHold, { onSnooze(snoozeMinutes) }, Modifier.weight(1f), Grey, HeldGrey, Muted)
                 val describe = tr("เปลี่ยนเวลาเลื่อน", "Change the snooze length")
-                if (!ask) Pill(tr("เปลี่ยน", "Change"), Grey, Ink, Modifier.semantics { contentDescription = describe }) { sheet = true }
+                if (!ask) Pill(tr("เปลี่ยน", "Change"), Grey, Ink, Modifier.height(60.dp).semantics { contentDescription = describe }) { sheet = true }
             }
         }
         if (sheet) {
@@ -513,10 +517,16 @@ private fun Pill(text: String, bg: Color, fg: Color, modifier: Modifier = Modifi
 /**
  * The orange button (owner's pick A, 2026-12-22): it fills while held and counts once full ([PunchClock.HOLD_MS]); let go
  * sooner, it empties and nothing happened. [onHold] tells when a hold starts and when it is let go too soon. The time is
- * the clock's, not an animation's, which the phone's settings can shorten to nothing.
+ * the clock's, not an animation's, which the phone's settings can shorten to nothing. "เลื่อน N นาที" is the same in grey
+ * (owner, 2026-12-24).
  */
 @Composable
-private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit) {
+private fun HoldPill(
+    text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit, modifier: Modifier,
+    bg: Color = OrangeDim, fill: Color = Orange, hint: Color = Color.White,
+) {
+    // What it does may change while it is up: the snooze length.
+    val done by rememberUpdatedState(onDone)
     var held by remember { mutableStateOf(false) }
     var full by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(held) {
@@ -527,11 +537,11 @@ private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit
             delay(16)
             full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
         }
-        onDone()
+        done()
     }
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(50)).background(OrangeDim)
-            .drawBehind { drawRect(Orange, size = Size(size.width * full, size.height)) }
+        modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(50)).background(bg)
+            .drawBehind { drawRect(fill, size = Size(size.width * full, size.height)) }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown()
@@ -550,7 +560,7 @@ private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(PunchClock.holdHint(), color = Color.White, fontSize = 12.sp, maxLines = 1)
+            Text(PunchClock.holdHint(), color = hint, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

@@ -99,6 +99,8 @@
 # Klui เลือก 22 ธ.ค. "Both" แล้ว "A": กดค้าง 3 วินาทีถึงนับว่าลงเวลาแล้ว และถามซ้ำก่อนเริ่มงาน
 เตือนทาบบัตร: กดค้างลงเวลาบนมือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(PunchClock.doneLabel(ask)
 # Klui 23 ธ.ค. "Hold just on watch but phone keeps it", สลับ 24 ธ.ค. "hold to snooze, and a touch to change time" (เฉพาะนาฬิกา)
+เตือนทาบบัตร: มือถือกดค้างเลื่อน (Klui 24 ธ.ค. "กดค้างทุกทาง") | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(later, onHold
+เตือนทาบบัตร: ปัดแถบทิ้งแล้วเด้งกลับ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | fun swiped(
 เตือนทาบบัตร: นาฬิกากดค้างเลื่อน แตะเปลี่ยนนาที | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | SnoozeButton(later, onTap = { picking = true }, onHeld = snooze)
 เตือนทาบบัตร: กดค้างลงเวลาบนนาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | HoldButton(PunchClock.doneLabel(ask))
 เตือนทาบบัตร: ถามซ้ำก่อนเริ่มงาน | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun askAt(

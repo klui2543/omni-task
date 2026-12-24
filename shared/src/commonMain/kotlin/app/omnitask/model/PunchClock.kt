@@ -690,6 +690,9 @@ object PunchClock {
     fun holdHint(): String = tr("กดค้าง 3 วิ", "Hold 3 s")
     fun holdToSnoozeHint(): String = tr("กดค้าง 3 วิ เลื่อน", "Hold 3 s to snooze")
 
+    /** When the reminder of a round is over whatever happens: a punch in with the round, a punch out some hours after. */
+    fun overAt(kind: Kind, block: Block): LocalDateTime = if (kind == Kind.IN) block.end else block.end.plusHours(LATE_OUT_HOURS)
+
     /** The orange line: "เริ่ม 08:30 อีก 60 นาที" (just "เริ่ม 08:30" once it has started), or "เลิกงานแล้ว" / "เลิกเวรแล้ว". */
     fun mainLine(kind: Kind, block: Block, now: LocalDateTime): String {
         if (kind == Kind.OUT) return if (block.endsWithShift) tr("เลิกเวรแล้ว", "Shift over") else tr("เลิกงานแล้ว", "Work over")

@@ -116,8 +116,7 @@ object PunchWatch {
                 pickedAt: LocalDateTime? = null, work: Map<PunchClock.Block, List<Work>> = emptyMap(),
             ): Plan {
                 val items = alarms.map { a ->
-                    val until = if (a.kind == PunchClock.Kind.IN) a.block.end else a.block.end.plusHours(PunchClock.LATE_OUT_HOURS)
-                    Item(a.id, a.at, until, null, a.block, work = work[a.block].orEmpty())
+                    Item(a.id, a.at, PunchClock.overAt(a.kind, a.block), null, a.block, work = work[a.block].orEmpty())
                 }
                 val ids = items.map { it.id }.toSet()
                 val kept = if (read) emptyList() else last.items.filter { it.id !in ids && it.until > now }

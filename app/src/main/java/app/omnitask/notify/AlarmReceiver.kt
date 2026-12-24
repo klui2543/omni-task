@@ -64,6 +64,7 @@ class AlarmReceiver : BroadcastReceiver() {
             PunchAlarm.ACTION_DONE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.done(context, it) }
             PunchAlarm.ACTION_SKIP -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.skip(context, it) }
             PunchAlarm.ACTION_SNOOZE -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.snooze(context, it, intent.getIntExtra(PunchAlarm.EXTRA_MINUTES, 0)) }
+            PunchAlarm.ACTION_SWIPED -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { PunchAlarm.swiped(context, it, intent.getStringExtra(Scheduler.EXTRA_TEXT)) }
             PunchAlarm.ACTION_DAY_OFF, PunchAlarm.ACTION_DAY_ON -> intent.getStringExtra(Scheduler.EXTRA_ID)?.let { id ->
                 val day = intent.getStringExtra(PunchAlarm.EXTRA_DAY)?.let { LocalDate.parse(it) } ?: return@let
                 PunchAlarm.dayOff(context, id, day, intent.action == PunchAlarm.ACTION_DAY_OFF)

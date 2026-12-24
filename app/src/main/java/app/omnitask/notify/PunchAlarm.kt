@@ -30,8 +30,8 @@ import app.omnitask.time.*
 
 /**
  * The punch clock reminder (owner's mock, look ก): a notification that opens [PunchActivity] full screen, on the lock
- * screen too, and vibrates over and over with no sound until "ลงเวลาแล้ว" or "เลื่อน N นาที" is tapped, on the screen
- * or on the notification when it comes as a heads-up. Swiping it away counts as a snooze, and one left untapped rings
+ * screen too, and vibrates over and over with no sound until "ลงเวลาแล้ว" or "เลื่อน N นาที" is held on the screen,
+ * which the notification's buttons open. Swiped away, it comes back ([swiped]), and one left alone rings
  * again a snooze length later ([PunchClock.plan]) as a new notification, so it never goes quiet for good.
  * Besides the notification's own vibration (which follows the ringer), this object vibrates as an alarm, so silent
  * mode does not quiet it; it is the only owner of that vibration ([ring], [quiet], [cancel], [quietOrphans]), the full
@@ -49,6 +49,7 @@ object PunchAlarm {
     const val ACTION_DONE = "app.omnitask.PUNCH_DONE"
     const val ACTION_SKIP = "app.omnitask.PUNCH_SKIP"
     const val ACTION_SNOOZE = "app.omnitask.PUNCH_SNOOZE"
+    const val ACTION_SWIPED = "app.omnitask.PUNCH_SWIPED"
     const val ACTION_DAY_OFF = "app.omnitask.PUNCH_DAY_OFF"
     const val ACTION_DAY_ON = "app.omnitask.PUNCH_DAY_ON"
     const val EXTRA_DAY = "day"
@@ -154,39 +155,11 @@ object PunchAlarm {
             if (!test) PunchStore.update(context) { it.showedAt(id, now) }
             return
         }
-        val kind = kindOf(id)
-        val screen = PendingIntent.getActivity(
-            context, id.hashCode(), PunchActivity.intent(context, id, encoded),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val snooze = action(context, ACTION_SNOOZE, id)
-        // "ลงเวลาแล้ว" is held ([PunchClock.HOLD_MS]), which only the screen can do, so the notification's opens it. One
-        // that came without its round has no screen and is logged from here.
-        val logged = if (block != null) screen else action(context, ACTION_DONE, id)
-        val ask = id in PunchStore.state(context).claimed
-        fun notification(still: Boolean) = NotificationCompat.Builder(context, if (still) CHANNEL_STILL else CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(PunchClock.title(kind, ask))
-            .setContentText(block?.let { PunchClock.mainLine(kind, it, now) }.orEmpty())
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setFullScreenIntent(screen, true)
-            .setContentIntent(screen)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setDeleteIntent(snooze)
-            .addAction(0, PunchClock.doneLabel(ask), logged)
-            .addAction(0, PunchClock.laterLabel(ask, PunchStore.snoozeMinutes(context)), snooze)
-            .apply { if (test) setSubText(tr("ลองเตือน", "Test")) }
-            .build()
-            // Vibrates again and again until the notification is cancelled.
-            .apply { if (!still) flags = flags or Notification.FLAG_INSISTENT }
         val nm = NotificationManagerCompat.from(context)
         // A ring again is a new notification, not an update of the one up: Android opens the full screen only for a
         // notification that is added.
         nm.cancel(tag(id), id.hashCode())
-        nm.notify(tag(id), id.hashCode(), notification(still))
+        nm.notify(tag(id), id.hashCode(), notification(context, id, encoded, still))
         PunchLog.add(context, id, PunchLog.Step.POSTED)
         // No vibration nobody can stop: with the app's notifications off, or this channel turned down from heads-up and
         // full screen, it cannot come up on the screen.
@@ -199,7 +172,61 @@ object PunchAlarm {
             quiet(id)
         }
         if (!test) PunchStore.update(context) { it.showedAt(id, now) }
-        if (still && canShow(context) && !PunchToWatch.rings(context, id)) buzzInstead(context, id) { nm.notify(tag(id), id.hashCode(), notification(still = false)) }
+        if (still && canShow(context) && !PunchToWatch.rings(context, id)) buzzInstead(context, id) { nm.notify(tag(id), id.hashCode(), notification(context, id, encoded, still = false)) }
+    }
+
+    /** The reminder for alarm [id] of round [encoded], on the still channel or the vibrating one. */
+    private fun notification(context: Context, id: String, encoded: String?, still: Boolean): Notification {
+        val block = PunchClock.Block.decode(encoded)
+        val kind = kindOf(id)
+        val screen = PendingIntent.getActivity(
+            context, id.hashCode(), PunchActivity.intent(context, id, encoded),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        // "ลงเวลาแล้ว" and "เลื่อน" are held ([PunchClock.HOLD_MS]), which only the screen can do, so the notification's
+        // open it (owner, 2026-12-24, "กดค้างทุกทาง"). One that came without its round has no screen and is ended from here.
+        val done = if (block != null) screen else action(context, ACTION_DONE, id)
+        val snooze = if (block != null) screen else action(context, ACTION_SNOOZE, id)
+        val swiped = PendingIntent.getBroadcast(
+            context, 0, intent(context, ACTION_SWIPED, id).putExtra(Scheduler.EXTRA_TEXT, encoded),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val ask = id in PunchStore.state(context).claimed
+        return NotificationCompat.Builder(context, if (still) CHANNEL_STILL else CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(PunchClock.title(kind, ask))
+            .setContentText(block?.let { PunchClock.mainLine(kind, it, LocalDateTime.now()) }.orEmpty())
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setFullScreenIntent(screen, true)
+            .setContentIntent(screen)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setDeleteIntent(swiped)
+            .addAction(0, PunchClock.doneLabel(ask), done)
+            .addAction(0, PunchClock.laterLabel(ask, PunchStore.snoozeMinutes(context)), snooze)
+            .apply { if (isTest(id)) setSubText(tr("ลองเตือน", "Test")) }
+            .build()
+            // Vibrates again and again until the notification is cancelled.
+            .apply { if (!still) flags = flags or Notification.FLAG_INSISTENT }
+    }
+
+    /**
+     * The reminder was swiped away, which is no hold: it comes back at once and buzzes on (owner, 2026-12-24). One that is
+     * over stays away: logged, snoozed, turned off, or past its round.
+     */
+    fun swiped(context: Context, id: String, encoded: String?) {
+        val state = PunchStore.state(context)
+        if (!canShow(context) || snoozedAhead(context, id) || !isTest(id) && isLogged(state, id, encoded)) return
+        val now = LocalDateTime.now()
+        val still = synchronized(this) { ringing[id]?.still }
+        // Android may have closed the app since it rang, and nothing is kept of a ring but the time it showed.
+        val waits = still != null || state.shown[id] != null && Scheduler.loadSettings(context).punchOn &&
+            PunchClock.Block.decode(encoded)?.let { now < PunchClock.overAt(kindOf(id), it) } == true
+        if (!waits) return
+        NotificationManagerCompat.from(context).notify(tag(id), id.hashCode(), notification(context, id, encoded, still == true))
+        ring(context, id, encoded)
     }
 
     /**
@@ -211,7 +238,7 @@ object PunchAlarm {
     private fun buzzInstead(context: Context, id: String, vibrating: () -> Unit) {
         val r = ringing[id] ?: return
         ringing[id] = Ringing(r.since, r.round, still = false)
-        // Swiped away while the watch was asked (its snooze waits for this wake to end); one just posted may not be listed yet.
+        // Swiped away while the watch was asked ([swiped] waits for this wake to end); one just posted may not be listed yet.
         val up = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == tag(id) && it.id == id.hashCode() }
         if (held || !up && r.since < SystemClock.elapsedRealtime() - LISTED_MS) return
         vibrating()
