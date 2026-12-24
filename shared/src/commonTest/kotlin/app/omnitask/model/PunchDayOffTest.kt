@@ -110,6 +110,44 @@ class PunchDayOffTest {
         val p = Plan.of(listOf(PunchClock.Alarm(Kind.IN, night, t("23:30", "2026-12-21")), PunchClock.Alarm(Kind.OUT, night, t("16:30"))), PunchClock.State(), 10, Plan(), true, t("23:00", "2026-12-21"))
         val w = Watch().gets(p).rangAt(listOf(id), t("23:30", "2026-12-21")).dayOff(DayOff(day, true, t("23:31", "2026-12-21"), id))
         assertTrue(w.over(id, t("23:32", "2026-12-21")))
-        assertEquals(t("16:30"), w.next(t("23:32", "2026-12-21")))
+        // The shift still has to be punched: it comes again a snooze later, out of the phone's reach.
+        assertEquals(t("23:41", "2026-12-21"), w.next(t("23:32", "2026-12-21")))
+    }
+
+    @Test
+    fun heldOnThePhoneItStopsTheWatchOnARoundWithAShift() {
+        val night = PunchClock.Block(t("00:30"), t("16:30"), hasJob = true)
+        val id = night.id(Kind.IN)
+        val at = t("23:30", "2026-12-21")
+        val alarms = listOf(PunchClock.Alarm(Kind.IN, night, at))
+        val w = Watch().gets(Plan.of(alarms, PunchClock.State(), 10, Plan(), true, at)).rangAt(listOf(id), at)
+        assertFalse(w.over(id, t("23:31", "2026-12-21"))) // CONTROL
+        val held = PunchClock.State().showedAt(id, at).dayOff(day, true, t("23:31", "2026-12-21"), id)
+        assertTrue(w.gets(Plan.of(alarms, held, 10, Plan(), true, at)).over(id, t("23:32", "2026-12-21")))
+    }
+
+    @Test
+    fun aShiftInsideTheJobsHoursIsNotSilencedOnTheWatch() {
+        val id = jobOnly.id(Kind.IN)
+        val work = listOf(PunchWatch.Work("งานประจำ", t("08:30"), t("16:30")), PunchWatch.Work("O11", t("12:30"), t("16:30")))
+        val p = Plan.of(listOf(PunchClock.Alarm(Kind.IN, jobOnly, t("07:30"))), PunchClock.State(), 10, Plan(), true, t("06:00"), work = mapOf(jobOnly to work))
+        val w = Watch().gets(p).rangAt(listOf(id), t("07:30")).dayOff(DayOff(day, true, t("07:31"), id))
+        assertEquals(t("07:41"), w.next(t("07:32")))
+    }
+
+    @Test
+    fun theUndoRingsAgainThoughThePhoneHadDroppedTheAlarm() {
+        val id = jobOnly.id(Kind.IN)
+        val before = Watch().gets(sent(PunchClock.State(), jobOnly)).rangAt(listOf(id), t("07:30"))
+        val heard = before.dayOff(DayOff(day, true, t("07:31"), id)).gets(sent(PunchClock.State().dayOff(day, true, t("07:31"), id), jobOnly))
+        assertEquals(emptyList(), heard.plan.items) // CONTROL
+        val undone = heard.dayOff(DayOff(day, false, t("07:31:10"), id), before.plan.items)
+        assertEquals(listOf(id), undone.due(t("07:32")).map { it.id })
+    }
+
+    @Test
+    fun theJobsOwnDayWhereItIsKnown() {
+        val long = PunchClock.Block(t("08:30", "2026-12-21"), t("16:30"), hasJob = true)
+        assertEquals(day, PunchClock.offDay(long, t("07:30", "2026-12-21"), listOf(day)))
     }
 }

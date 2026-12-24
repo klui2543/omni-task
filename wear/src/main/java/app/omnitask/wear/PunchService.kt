@@ -117,7 +117,8 @@ class PunchService : Service() {
         val left = before.filterNot { watch.over(it.id, now) }.map { old -> watch.plan.items.firstOrNull { it.id == old.id } ?: old }
         state.value = left
         if (left.isEmpty()) end()
-        else if (left != before) {
+        // Posted again only for a change the notification shows, not each time the phone marks a ring.
+        else if (left.map { it.id to it.block } != before.map { it.id to it.block }) {
             val notes = getSystemService(NotificationManager::class.java)
             notes.cancel(AGAIN)
             notes.notify(NOTIFICATION, notification(left.first()))

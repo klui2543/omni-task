@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.PunchClock
+import app.omnitask.model.RealDay
 import app.omnitask.model.PunchWatch
 import app.omnitask.model.tr
 import app.omnitask.time.*
@@ -132,7 +133,7 @@ class PunchRingActivity : ComponentActivity() {
         ) {
             // At the top (owner, 2026-12-24), on a round that has the day job.
             if (item.block.hasJob) key(item.id) { OffButton { dayOff(item) } }
-            Label(hhmm(now.hour, now.minute), W.text, if (item.block.hasJob) 26 else 32, FontWeight.Medium)
+            Label(hhmm(now.hour, now.minute), W.text, if (!item.block.hasJob) 32 else if (inReach) 26 else 20, FontWeight.Medium)
             Label(PunchClock.title(item.kind, ask), W.text, 14)
             val work = item.now
             if (work == null) {
@@ -270,14 +271,26 @@ class PunchRingActivity : ComponentActivity() {
 
     private fun dayOff(item: PunchWatch.Item) {
         val now = LocalDateTime.now()
-        val day = PunchClock.offDay(item.block, now) ?: return
+        val day = offDay(item, now) ?: return
         stopped = item
+        held = PunchBell.watch(this).plan.items.filter { it.block == item.block }
         Buzz.tick(this)
         // A try keeps nothing: it only ends, here and on the phone.
         if (item.id.startsWith("punch-test-")) return send(PunchService.ACTION_DONE, item.id)
         PunchBell.dayOff(this, PunchWatch.DayOff(day, true, now, item.id))
         PunchService.recheck()
+        // Another reminder still ringing goes on: the hold had quieted the watch.
+        Buzz.hush(this, false)
     }
+
+    /** The alarms of the round as they were when "วันนี้หยุด" was held, for the undo. */
+    private var held = emptyList<PunchWatch.Item>()
+
+    private fun offDay(item: PunchWatch.Item, now: LocalDateTime) = PunchClock.offDay(
+        item.block, now,
+        // The pieces that run the job's own hours, where the phone named them.
+        item.work.filter { it.start.time == RealDay.Job.WEEKDAYS.from && it.end == it.start.date.atTime(RealDay.Job.WEEKDAYS.to) }.map { it.start.date },
+    )
 
     /** "กดค้าง วันนี้หยุด": outlined, filling grey while held, with the watch quiet, as [HoldButton] counts. */
     @Composable
@@ -329,11 +342,11 @@ class PunchRingActivity : ComponentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Label(PunchClock.offDone(), W.text, 14, FontWeight.Medium)
-            if (PunchClock.shiftStays(item.block)) Label(PunchClock.offShiftStays(), W.muted, 10)
+            if (item.shiftStays) Label(PunchClock.offShiftStays(), W.muted, 10)
             Button(PunchClock.offUndo(), 11, W.raised, W.text) {
                 val now = LocalDateTime.now()
-                val day = PunchClock.offDay(item.block, now)
-                if (day != null && !item.id.startsWith("punch-test-")) PunchBell.dayOff(this@PunchRingActivity, PunchWatch.DayOff(day, false, now, item.id))
+                val day = offDay(item, now)
+                if (day != null && !item.id.startsWith("punch-test-")) PunchBell.dayOff(this@PunchRingActivity, PunchWatch.DayOff(day, false, now, item.id), held)
                 stopped = null
             }
         }

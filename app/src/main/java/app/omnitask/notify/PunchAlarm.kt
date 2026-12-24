@@ -284,9 +284,9 @@ object PunchAlarm {
      */
     fun dayOff(context: Context, id: String, day: LocalDate, isOff: Boolean, at: LocalDateTime = LocalDateTime.now()) {
         if (isTest(id)) return change(context, id) { it }
-        if (isOff) change(context, id) { it.dayOff(day, true, at) }
+        if (isOff) change(context, id) { it.dayOff(day, true, at, id) }
         else {
-            PunchStore.update(context) { it.dayOff(day, false, at).anew(id) }
+            PunchStore.update(context) { it.dayOff(day, false, at, id).anew(id) }
             PunchToWatch.push(context)
         }
         PunchLog.add(context, id, if (isOff) PunchLog.Step.DAY_OFF else PunchLog.Step.DAY_ON)

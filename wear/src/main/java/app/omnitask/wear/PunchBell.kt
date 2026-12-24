@@ -65,7 +65,7 @@ object PunchBell {
     fun pick(context: Context, minutes: Int) = tell(context, update(context) { it.picked(minutes, LocalDateTime.now()) })
 
     /** "วันนี้หยุด" held here, or taken back: in force at once; the phone takes it over now or when back in reach. */
-    fun dayOff(context: Context, tap: PunchWatch.DayOff) = tell(context, update(context) { it.dayOff(tap) })
+    fun dayOff(context: Context, tap: PunchWatch.DayOff, back: List<PunchWatch.Item> = emptyList()) = tell(context, update(context) { it.dayOff(tap, back) })
 
     // One item holds them all, as writing it replaces what is still on its way.
     private fun tell(context: Context, watch: PunchWatch.Watch) {

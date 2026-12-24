@@ -87,20 +87,23 @@ object PunchClock {
         val id: String get() = block.id(kind)
     }
 
-    /** A day of the job said to be off ([off]), or taken back, at [at]. */
-    data class Off(val off: Boolean, val at: LocalDateTime) {
-        fun render(day: LocalDate): String = "${if (off) "off" else "on"} $day $at"
+    /** A day of the job said to be off ([off]), or taken back, at [at], held on the reminder [id]. */
+    data class Off(val off: Boolean, val at: LocalDateTime, val id: String? = null) {
+        fun render(day: LocalDate): String = "${if (off) "off" else "on"} $day $at" + (id?.let { " $it" } ?: "")
     }
 
     /**
      * The day of the job that "วันนี้หยุด" on the reminder of [block] means at [now]: today when the round has the job
      * today, else its next day of the job (a night shift's reminder the evening before), else its last (a punch out
-     * tapped after midnight). Null for a round of shifts only, which has no such button.
+     * tapped after midnight). Null for a round of shifts only, which has no such button. [known]: the days the round's
+     * job pieces are on, where the calendars were read; without them every weekday the round covers, holidays included.
      */
-    fun offDay(block: Block, now: LocalDateTime, job: RealDay.Job = RealDay.Job.WEEKDAYS): LocalDate? {
+    fun offDay(block: Block, now: LocalDateTime, known: List<LocalDate> = emptyList(), job: RealDay.Job = RealDay.Job.WEEKDAYS): LocalDate? {
         if (!block.hasJob) return null
-        val days = generateSequence(block.start.date) { it.plusDays(1) }.takeWhile { it <= block.end.date }
-            .filter { it.dayOfWeek in job.days && it.atTime(job.from) < block.end && it.atTime(job.to) > block.start }.toList()
+        val days = known.sorted().ifEmpty {
+            generateSequence(block.start.date) { it.plusDays(1) }.takeWhile { it <= block.end.date }
+                .filter { it.dayOfWeek in job.days && it.atTime(job.from) < block.end && it.atTime(job.to) > block.start }.toList()
+        }
         return days.firstOrNull { it >= now.date } ?: days.lastOrNull()
     }
 
@@ -130,8 +133,8 @@ object PunchClock {
         fun offDays(): Set<LocalDate> = off.filterValues { it.off }.keys
 
         /** "วันนี้หยุด" ([isOff]) or its undo for [day], tapped at [at]; one older than what is kept changes nothing. */
-        fun dayOff(day: LocalDate, isOff: Boolean, at: LocalDateTime): State =
-            if (off[day]?.let { it.at >= at } == true) this else copy(off = off + (day to Off(isOff, at)))
+        fun dayOff(day: LocalDate, isOff: Boolean, at: LocalDateTime, id: String? = null): State =
+            if (off[day]?.let { it.at >= at } == true) this else copy(off = off + (day to Off(isOff, at, id)))
 
         /** Alarm [id] as never shown or snoozed, so it rings as soon as it is due. */
         fun anew(id: String) = copy(shown = shown - id, snoozed = snoozed - id)
@@ -184,7 +187,7 @@ object PunchClock {
                         when {
                             f.size == 2 && f[0] == "done" -> s = s.copy(done = s.done + f[1])
                             f.size == 2 && f[0] == "claim" -> s = s.copy(claimed = s.claimed + f[1])
-                            f.size == 3 && (f[0] == "off" || f[0] == "on") -> s = s.dayOff(LocalDate.parse(f[1]), f[0] == "off", LocalDateTime.parse(f[2]))
+                            (f.size == 3 || f.size == 4) && (f[0] == "off" || f[0] == "on") -> s = s.dayOff(LocalDate.parse(f[1]), f[0] == "off", LocalDateTime.parse(f[2]), f.getOrNull(3))
                             f.size == 3 && f[0] == "shown" -> s = s.showedAt(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "snooze" -> s = s.snooze(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "end" -> s = s.endOn(LocalDate.parse(f[1]), LocalTime.parse(f[2]))

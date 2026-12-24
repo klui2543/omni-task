@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ class PunchActivity : ComponentActivity() {
 
     /** The day of the job "วันนี้หยุด" was just held for, while the screen says so and offers the undo. */
     private var offDay by mutableStateOf<LocalDate?>(null)
+    private var offShift by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,6 +128,11 @@ class PunchActivity : ComponentActivity() {
             finish()
             return
         }
+        // A fold or dark mode on the day-off screen: it stays, with its undo, and nothing rings again.
+        savedInstanceState?.getString(KEY_OFF_DAY)?.let {
+            offDay = LocalDate.parse(it)
+            offShift = savedInstanceState.getBoolean(KEY_OFF_SHIFT)
+        }
         setContent {
             // Logged or snoozed from the notification: this screen goes too.
             LaunchedEffect(Unit) { PunchAlarm.closed.collect { id -> if (id == shown?.first) close() } }
@@ -133,10 +140,18 @@ class PunchActivity : ComponentActivity() {
                 // Keyed by the reminder, so one shown next starts with its own end and the sheet closed.
                 shown?.let { (id, block) ->
                     val off = offDay
-                    if (off != null) OffScreen(PunchClock.shiftStays(block), onUndo = { dayOn(id, off) }, onLeave = ::leaveOff)
-                    else key(id) { PunchScreen(id, block, ::hold, { done(id) }, { snooze(id, it) }, { dayOff(id, block) }) }
+                    if (off != null) OffScreen(offShift, onUndo = { dayOn(id, off) }, onLeave = ::leaveOff)
+                    else key(id) { PunchScreen(id, block, ::hold, { done(id) }, { snooze(id, it) }, { dayOff(id, block, it) }) }
                 }
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        offDay?.let {
+            outState.putString(KEY_OFF_DAY, it.toString())
+            outState.putBoolean(KEY_OFF_SHIFT, offShift)
         }
     }
 
@@ -212,11 +227,15 @@ class PunchActivity : ComponentActivity() {
     }
 
     /** "วันนี้หยุด" held: quiet at once; the receiver keeps the day and plans again. A try only shows the screen. */
-    private fun dayOff(id: String, block: PunchClock.Block) {
-        val day = PunchClock.offDay(block, LocalDateTime.now()) ?: return
+    private fun dayOff(id: String, block: PunchClock.Block, work: List<PunchClock.Source>) {
+        val jobDays = work.filter { it.kind == PunchClock.SourceKind.JOB }.map { it.start.date }
+        val day = PunchClock.offDay(block, LocalDateTime.now(), jobDays) ?: return
+        offShift = PunchClock.shiftStays(block) || work.any { it.kind != PunchClock.SourceKind.JOB }
         // Before the cancel, whose word that this reminder closed must not take the screen down.
         offDay = day
         PunchAlarm.cancel(this, id)
+        // Another reminder still ringing goes on: the hold had quieted the phone.
+        PunchAlarm.buzz(this)
         PunchAlarm.tick(this)
         if (PunchAlarm.isTest(id)) PunchToWatch.tryOver(this) else sendDay(PunchAlarm.ACTION_DAY_OFF, id, day)
     }
@@ -268,6 +287,8 @@ class PunchActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "PunchActivity"
+        private const val KEY_OFF_DAY = "offDay"
+        private const val KEY_OFF_SHIFT = "offShift"
 
         fun intent(context: Context, id: String, encoded: String?): Intent =
             Intent(context, PunchActivity::class.java).apply {
@@ -291,7 +312,7 @@ private val FieldBg = Color(0xFF11151F)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -> Unit, onDone: () -> Unit, onSnooze: (Int) -> Unit, onDayOff: () -> Unit) {
+private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -> Unit, onDone: () -> Unit, onSnooze: (Int) -> Unit, onDayOff: (List<PunchClock.Source>) -> Unit) {
     val context = LocalContext.current
     val kind = PunchAlarm.kindOf(id)
     // "ลองเตือนตอนนี้" from the settings: the same screen, marked, and nothing it does is kept.
@@ -313,6 +334,8 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
         }
     }
     var sheet by remember { mutableStateOf(false) }
+    // The pieces the box shows, which say what "วันนี้หยุด" takes away and what stays.
+    var pieces by remember { mutableStateOf(emptyList<PunchClock.Source>()) }
     // Back never closes the reminder (only "ลงเวลาแล้ว" or "เลื่อน N นาที" end it); with the sheet open it closes the sheet.
     BackHandler(enabled = true) { if (sheet) sheet = false }
     val askDay: LocalDate? = block.askDay.takeIf { kind == PunchClock.Kind.IN }
@@ -327,7 +350,7 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Top right, held like "ลงเวลาแล้ว" (owner, 2026-12-24, "ค with hold"), on a round that has the day job.
             if (block.hasJob) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) { OffPill(onHold, onDayOff) }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) { OffPill(onHold) { onDayOff(pieces) } }
             }
             if (test) {
                 Text(
@@ -347,7 +370,7 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
                     Text(hhmm(now.hour, now.minute), color = Ink, fontSize = 64.sp, lineHeight = 70.sp, fontWeight = FontWeight.Bold)
                     Text(PunchClock.title(kind, ask), Modifier.padding(top = 18.dp), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text(PunchClock.mainLine(kind, block, now), Modifier.padding(top = 6.dp), color = Orange, fontSize = 18.sp)
-                    WorkBox(block, askDay?.let { mapOf(it to end) }.orEmpty())
+                    WorkBox(block, askDay?.let { mapOf(it to end) }.orEmpty()) { pieces = it }
                     PunchClock.subLine(kind, block)?.let { Text(it, Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp) }
                     if (askDay != null) {
                         Text(tr("วันนี้เลิกกี่โมง", "When do you finish today?"), Modifier.padding(top = 16.dp), color = Muted, fontSize = 14.sp)
@@ -397,7 +420,7 @@ private fun PunchScreen(id: String, block: PunchClock.Block, onHold: (Boolean) -
  * while it is read or when the calendars give none; a long list scrolls inside its box.
  */
 @Composable
-private fun WorkBox(block: PunchClock.Block, picked: Map<LocalDate, LocalTime>) {
+private fun WorkBox(block: PunchClock.Block, picked: Map<LocalDate, LocalTime>, onRead: (List<PunchClock.Source>) -> Unit) {
     val context = LocalContext.current
     var work by remember(block) { mutableStateOf(emptyList<PunchClock.Source>()) }
     LaunchedEffect(block, picked) {
@@ -408,6 +431,7 @@ private fun WorkBox(block: PunchClock.Block, picked: Map<LocalDate, LocalTime>) 
                 .getOrDefault(emptyList())
         }
     }
+    LaunchedEffect(work) { onRead(work) }
     if (work.isEmpty()) return
     Column(
         Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(max = 168.dp).clip(RoundedCornerShape(14.dp))
@@ -534,6 +558,7 @@ private fun HoldPill(text: String, onHold: (Boolean) -> Unit, onDone: () -> Unit
 /** "กดค้าง วันนี้หยุด": outlined, filling grey while held, as [HoldPill] counts. */
 @Composable
 private fun OffPill(onHold: (Boolean) -> Unit, onDone: () -> Unit) {
+    val done by rememberUpdatedState(onDone)
     var held by remember { mutableStateOf(false) }
     var full by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(held) {
@@ -544,7 +569,7 @@ private fun OffPill(onHold: (Boolean) -> Unit, onDone: () -> Unit) {
             delay(16)
             full = ((SystemClock.elapsedRealtime() - from) / PunchClock.HOLD_MS.toFloat()).coerceAtMost(1f)
         }
-        onDone()
+        done()
     }
     Box(
         Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).border(1.dp, ChipBorder, RoundedCornerShape(50))

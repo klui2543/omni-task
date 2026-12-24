@@ -84,7 +84,9 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     }
     // Read again with whatever it is made from: the calendars, the days off, the profile, an event marked free, a new day,
     // the watch's sleeps, a calendar's label (it says whose calendar it is).
-    LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept) { vm.loadFreeTime() }
+    // "วันนี้หยุด" held on the punch reminder since.
+    val dayOffs = app.omnitask.notify.PunchStore.state(androidx.compose.ui.platform.LocalContext.current).offDays()
+    LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept, dayOffs) { vm.loadFreeTime() }
     FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it; if (!it) vm.freeAsks = false }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner)
 }
 

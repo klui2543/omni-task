@@ -43,6 +43,9 @@ object PunchWatch {
     ) {
         val kind: PunchClock.Kind get() = if (id.startsWith("punch-in-") || id == "${TEST}in") PunchClock.Kind.IN else PunchClock.Kind.OUT
 
+        /** Whether a shift of this round still rings with the job off: by its hours, or by the pieces the phone named. */
+        val shiftStays: Boolean get() = PunchClock.shiftStays(block) || work.size > 1
+
         /** The piece this punch is for: the first to start on the way in, the last to end on the way out. */
         val now: Work? get() = if (kind == PunchClock.Kind.IN) work.minByOrNull { it.start } else work.maxByOrNull { it.end }
 
@@ -87,7 +90,7 @@ object PunchWatch {
             items = items.mapNotNull { i ->
                 if (PunchClock.isLogged(i.block, i.kind, state)) return@mapNotNull null
                 // Held "วันนี้หยุด": a round of the job alone is over before the next plan says so.
-                if (!PunchClock.shiftStays(i.block) && state.off.any { (day, o) -> o.off && PunchClock.offDay(i.block, o.at) == day }) return@mapNotNull null
+                if (!i.shiftStays && state.off.any { (day, o) -> o.off && PunchClock.offDay(i.block, o.at) == day }) return@mapNotNull null
                 val snoozed = state.snoozed[i.id]
                 val shown = state.shown[i.id]?.takeIf { snoozed == null || it >= snoozed }
                 when {
@@ -195,16 +198,21 @@ object PunchWatch {
         val daysOff: List<DayOff> = emptyList(),
     ) {
         /**
-         * "วันนี้หยุด" or its undo tapped here. The undo lets the reminder ring again here even out of the phone's reach.
+         * "วันนี้หยุด" or its undo tapped here. The undo lets the reminder ring again here even out of the phone's reach:
+         * [back] are the alarms as they were when it was held, for a plan from the phone that has dropped them since.
          */
-        fun dayOff(tap: DayOff): Watch = copy(daysOff = daysOff.filter { it.day != tap.day } + tap, rang = if (tap.off) rang else rang - tap.id)
+        fun dayOff(tap: DayOff, back: List<Item> = emptyList()): Watch = copy(
+            daysOff = daysOff.filter { it.day != tap.day } + tap,
+            rang = if (tap.off) rang else rang - tap.id,
+            plan = if (tap.off) plan else plan.copy(items = plan.items + back.filter { b -> plan.items.none { it.id == b.id } }),
+        )
 
         /**
          * Whether [i] is a round of the job alone on a day said to be off here. One with a shift in it is not: out of
          * the phone's reach it goes on ringing, as the shift still has to be punched.
          */
         private fun silenced(i: Item): Boolean =
-            !PunchClock.shiftStays(i.block) && daysOff.any { it.off && PunchClock.offDay(i.block, it.at) == it.day }
+            !i.shiftStays && daysOff.any { it.off && PunchClock.offDay(i.block, it.at) == it.day }
 
 
         /** The snooze length in force here. */
@@ -230,7 +238,11 @@ object PunchWatch {
             val moved = last != null && i.shown == null && i.at > last.plusSeconds(SKEW_SECONDS)
             val again = last?.takeIf { (asks(i) || tap != null) && !moved }?.let { PunchClock.againAt(i.id, it, asks(i), snoozeMinutes) }
                 ?.takeIf { i.id.startsWith("punch-in-") && it < i.block.start.plusMinutes(GO_ON_MINUTES) }
-            return listOfNotNull(i.shown, i.at, until, again)
+            // "วันนี้หยุด" held on a round with a shift in it takes the job away, not the shift's punch: out of the
+            // phone's reach it comes again like a snooze.
+            val held = last?.let { l -> daysOff.firstOrNull { it.off && it.id == i.id && it.at >= l } }
+                ?.takeIf { !moved }?.at?.plusMinutes(snoozeMinutes.toLong())
+            return listOfNotNull(i.shown, i.at, until, again, held)
                 .filter { until == null || it >= until }
                 .filter { last == null || it > last.plusSeconds(SKEW_SECONDS) }
                 .minOrNull()?.takeIf { it < i.until }
@@ -281,6 +293,8 @@ object PunchWatch {
             if (i.until <= now || silenced(i) || tap != null && tap.at >= last) return true
             // The button was held on this very ring, which stops it whatever the round holds.
             if (daysOff.any { it.off && it.id == id && it.at >= last }) return true
+            // Or on the phone, which says on which reminder.
+            if (plan.off.values.any { it.off && it.id == id && it.at >= last }) return true
             return i.shown == null && i.at > last.plusSeconds(SKEW_SECONDS) && i.at > now
         }
 

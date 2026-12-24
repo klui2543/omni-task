@@ -87,6 +87,12 @@ object PunchToWatch {
         // A snooze length picked there, unless one was picked here since. It comes again with later taps.
         val pick = PunchWatch.parsePick(text)?.takeIf { p -> PunchStore.snoozePickedAt(context).let { it == null || p.at > it } }
         if (pick != null) PunchStore.setSnoozeMinutes(context, pick.minutes, pick.at)
+        // Days off first: an undo rings its reminder anew, which a snooze tapped after it must not lose.
+        // "วันนี้หยุด" there, unless the phone has a later word on that day; a try keeps nothing.
+        val kept = PunchStore.state(context)
+        val days = PunchWatch.parseDaysOff(text).filter { d -> !PunchAlarm.isTest(d.id) && kept.off[d.day].let { it == null || d.at > it.at } }
+        days.forEach { PunchAlarm.dayOff(context, it.id, it.day, it.off, it.at) }
+        if (PunchWatch.parseDaysOff(text).any { PunchAlarm.isTest(it.id) }) tryOver(context)
         val news = PunchWatch.news(PunchWatch.parseTaps(text), PunchStore.state(context), trial(context), LocalDateTime.now())
         news.forEach { t ->
             val until = t.until
@@ -97,11 +103,6 @@ object PunchToWatch {
                 else -> PunchAlarm.snoozeUntil(context, t.id, until)
             }
         }
-        // "วันนี้หยุด" there, unless the phone has a later word on that day; a try keeps nothing.
-        val kept = PunchStore.state(context)
-        val days = PunchWatch.parseDaysOff(text).filter { d -> !PunchAlarm.isTest(d.id) && kept.off[d.day].let { it == null || d.at > it.at } }
-        days.forEach { PunchAlarm.dayOff(context, it.id, it.day, it.off, it.at) }
-        if (PunchWatch.parseDaysOff(text).any { PunchAlarm.isTest(it.id) }) tryOver(context)
         return pick != null || days.isNotEmpty() || news.any { !PunchAlarm.isTest(it.id) }
     }
 }
