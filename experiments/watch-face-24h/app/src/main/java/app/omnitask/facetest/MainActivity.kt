@@ -104,7 +104,13 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun activate() {
         val face = installed() ?: return say("ยังไม่มีหน้าปัด เปิดแอปนี้ใหม่")
-        push.setWatchFaceAsActive(face.slotId)
+        try {
+            push.setWatchFaceAsActive(face.slotId)
+        } catch (e: WatchFacePushManager.SetWatchFaceAsActiveException) {
+            // The watch lets an app do this only once; after that the owner picks the face.
+            Log.w(TAG, "Not set as active", e)
+            return say(BY_HAND)
+        }
         say(IN_USE)
     }
 
@@ -113,6 +119,6 @@ class MainActivity : ComponentActivity() {
         const val WAIT_MS = 60_000L
         const val SET_ACTIVE = "com.google.wear.permission.SET_PUSHED_WATCH_FACE_AS_ACTIVE"
         const val IN_USE = "ใช้หน้าปัดนี้อยู่\nกดปุ่มข้างกลับไปดูได้เลย"
-        const val BY_HAND = "กดค้างที่หน้าปัดเดิม แล้วเลือก ลองหน้าปัด 24 ชม."
+        const val BY_HAND = "กดค้างที่หน้าปัดเดิม แล้วเลือก ลองหน้าปัด 12 ชม."
     }
 }

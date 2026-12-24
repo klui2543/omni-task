@@ -1,28 +1,50 @@
 package app.omnitask.facetest
 
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.LocalDateTime
 
-/** Made-up events, the same every day, so the test needs no calendar and shows nobody's real plans. */
-data class Event(val title: String, val startMinute: Int, val endMinute: Int)
+/** One thing on the dial. Times are minutes since 1970 on the watch's own clock, so days join up without a gap. */
+class Event(val title: String, val start: Long, val end: Long, val color: Int)
 
+/** Made-up shifts and errands, repeating every week. The real face will get these from Omni on the phone. */
 object SampleDay {
-    const val MINUTES = 24 * 60
+    const val DAY = 1440L
 
-    val events = listOf(
-        Event("เวรดึก", 0, 7 * 60 + 30),
-        Event("ประชุมทีม", 9 * 60, 10 * 60 + 30),
-        Event("เวรบ่าย", 13 * 60, 16 * 60),
-        Event("ออกวิ่ง", 17 * 60 + 30, 19 * 60),
+    private class Slot(val title: String, val from: Int, val to: Int)
+
+    private val colors = mapOf(
+        "เวรดึก" to 0xFF4B58D6, "เวรเช้า" to 0xFF2B8FC4, "เวรบ่าย" to 0xFFB0580F, "ออกวิ่ง" to 0xFFD3222A,
+        "มื้อเย็น" to 0xFF2AA324, "ซื้อของ" to 0xFF8A3FB5, "นัดเพื่อน" to 0xFFC02F7D, "ประชุม" to 0xFF0F8A7A,
+    )
+    private val run = Slot("ออกวิ่ง", 1050, 1110)
+    private val dinner = Slot("มื้อเย็น", 1140, 1200)
+
+    /** Monday first. */
+    private val week = listOf(
+        listOf(Slot("เวรเช้า", 480, 960), dinner),
+        listOf(Slot("เวรบ่าย", 960, 1440)),
+        listOf(Slot("ประชุม", 540, 630), run, dinner),
+        listOf(Slot("เวรเช้า", 480, 960), run, dinner),
+        listOf(Slot("เวรดึก", 0, 480), dinner),
+        listOf(Slot("ซื้อของ", 600, 690), Slot("มื้อเย็น", 1080, 1170)),
+        listOf(Slot("ออกวิ่ง", 360, 420), Slot("นัดเพื่อน", 780, 900)),
     )
 
-    fun at(day: LocalDate, minute: Int): Instant =
-        day.atStartOfDay(ZoneId.systemDefault()).plusMinutes(minute.toLong()).toInstant()
+    /** Shown as a line, because it has a time but no length. */
+    const val REMINDER = "อาบน้ำ"
+    private const val REMINDER_MINUTE = 1320
 
-    /** Every minute of the day at which what the watch says changes. */
-    val boundaries: List<Int> =
-        (listOf(0, MINUTES) + events.flatMap { listOf(it.startMinute, it.endMinute) }).distinct().sorted()
+    fun minuteOf(time: LocalDateTime): Long = time.toLocalDate().toEpochDay() * DAY + time.hour * 60 + time.minute
 
-    fun running(minute: Int): Event? = events.firstOrNull { minute >= it.startMinute && minute < it.endMinute }
+    /** Everything touching the days from [from] to [to], and the day after, so the next event is always found. */
+    fun events(from: Long, to: Long): List<Event> = days(from, to + 3 * DAY).flatMap { day ->
+        week[LocalDate.ofEpochDay(day).dayOfWeek.value - 1].map {
+            Event(it.title, day * DAY + it.from, day * DAY + it.to, colors.getValue(it.title).toInt())
+        }
+    }
+
+    fun reminders(from: Long, to: Long): List<Long> =
+        days(from, to).map { it * DAY + REMINDER_MINUTE }.filter { it in from..to }
+
+    private fun days(from: Long, to: Long) = Math.floorDiv(from, DAY) - 1..Math.floorDiv(to, DAY)
 }

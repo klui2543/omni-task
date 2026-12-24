@@ -24,73 +24,39 @@
             </intent-filter>
         </activity>
 
+        <!-- A drag round the dial must not count as the swipe that closes an app. -->
+        <activity
+            android:name=".DialActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Dial" />
+
         <service
-            android:name=".PhotoRing"
+            android:name=".BigPicture"
             android:exported="true"
             android:icon="@drawable/ic_app"
-            android:label="@string/ring_a"
+            android:label="@string/big_picture"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="LARGE_IMAGE" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="600" />
             <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
         </service>
 
         <service
-            android:name=".SmallRing"
+            android:name=".SmallPicture"
             android:exported="true"
             android:icon="@drawable/ic_app"
-            android:label="@string/ring_b"
+            android:label="@string/small_picture"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
-            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
-        </service>
-
-        <service
-            android:name=".MorningRing"
-            android:exported="true"
-            android:icon="@drawable/ic_app"
-            android:label="@string/ring_c1"
-            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
-            <intent-filter>
-                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
-            </intent-filter>
-            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="WEIGHTED_ELEMENTS" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="3600" />
-            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
-        </service>
-
-        <service
-            android:name=".EveningRing"
-            android:exported="true"
-            android:icon="@drawable/ic_app"
-            android:label="@string/ring_c2"
-            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
-            <intent-filter>
-                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
-            </intent-filter>
-            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="WEIGHTED_ELEMENTS" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="3600" />
-            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
-        </service>
-
-        <service
-            android:name=".EventText"
-            android:exported="true"
-            android:icon="@drawable/ic_app"
-            android:label="@string/event_text"
-            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
-            <intent-filter>
-                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
-            </intent-filter>
-            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="LONG_TEXT" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="3600" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="600" />
             <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
         </service>
     </application>
