@@ -213,26 +213,27 @@ object PunchAlarm {
     }
 
     /**
-     * The reminder was swiped away, which is no hold: it comes back at once and buzzes on (owner, 2026-12-24). One that is
-     * over stays away: logged, snoozed, turned off, or past its round.
+     * The reminder was swiped away, which is no hold: it comes back at once and buzzes on (owner, 2026-12-24). One logged
+     * or snoozed stays away.
      */
     fun swiped(context: Context, id: String, encoded: String?) {
-        val state = PunchStore.state(context)
-        if (!canShow(context) || snoozedAhead(context, id) || !isTest(id) && isLogged(state, id, encoded)) return
-        val now = LocalDateTime.now()
-        val still = synchronized(this) { ringing[id]?.still }
-        // Android may have closed the app since it rang, and nothing is kept of a ring but the time it showed.
-        val waits = still != null || state.shown[id] != null && Scheduler.loadSettings(context).punchOn &&
-            PunchClock.Block.decode(encoded)?.let { now < PunchClock.overAt(kindOf(id), it) } == true
-        if (!waits) return
-        NotificationManagerCompat.from(context).notify(tag(id), id.hashCode(), notification(context, id, encoded, still == true))
-        ring(context, id, encoded)
+        if (!canShow(context) || snoozedAhead(context, id) || !isTest(id) && isLogged(PunchStore.state(context), id, encoded)) return
+        // In one piece, so a hold or a tap on the watch meanwhile takes down what comes up here.
+        val back = synchronized(this) {
+            val still = ringing[id]?.still ?: return@synchronized false
+            NotificationManagerCompat.from(context).notify(tag(id), id.hashCode(), notification(context, id, encoded, still))
+            ring(context, id, encoded)
+            true
+        }
+        // Not ringing: a hold not kept yet, a round no longer planned, or Android closed the app since. The plan this wake
+        // ends with rings it again if it is still due.
+        if (!back && !isTest(id)) PunchStore.update(context) { it.anew(id) }
     }
 
     /**
      * The watch does not ring alarm [id]: this phone vibrates for it, unless it was tapped or quieted while the watch was
      * asked. [vibrating] puts the notification on the vibrating channel (an update: the full screen up stays), whose
-     * vibration goes on without the app. While "ลงเวลาแล้ว" is held nothing starts; letting go too soon does ([hold]).
+     * vibration goes on without the app. While a button is held nothing starts; letting go too soon does ([hold]).
      */
     @Synchronized
     private fun buzzInstead(context: Context, id: String, vibrating: () -> Unit) {
@@ -382,7 +383,7 @@ object PunchAlarm {
         vibrator = v
     }
 
-    /** "ลงเวลาแล้ว" is held now; over as well when the hold counts or the screen comes back ([cancel], [ring]). */
+    /** A button is held now; over as well when the hold counts or the screen comes back ([cancel], [ring]). */
     private var held = false
 
     @Synchronized
@@ -390,7 +391,7 @@ object PunchAlarm {
         held = false
     }
 
-    /** Quiet while "ลงเวลาแล้ว" is held ([down]); [buzz] goes on when it is let go too soon. */
+    /** Quiet while a button is held ([down]); [buzz] goes on when it is let go too soon. */
     @Synchronized
     fun hold(context: Context, down: Boolean) {
         held = down

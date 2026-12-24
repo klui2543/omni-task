@@ -91,8 +91,11 @@ class PunchTryTest {
         val first = up()!!
         swipe(first.notification, first.tag, first.id)
         val until = System.currentTimeMillis() + 20_000
-        while (up() == null && System.currentTimeMillis() < until) Thread.sleep(200)
-        assertTrue("swiped away, it did not come back", up() != null)
+        fun back() = up()?.let { it.postTime > first.postTime } == true
+        while (!back() && System.currentTimeMillis() < until) Thread.sleep(200)
+        assertTrue("swiped away, it did not come back", back())
+        // The wake that brought it back is over by then.
+        Thread.sleep(3_000)
         assertTrue("it came back but the phone is still", PunchAlarm.TEST_IDS.any(PunchAlarm::buzzes))
         PunchAlarm.TEST_IDS.forEach { PunchAlarm.cancel(context, it) }
         first.notification.deleteIntent.send()

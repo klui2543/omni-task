@@ -208,7 +208,7 @@ class PunchActivity : ComponentActivity() {
         return true
     }
 
-    /** "ลงเวลาแล้ว" held: quiet meanwhile, and on again when it is let go too soon. */
+    /** A button held: quiet meanwhile, and on again when it is let go too soon. */
     private fun hold(down: Boolean) = PunchAlarm.hold(this, down)
 
     private fun done(id: String) {
@@ -257,7 +257,7 @@ class PunchActivity : ComponentActivity() {
     }
 
     /**
-     * The reminder shown is over (tapped here or on the notification, or logged or snoozed meanwhile): its vibration
+     * The reminder shown is over (ended here, or logged or snoozed meanwhile): its vibration
      * stops, and the screen shows another reminder still ringing, or closes when none is.
      */
     private fun close() {
