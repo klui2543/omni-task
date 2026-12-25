@@ -195,6 +195,31 @@ class DialTest {
         assertEquals("${Dial.day(now + 720)} 2:20", view.contentDescription)
     }
 
+    @Test fun longNamesAreCutBetweenWords() {
+        assertEquals("ประชุม" to "กรรมการยา", Dial.halves("ประชุมกรรมการยา"))
+        assertEquals("Drug committee" to "meeting", Dial.halves("Drug committee meeting"))
+        assertEquals(null, Dial.halves("Pharmacovigilance"))
+        assertEquals(null, Dial.halves(""))
+    }
+
+    @Test fun aPinShowsTheFirstConsonant() {
+        assertEquals(listOf("ท", "ว", "S", "7", "💊", ""), listOf("โทรหาคลินิก", "เวรดึก", "(SAP) login", "7-11", "💊", "").map(Dial::initial))
+    }
+
+    /** At 14:20 the shift from 8 to 16 has 100 of its 480 minutes left: 75 degrees of the ring. */
+    @Test fun theRingEmptiesWithTheRunningEvent() {
+        fun ring(minute: Long, deg: Int): Int {
+            val bitmap = Bitmap.createBitmap(450, 450, Bitmap.Config.ARGB_8888)
+            Dial.draw(Canvas(bitmap), minute)
+            val a = Math.toRadians(deg - 90.0)
+            return bitmap.getPixel((225 + 57 * cos(a)).toInt(), (225 + 57 * sin(a)).toInt())
+        }
+        val shift = SampleDay.items(now, now).first { it.title == "เวรเช้า" }.tone
+        assertEquals(shift, ring(now, 60))
+        assertTrue(ring(now, 200) != shift && ring(now, 200) != android.graphics.Color.BLACK)
+        assertEquals(android.graphics.Color.WHITE, ring(now + 120, 200))
+    }
+
     /** Calendars come in any colour, bright yellow and near black too. */
     @Test fun whiteWordsReadOnEveryColour() {
         for (color in listOf(0xFFF6BF26, 0xFFFFFFFF, 0xFF000000, 0xFF616161, 0xFF33B679, 0xFFD50000, 0xFF039BE5, 0xFF00FF00)) {

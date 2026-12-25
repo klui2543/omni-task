@@ -39,6 +39,7 @@ def line(top, bottom, color, thickness, dash=""):
     return f'<Line startX="225" startY="{225 - top}" endX="225" endY="{225 - bottom}"><Stroke color="{color}" thickness="{thickness}"{dash} /></Line>'
 
 
+# Nothing here covers the ring from 53 to 66: that one is in the dial's picture (Dial.kt), hands start outside it.
 # The hand goes round twice a day, like an hour hand.
 hand = [
     line(150, 66, "#FF000000", 13), line(216, 150, "#FF000000", 8),
@@ -70,8 +71,7 @@ w('''        <Ellipse x="213.5" y="-0.5" width="23" height="23"><Fill color="#FF
       </PartDraw>
     </Group>
     <PartDraw x="0" y="0" width="450" height="450" name="hub">
-      <Ellipse x="159" y="159" width="132" height="132"><Fill color="#FF000000" /></Ellipse>
-      <Ellipse x="168" y="168" width="114" height="114"><Fill color="#FF17181A" /><Stroke color="#FFFFFFFF" thickness="6" /></Ellipse>
+      <Ellipse x="172" y="172" width="106" height="106"><Fill color="#FF17181A" /></Ellipse>
     </PartDraw>
     <DigitalClock x="170" y="194" width="110" height="44">
       <TimeText x="0" y="0" width="110" height="44" format="hh:mm" hourFormat="24" align="CENTER">

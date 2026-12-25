@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import java.text.BreakIterator
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -19,12 +20,14 @@ import kotlin.math.sin
 
 /**
  * The 12-hour dial, on a 450 by 450 canvas: two hours back, ten hours ahead, the running and next events in full
- * colour and the rest dimmed. The watch face shows it as a picture under its own clock and hand; [DialActivity]
+ * colour and the rest dimmed. Around the middle, a ring that empties with the time left of the running event.
+ * The watch face shows it as a picture under its own clock and hands; [DialActivity]
  * draws the same dial itself, with [scrub], because there the hand is the time being looked at.
  */
 object Dial {
     const val SIZE = 450f
     const val HUB = 66f
+    private const val RING = 57f
     private const val C = SIZE / 2
     private const val BACK = 120L
     private const val AHEAD = 600L
@@ -33,6 +36,10 @@ object Dial {
     private const val RED = 0xFFFF2348.toInt()
     private const val AMBER = 0xFFFFB52E.toInt()
     private const val BLUE = 0xFF59B8EA.toInt()
+
+    /** A shorter event has no room for its name: a pin with its first letter stands on it instead. */
+    private const val SHORT = 16L
+    private val thai = Locale.forLanguageTag("th")
 
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -111,6 +118,42 @@ object Dial {
             ?: near(FINGER_ROOM).minByOrNull { min(abs(minute - it.start), abs(minute - it.end)) }
     }
 
+    /** A long name in two parts of about the same length, cut between words (Thai has no spaces to go by); null when it is one word. */
+    internal fun halves(name: String): Pair<String, String>? {
+        val words = BreakIterator.getLineInstance(thai).apply { setText(name) }
+        val cut = generateSequence(words.next()) { words.next() }.takeWhile { it != BreakIterator.DONE }
+            .filter { it < name.length }.minByOrNull { abs(it * 2 - name.length) } ?: return null
+        return (name.substring(0, cut).trim() to name.substring(cut).trim()).takeIf { it.first.isNotEmpty() && it.second.isNotEmpty() }
+    }
+
+    /** The first letter of [name], past the vowels that Thai writes before it. */
+    internal fun initial(name: String): String {
+        val letters = name.codePoints().toArray()
+        val first = letters.firstOrNull { Character.isLetterOrDigit(it) && it !in 0x0E40..0x0E44 } ?: letters.firstOrNull() ?: return ""
+        return String(Character.toChars(first))
+    }
+
+    private fun Canvas.twoLines(words: Pair<String, String>, r: Float, deg: Float, size: Float, color: Int, face: Typeface, room: Float) {
+        val mid = ((deg % 360) + 360) % 360
+        val paint = fill(color).apply { textSize = size; textAlign = Paint.Align.CENTER; typeface = face }
+        val wide = max(paint.measureText(words.first), paint.measureText(words.second))
+        if (wide > room) paint.textSize = size * room / wide
+        save()
+        translate(x(r, mid), y(r, mid))
+        rotate(mid - 90 + if (mid > 180) 180 else 0)
+        drawText(words.first, 0f, paint.textSize * -.3f, paint)
+        drawText(words.second, 0f, paint.textSize * .95f, paint)
+        restore()
+    }
+
+    private fun pin(canvas: Canvas, event: Event, deg: Float, bright: Boolean) {
+        val x = x(203f, deg)
+        val y = y(203f, deg)
+        canvas.drawCircle(x, y, 20f, fill(Color.BLACK))
+        canvas.drawCircle(x, y, 17f, fill(if (bright) event.tone else event.tone and 0x73FFFFFF))
+        canvas.drawText(initial(event.title), x, y + 8, fill(white(if (bright) 1f else .6f)).apply { textSize = 22f; textAlign = Paint.Align.CENTER; typeface = bold })
+    }
+
     fun draw(canvas: Canvas, now: Long, shown: Long = now, scrub: Boolean = false) = with(canvas) {
         val from = shown - BACK
         val end = shown + AHEAD
@@ -143,7 +186,7 @@ object Dial {
         // Names last, so that neither a hand nor a line crosses them out.
         for (at in lines) radial(SampleDay.REMINDER, 141f, degrees(at), 25f, if (at < shown) BLUE and 0x66FFFFFF else BLUE, medium, Color.BLACK)
         for (event in seen) name(this, event, from, end, shown, event.start == running, event.start == running || event.start == next)
-        if (scrub) hub(this, shown)
+        if (scrub) hub(this, shown) else ring(this, all.firstOrNull { it.start == running }, shown)
     }
 
     /** Grey arcs over the free time between events: how long it is and, smaller, how long until it ends. */
@@ -180,6 +223,7 @@ object Dial {
         canvas.drawPath(sector(194f, 222f, degrees(start) + .3f, long * .5f - .6f), fill(0x66000000))
         if (running && shown - start > 3) canvas.drawPath(sector(HUB, 222f, degrees(start) + .3f, (shown - start) * .5f), fill(0x80000000.toInt()))
 
+        // Only the name is bright; times and lengths stay close to the colour under them.
         // The rim says when: start to end if it fits in the part still to come, otherwise only the start.
         val left = if (running) stop - shown else long
         val both = left >= 90
@@ -190,19 +234,20 @@ object Dial {
         }
         if (both || long >= 26) {
             val words = if (both) span(event) else clock(event.start)
-            canvas.curved(words, 208f, degrees(middle), if (both) 21f else 19f, white(if (bright) .9f else .5f))
+            canvas.curved(words, 208f, degrees(middle), if (both) 21f else 19f, white(if (bright) .66f else .38f))
         }
         if (event.end > shown && event.end <= end && left >= 55) {
             val big = left >= 75
-            canvas.arc(183f, degrees(stop - left) + 3.5f, left * .5f - if (big) 15.5f else 14.5f, stroke(white(.45f), 4f))
-            canvas.curved(length(left), 181f, degrees(stop) - 6, if (big) 18f else 15f, white(if (bright) .85f else .5f), medium)
+            canvas.arc(183f, degrees(stop - left) + 3.5f, left * .5f - if (big) 15.5f else 14.5f, stroke(0x4D000000, 4f))
+            canvas.curved(length(left), 181f, degrees(stop) - 6, if (big) 18f else 15f, if (bright) 0x8C000000.toInt() else white(.3f), medium)
         }
     }
 
     private fun name(canvas: Canvas, event: Event, from: Long, end: Long, shown: Long, running: Boolean, bright: Boolean) {
         val start = max(event.start, from)
         val stop = min(event.end, end)
-        if (stop - start < 16) return
+        if (event.end - event.start < SHORT) return pin(canvas, event, degrees((start + stop) / 2), bright)
+        if (stop - start < SHORT) return
         val left = if (running) stop - shown else stop - start
         val at = when {
             !running -> (start + stop) / 2
@@ -210,9 +255,16 @@ object Dial {
             else -> shown + 17
         }
         val big = left >= 75
+        val color = white(if (bright) 1f else .6f)
+        val face = if (running) bold else medium
+        val halves = if (left >= 55 && fill(color).apply { textSize = 34f; typeface = face }.measureText(event.title) > 125) halves(event.title) else null
+        if (halves != null) {
+            return if (big) canvas.twoLines(halves, 124f, degrees(at), 31f, color, face, room = 104f)
+            else canvas.twoLines(halves, 131f, degrees(at), 22f, color, face, room = 78f)
+        }
         canvas.radial(
             event.title, if (big) 122f else 127f, degrees(at), if (big) 34f else if (stop - start >= 50) 29f else 23f,
-            white(if (bright) 1f else .6f), if (running) bold else medium, if (left < 50) 0x8C000000.toInt() else 0, room = 104f,
+            color, face, if (left < 50) 0x8C000000.toInt() else 0, room = 104f,
         )
     }
 
@@ -229,6 +281,14 @@ object Dial {
         canvas.ray(153f, 212f, deg, stroke(AMBER, 4f, floatArrayOf(8f, 6f)))
         canvas.drawCircle(x(214f, deg), y(214f, deg), 11.5f, fill(Color.BLACK))
         canvas.drawCircle(x(214f, deg), y(214f, deg), 8.5f, fill(AMBER))
+    }
+
+    private fun ring(canvas: Canvas, running: Event?, shown: Long) {
+        canvas.drawCircle(C, C, HUB, fill(Color.BLACK))
+        if (running == null) return canvas.drawCircle(C, C, RING, stroke(Color.WHITE, 6f))
+        canvas.drawCircle(C, C, RING, stroke(running.tone and 0x73FFFFFF, 6f))
+        val left = 360f * (running.end - shown) / (running.end - running.start)
+        canvas.arc(RING, 0f, left, stroke(running.tone, 8f).apply { strokeCap = Paint.Cap.ROUND })
     }
 
     private fun hub(canvas: Canvas, shown: Long) {
