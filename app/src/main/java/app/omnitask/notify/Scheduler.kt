@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import app.omnitask.MainActivity
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
@@ -60,7 +61,8 @@ object Scheduler {
             // Kept apart from these preferences, which go to the vault ([PunchStore]).
             punchOn = PunchStore.isOn(context),
             punchLeadMinutes = PunchStore.leadMinutes(context),
-        )
+            punchOutDelayMinutes = PunchStore.outDelayMinutes(context),
+        ).let { PunchStore.withNight(context, it) }
     }
 
     /** The leads picked, as "30,1440"; before several could be picked there was one number under "lead", kept as it was. */
@@ -82,7 +84,8 @@ object Scheduler {
             .putString(KEY_SETTINGS + "leads", s.calendarLeads.distinct().sorted().joinToString(","))
             .remove(KEY_SETTINGS + "lead")
             .apply()
-        PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes)
+        PunchStore.saveNight(context, s)
+        PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes, s.punchOutDelayMinutes)
     }
 
     /**
@@ -161,7 +164,9 @@ object Scheduler {
             ?.takeIf { it.day == now.date && app.omnitask.widget.LockCardMode.isOn(context) }
             ?.let { app.omnitask.model.LockPlan.nextChange(it, now.hour * 60 + now.minute) }
             ?.let { now.date.atStartOfDay().plusMinutes(it.toLong()) }
-        val at = listOfNotNull(byEvents, byPlan).minOrNull()
+        // The free time widget says "ว่างถึง 24:00": it is redrawn when that stops being true.
+        val byFree = app.omnitask.widget.FreeTimeWidget.nextChange(context)?.takeIf { it > now }
+        val at = listOfNotNull(byEvents, byPlan, byFree).minOrNull()
         val tick = PlannedAlarm(AlarmKind.RESCAN, at ?: now, "widget-tick")
         if (at == null) am.cancel(pendingIntent(context, tick)) else set(context, am, tick)
     }
@@ -182,7 +187,12 @@ object Scheduler {
     private fun set(context: Context, am: AlarmManager, alarm: PlannedAlarm) {
         val millis = alarm.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = pendingIntent(context, alarm)
-        if (alarm.kind == AlarmKind.RESCAN) {
+        if (alarm.kind == AlarmKind.PUNCH && canScheduleExact(context)) {
+            // As the Clock app's alarms are set (owner's pick, 2026-12-24): on the owner's OPPO with the screen locked
+            // the exact kind below did not come at all, and this one came on the second. Punch reminders only: the phone
+            // may show its alarm icon for these, and tapping it opens the app.
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(millis, openApp(context)), pi)
+        } else if (alarm.kind == AlarmKind.RESCAN) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         } else if (canScheduleExact(context)) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
@@ -190,6 +200,10 @@ object Scheduler {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         }
     }
+
+    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun pendingIntent(context: Context, alarm: PlannedAlarm): PendingIntent {
         val intent = Intent(context, AlarmReceiver::class.java).apply {
@@ -222,6 +236,7 @@ object Scheduler {
     private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings): List<PlannedAlarm> {
         if (!settings.punchOn) {
             PunchAlarm.quietOrphans(context, emptySet())
+            PunchToWatch.plan(context, emptyList(), read = true, now)
             PunchCountdown.update(context, null, now)
             return emptyList()
         }
@@ -236,6 +251,10 @@ object Scheduler {
         val alarms = PunchClock.plan(settings, events, profile, facts, planning.ringBy, now, PunchStore.snoozeMinutes(context))
         // Without the calendars the plan has the day job only, so a shift reminder ringing is not taken for over.
         PunchAlarm.quietOrphans(context, if (read) alarms.map { it.id }.toSet() else null)
+        PunchToWatch.plan(context, alarms, read, now) {
+            // Unread, there may be a shift nobody knows of, as in [punchWork].
+            if (read) PunchClock.work(it, events, profile, facts, planning.ringBy.ends) else emptyList()
+        }
         val next = PunchClock.next(settings, events, profile, facts, planning.ringBy, now)
         val after = next?.let { PunchClock.after(it, settings, events, profile, facts, planning.ringBy, now, CARD_READ_DAYS - 1) }
         PunchCountdown.update(context, next, now, after)
@@ -254,18 +273,20 @@ object Scheduler {
      * [PunchClock.READ_BACK_DAYS] before today to [aheadDays] after it, with the same facts the today page plans with
      * ([realDayFacts]). Shift calendars are read even when switched off in Omni's calendar list. When the calendars
      * cannot be read only the day job is known ([PunchInput.read] false), and [PunchInput.warning] says so, as it does when the phone has no holiday calendar;
-     * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]).
+     * only the plan ([punchAlarms]) keeps it ([PunchStore.setWarning]). The free time view reads this way too, from an
+     * earlier day ([from]: the start of its month), and [strict]: a failed read of the events counts as not read, rather
+     * than as a calendar with nothing in it.
      */
-    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long): PunchInput {
+    fun readPunch(context: Context, now: LocalDateTime, aheadDays: Long, from: LocalDate = now.date.minusDays(PunchClock.READ_BACK_DAYS), strict: Boolean = false): PunchInput {
         val profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
-        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS), read = false, warning = PunchStore.Warning.NO_CALENDAR)
+        val off = PunchStore.state(context).offDays()
+        val jobOnly = PunchInput(profile, emptyList(), RealDay.Facts(job = RealDay.Job.WEEKDAYS).withOff(off), read = false, warning = PunchStore.Warning.NO_CALENDAR)
         if (!CalendarReader.hasPermission(context)) {
             Log.w(TAG, "punch clock: no calendar permission, planning the day job only")
             return jobOnly
         }
         return try {
-            // Far enough back for a round of many days to keep its first start ([PunchClock.blocks]).
-            val from = now.date.minusDays(PunchClock.READ_BACK_DAYS)
+            // [from] is far enough back for a round of many days to keep its first start ([PunchClock.blocks]).
             val to = now.date.plusDays(aheadDays)
             val calendars = CalendarReader.calendars(context)
             // The phone's own list (Google-only calendars are added after it even when the phone's query failed).
@@ -275,11 +296,11 @@ object Scheduler {
                 jobOnly
             } else {
                 CalendarStyles.load(context)
-                val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to))
+                val facts = realDayFacts(calendars, profile, CalendarReader.daysOff(context, from, to)).withOff(off)
                 // Shift calendars are read even when switched off in Omni's calendar list: a shift must still ring.
                 val shifts = if (facts.shiftCalendars.isEmpty()) emptyList()
-                else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars)
-                val events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay()) + shifts)
+                else CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), calendars = facts.shiftCalendars, strict = strict)
+                val events = CalendarEvent.distinct(CalendarReader.events(context, from.atStartOfDay(), to.atStartOfDay(), strict = strict) + shifts)
                 PunchInput(profile, events, facts, read = true, warning = if (facts.holidayCalendars.isEmpty()) PunchStore.Warning.NO_HOLIDAYS else null)
             }
         } catch (e: Exception) {
@@ -333,14 +354,16 @@ object Scheduler {
 
     private fun punchTestOrThrow(context: Context, settings: NotifySettings) {
         val now = LocalDateTime.now()
-        val (profile, events, facts) = readPunch(context, now, PUNCH_READ_DAYS)
+        val (profile, events, facts, read) = readPunch(context, now, PUNCH_READ_DAYS)
         val sample = PunchClock.sample(settings, events, profile, facts, PunchStore.state(context), now, PunchStore.snoozeMinutes(context))
         val id = PunchAlarm.testId(sample.kind)
         val am = context.getSystemService(AlarmManager::class.java)
         PunchAlarm.TEST_IDS.filter { it != id }.forEach { am.cancel(pendingIntent(context, PlannedAlarm(AlarmKind.PUNCH, now, it))) }
         val at = now.plusSeconds(PunchAlarm.TEST_SECONDS)
         scheduleOneOff(context, PlannedAlarm(AlarmKind.PUNCH, at, id, PunchClock.title(sample.kind), sample.block.encode()))
+        PunchToWatch.tryAt(context, id, at, sample, if (read) PunchClock.work(sample.block, events, profile, facts, PunchStore.state(context).ends) else emptyList())
         PunchLog.add(context, id, PunchLog.Step.TRY_SET, at.toString())
+        PunchProbe.start(context, id)
     }
 
     /**

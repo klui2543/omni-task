@@ -140,7 +140,7 @@ object TimeWords {
     fun render(words: List<Word>): String = buildString {
         appendLine("# กฎเวลา")
         appendLine()
-        appendLine("คำบอกเวลาที่ Omni ใช้ตอนจดด้วยเสียง พูดคำเหล่านี้แล้วงานได้เวลานั้น และคำถูกตัดออกจากชื่องาน คำที่ไม่อยู่ในนี้อยู่ในชื่องานตามเดิม แก้ได้ทั้งในนี้และในแอป (ตั้งค่า > งานของฉัน > คำบอกเวลา)")
+        appendLine("คำบอกเวลาที่ Omni ใช้ตอนจดด้วยเสียง พูดคำเหล่านี้แล้วงานได้เวลานั้น และคำถูกตัดออกจากชื่องาน คำที่ไม่อยู่ในนี้อยู่ในชื่องานตามเดิม แก้ได้ทั้งในนี้และในแอป (ตั้งค่า > งาน > คำบอกเวลา)")
         appendLine()
         words.forEach { appendLine("- ${it.word} ${it.time.hour.toString().padStart(2, '0')}:${it.time.minute.toString().padStart(2, '0')}") }
     }

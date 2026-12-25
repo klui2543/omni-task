@@ -47,6 +47,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -88,11 +90,17 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Once the vault has been read, not on the copy of the tasks shown at the start.
-    LaunchedEffect(state.tasksRead) { if (state.tasksRead) vm.deskOpen() }
+    // Made ready beside Tasks it gets its greeting too, worked out again when it comes in sight.
+    val shown = LocalPageShown.current
+    val onScreen = LocalPageOnScreen.current
+    LaunchedEffect(state.tasksRead, shown, onScreen) { if (state.tasksRead) vm.deskOpen(shown, onScreen) }
     val turns = vm.desk
     val list = rememberLazyListState()
     // The deck of decisions follows the last turn, so a new answer shows with the deck under it.
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex) }
+    // A question asked with the free time panel open: it folds, so the answer is seen.
+    val asked = remember { intArrayOf(turns.size) }
+    LaunchedEffect(turns.size) { if (turns.drop(asked[0]).any { it.mine != null }) vm.freeOpen = false; asked[0] = turns.size }
     // Steps ticked in a split answer, by turn; all ticked to begin with.
     val picks = remember { mutableStateMapOf<Int, Set<String>>() }
     var claudeOpen by remember { mutableStateOf(false) }
@@ -103,7 +111,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     LaunchedEffect(resetAt) { if (resetAt > 0) { kotlinx.coroutines.delay(6000); resetAt = 0L } }
 
     // The guide (เลขา คู่มือ.md): read again whenever the chat opens, since it may have changed in Obsidian.
-    LaunchedEffect(Unit) { vm.refreshGuide() }
+    LaunchedEffect(shown) { vm.refreshGuide() }
     var guideOpen by remember { mutableStateOf(false) }
     var editingBubble by remember { mutableStateOf<SecretaryGuide.Bubble?>(null) }
     var teaching by remember { mutableStateOf<String?>(null) }
@@ -143,7 +151,7 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     }
     var aiSettingsOpen by remember { mutableStateOf(false) }
     if (aiSettingsOpen) AiSettingsSheet(vm, onGuide = { guideOpen = true }) { aiSettingsOpen = false }
-    AiConfirmDialog(vm)
+    if (onScreen) AiConfirmDialog(vm)
     val hasKey = remember(vm.aiSettingsVersion) { app.omnitask.data.ClaudeSettings.key(context) != null }
     var briefMore by remember { mutableStateOf<SecretaryBook.Brief?>(null) }
     briefMore?.let { b -> BriefMoreSheet(b, state.tasks, vm::toggleDone) { briefMore = null } }
@@ -159,6 +167,10 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     }
     val reviewCount = remember(state.tasks, state.today) { reviewDeck(state).size }
 
+    // Slim mode on a phone: the tray's ball floats over the page, so the chat box goes down to the bottom (owner's pick
+    // ข, 2026-12-23) and what scrolls gets room at its end to come out from under the ball.
+    val floating = LocalTrayHooks.current != null
+    val foot = if (floating) TRAY_BALL_ROOM else 0.dp
     // The page ends above the keyboard, so the chat box stays in sight while typing (the window does not resize itself:
     // the app draws edge to edge).
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -173,9 +185,11 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
             SquareButton(Ic.gear, tr("ตั้งค่า", "Settings"), onSettings)
         }
         KeyWarning(vm) { aiSettingsOpen = true }
-        LazyColumn(
+        // The free time (owner, 2026-12-22: "On the top"): a strip, and opened, the panel in the chat's place.
+        FreeTimePanel(state, vm, if (vm.freeOpen) Modifier.weight(1f) else Modifier, foot)
+        if (!vm.freeOpen) LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = list,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + foot),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(turns) { i, t ->
@@ -200,67 +214,79 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
             // What waits on Klui to decide, after the chat (owner's pick, 2026-10-28): new answers come above it.
             item(key = "deck") { DecisionDeck(state, vm, onOpen, reviewCount, onReview = { reviewing = true }, onAsks = { askReview = true }) }
         }
-        if (resetAt > 0) Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(C.raised).padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(tr("เริ่มใหม่แล้ว", "Started over"), Modifier.weight(1f), color = C.text, fontSize = TS.body)
-            Text(
-                tr("เลิกทำ", "Undo"),
-                Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.deskUndoReset(); resetAt = 0L }.padding(horizontal = 12.dp, vertical = 12.dp),
-                color = C.accentText, fontSize = TS.body, fontWeight = FontWeight.SemiBold,
-            )
-        }
-        // Talking to Claude is the first button, always there and in the accent; the answer's own buttons follow.
-        val chips = turns.lastOrNull { it.reply != null }?.reply?.chips.orEmpty().filter { it.ask != SecretaryDesk.Ask.CLAUDE }
+        // Measured, as it grows with the folded buttons, "undo" and a long question: the floating ball rests above it.
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        // Talk to Claude and the first two buttons; the rest (the answer's other buttons and
-        // the owner's bubbles) fold behind "อีก N" and open in place (owner's pick, 2026-10-27). The pencil is in the chat box.
-        val bubbles = vm.guide.shown.distinctBy { it.label }.filter { b -> chips.none { it.label == b.label } }
-        val buttons: List<Pair<String, @Composable () -> Unit>> = chips.map { c ->
-            ("c:" + c.label) to @Composable { DeskChip(c.label, first = c == chips.first(), onClick = { ask(c) }) }
-        } + bubbles.map { b ->
-            ("g:" + b.label) to @Composable { DeskChip(b.label, onClick = { ask(SecretaryDesk.Chip.of(b.label, b.action)) }, onLongClick = { editingBubble = b }) }
+        val hooks = LocalTrayHooks.current
+        val density = LocalDensity.current
+        val bar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        var footPx by remember { mutableStateOf(0) }
+        // Only for the chat in front: the review and guide pages, and Tasks beside it, leave the ball where it is.
+        if (hooks != null && onScreen) DisposableEffect(footPx, keyboard) {
+            hooks.foot = if (keyboard || footPx == 0) 0.dp else (with(density) { footPx.toDp() } - bar).coerceAtLeast(0.dp)
+            onDispose { hooks.foot = 0.dp }
         }
-        val shownFolded = 2
-        val talk: @Composable () -> Unit = {
-            Row(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(C.accent).clickable { claudeOpen = true }.padding(horizontal = 14.dp),
+        Column(Modifier.fillMaxWidth().onSizeChanged { footPx = it.height }) {
+            if (resetAt > 0) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(14.dp)).background(C.raised).padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Ic.mic, null, tint = C.onAccent, modifier = Modifier.size(16.dp))
-                Text(tr("คุยกับ Claude", "Talk to Claude"), Modifier.padding(start = 6.dp), color = C.onAccent, fontSize = TS.body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(tr("เริ่มใหม่แล้ว", "Started over"), Modifier.weight(1f), color = C.text, fontSize = TS.body)
+                Text(
+                    tr("เลิกทำ", "Undo"),
+                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { vm.deskUndoReset(); resetAt = 0L }.padding(horizontal = 12.dp, vertical = 12.dp),
+                    color = C.accentText, fontSize = TS.body, fontWeight = FontWeight.SemiBold,
+                )
             }
+            // Talking to Claude is the first button, always there and in the accent; the answer's own buttons follow.
+            val chips = turns.lastOrNull { it.reply != null }?.reply?.chips.orEmpty().filter { it.ask != SecretaryDesk.Ask.CLAUDE }
+            // Talk to Claude and the first two buttons; the rest (the answer's other buttons and
+            // the owner's bubbles) fold behind "อีก N" and open in place (owner's pick, 2026-10-27). The pencil is in the chat box.
+            val bubbles = vm.guide.shown.distinctBy { it.label }.filter { b -> chips.none { it.label == b.label } }
+            val buttons: List<Pair<String, @Composable () -> Unit>> = chips.map { c ->
+                ("c:" + c.label) to @Composable { DeskChip(c.label, first = c == chips.first(), onClick = { ask(c) }) }
+            } + bubbles.map { b ->
+                ("g:" + b.label) to @Composable { DeskChip(b.label, onClick = { ask(SecretaryDesk.Chip.of(b.label, b.action)) }, onLongClick = { editingBubble = b }) }
+            }
+            val shownFolded = 2
+            val talk: @Composable () -> Unit = {
+                Row(
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(C.accent).clickable { claudeOpen = true }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Ic.mic, null, tint = C.onAccent, modifier = Modifier.size(16.dp))
+                    Text(tr("คุยกับ Claude", "Talk to Claude"), Modifier.padding(start = 6.dp), color = C.onAccent, fontSize = TS.body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            if (chipsOpen) androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                talk()
+                buttons.forEach { it.second() }
+                DeskChip(tr("พับ", "Fold"), more = true, onClick = { chipsOpen = false })
+            } else LazyRow(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "talk") { talk() }
+                items(buttons.take(shownFolded), key = { it.first }) { it.second() }
+                val more = buttons.size - shownFolded
+                if (more > 0) item(key = "more") { DeskChip(tr("อีก $more", "$more more"), more = true, onClick = { chipsOpen = true }) }
+            }
+            // A question cancelled at the cost check comes back into the box.
+            LaunchedEffect(vm.deskDraft) { vm.deskDraft?.let { input = it; vm.deskDraftTaken() } }
+            // The chat box, like Claude's: the rules by default, a Claude model only when picked here (owner, 2026-10-26).
+            ChatBox(
+                input, { input = it }, vm,
+                bottom = if (keyboard) 8.dp else (if (floating) 8.dp else NavClearance - 12.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                keyboard = keyboard,
+                onSend = { if (input.isNotBlank()) { vm.deskSend(input.trim()); input = "" } },
+                onTalk = { claudeOpen = true },
+                onSettings = { aiSettingsOpen = true },
+                onGuide = { guideOpen = true },
+            )
         }
-        if (chipsOpen) androidx.compose.foundation.layout.FlowRow(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            talk()
-            buttons.forEach { it.second() }
-            DeskChip(tr("พับ", "Fold"), more = true, onClick = { chipsOpen = false })
-        } else LazyRow(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "talk") { talk() }
-            items(buttons.take(shownFolded), key = { it.first }) { it.second() }
-            val more = buttons.size - shownFolded
-            if (more > 0) item(key = "more") { DeskChip(tr("อีก $more", "$more more"), more = true, onClick = { chipsOpen = true }) }
-        }
-        // A question cancelled at the cost check comes back into the box.
-        LaunchedEffect(vm.deskDraft) { vm.deskDraft?.let { input = it; vm.deskDraftTaken() } }
-        // The chat box, like Claude's: the rules by default, a Claude model only when picked here (owner, 2026-10-26).
-        ChatBox(
-            input, { input = it }, vm,
-            bottom = if (keyboard) 8.dp else NavClearance - 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-            keyboard = keyboard,
-            onSend = { if (input.isNotBlank()) { vm.deskSend(input.trim()); input = "" } },
-            onTalk = { claudeOpen = true },
-            onSettings = { aiSettingsOpen = true },
-            onGuide = { guideOpen = true },
-        )
     }
 }
 
@@ -283,7 +309,6 @@ private fun Answer(
     onApplyMoves: (List<SecretaryDesk.Move>) -> Unit, onTeach: (String) -> Unit, onAskAi: ((String) -> Unit)? = null, onClaude: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("เลขา", "Secretary"), color = C.faint, fontSize = TS.micro)
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp)).background(C.card).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

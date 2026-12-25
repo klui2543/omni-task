@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The watch app only rings the wake alarm the phone sends. Wear OS pairs the two by package name and
+// The watch app only rings: the wake alarm and the punch clock reminders the phone sends. Wear OS pairs the two by package name and
 // signing key, so it has the phone's applicationId and is signed with the same release key.
 android {
     namespace = "app.omnitask.wear"
@@ -14,7 +14,9 @@ android {
         applicationId = "app.omnitask"
         // Wear OS 3, the oldest a Galaxy Watch 4 or later runs.
         minSdk = 30
-        targetSdk = 34
+        // Not 34: from there Android lets only apps with a special access turn the screen on by themselves
+        // (REQUIRE_TURN_SCREEN_ON_PERMISSION), which the punch reminder does when its screen stays dark.
+        targetSdk = 33
         val build = (System.getenv("OMNI_BUILD_NUMBER") ?: "1").toInt()
         versionCode = build
         versionName = "0.2.$build"
@@ -39,6 +41,11 @@ android {
         }
     }
 
+    lint {
+        // Google Play's rule; this app is installed from a file.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     buildFeatures {
         compose = true
     }
@@ -54,6 +61,8 @@ android {
 }
 
 dependencies {
+    // The punch clock's rounds, words and what the two apps send each other (PunchWatch).
+    implementation(project(":shared"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

@@ -26,8 +26,8 @@ import app.omnitask.time.*
  * up while the punch clock switch is on). It is quiet (no sound, no vibration, no full screen: its own low channel,
  * apart from the reminder's), the number runs by itself ([NotificationCompat.Builder.setChronometerCountDown]), and its
  * second line says the punch after that one, or why the alarm will not ring as it should ([PunchAlarm.tryBlock]).
- * "ทาบแล้ว" logs the punch like the reminder's button does ([PunchAlarm.done]), so a punch made early rings no more and
- * the card moves on to the next one. Every plan ([Scheduler.reschedule]) calls [update], so it follows the calendars.
+ * "ทาบแล้ว" logs the punch like the reminder's button does ([PunchAlarm.done]), so the
+ * card moves on to the next one, and a punch in said early is asked about again before work. Every plan ([Scheduler.reschedule]) calls [update], so it follows the calendars.
  */
 object PunchCountdown {
 
@@ -94,8 +94,8 @@ object PunchCountdown {
             .setChronometerCountDown(true)
             .setContentIntent(open)
             .addAction(0, tr("ทาบแล้ว", "Punched"), logged)
-            // The same as "ทาบแล้ว" for the alarm: this round's reminder is not rung again.
-            .addAction(0, tr("ข้ามรอบนี้", "Skip this one"), broadcast(context, PunchAlarm.ACTION_DONE, id, request = 1))
+            // This round's reminder is not rung again, and unlike "ทาบแล้ว" not asked about before work either.
+            .addAction(0, tr("ข้ามรอบนี้", "Skip this one"), broadcast(context, PunchAlarm.ACTION_SKIP, id, request = 1))
         nm.notify(TAG_NOTIFICATION, NOTIFICATION_ID, b.build())
     }
 
