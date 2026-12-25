@@ -237,8 +237,17 @@ private const val EXTRA_FIELD = "field"
 // The screens below the first are activities of their own, so that the watch's swipe to dismiss goes back one screen
 // (owner, 2026-12-25); inside one activity it closed the whole app, past any back handler.
 
+/** A screen below the first. Opening the app during a ring lands on it, so it too reaches the reminder's buttons. */
+abstract class SubScreen : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        // With notifications off the reminder's screen cannot come up by itself.
+        if (PunchService.ringing.value.isNotEmpty()) startActivity(Intent(this, PunchRingActivity::class.java))
+    }
+}
+
 /** The wake alarm's editor. */
-class WakeEditActivity : ComponentActivity() {
+class WakeEditActivity : SubScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val at = intent.getStringExtra(EXTRA_AT)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return finish()
@@ -253,7 +262,7 @@ class WakeEditActivity : ComponentActivity() {
 }
 
 /** The punch clock times; a plan from the phone while it is open changes them. */
-class PunchListActivity : ComponentActivity() {
+class PunchListActivity : SubScreen() {
     private var punch by mutableStateOf(PunchWatch.Watch())
     private val punchKept = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> read() }
 
@@ -283,7 +292,7 @@ class PunchListActivity : ComponentActivity() {
 }
 
 /** One punch clock time being set; nothing is kept until "บันทึก". */
-class PunchEditActivity : ComponentActivity() {
+class PunchEditActivity : SubScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val field = PunchWatch.Field.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_FIELD) } ?: return finish()
