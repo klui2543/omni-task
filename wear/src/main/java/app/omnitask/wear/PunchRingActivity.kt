@@ -392,6 +392,8 @@ class PunchRingActivity : ComponentActivity() {
 private suspend fun AwaitPointerEventScope.waitForHeldUp(): PointerInputChange? {
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull() ?: return null
+        // Already taken: the system cancelled the touch, so the hold must not finish on its own.
+        if (change.isConsumed) return null
         if (change.changedToUp()) {
             change.consume()
             return change
