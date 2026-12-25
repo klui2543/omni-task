@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import app.omnitask.model.Lang
+import app.omnitask.model.load
 import app.omnitask.model.NextThing
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -34,6 +36,8 @@ class SmokeTest {
     /** [slim]: slim mode, on by default since 2026-12-21; the tests that walk the bottom bar set it off. */
     private fun vm(slim: Boolean = false): TaskViewModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        // As MainActivity does before it draws, so that no work behind the screens is the first to set the language up.
+        Lang.load(app)
         SlimMode.set(app, slim)
         // A vault is "picked" so the app shows its screens instead of the welcome page; reading it simply fails.
         app.getSharedPreferences("omnitask", Context.MODE_PRIVATE).edit()
