@@ -169,8 +169,7 @@ object CalendarReader {
             out += Calendar(
                 id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false,
                 holiday = isHolidayCalendar(g.name, g.googleId), source = "Google", direct = true,
-                // Google's own access is not kept in the copy; the reminders leave these calendars out too.
-                shared = !g.googleId.endsWith(GOOGLES_OWN),
+                shared = !g.writable && !g.googleId.endsWith(GOOGLES_OWN),
             )
         }
         return out

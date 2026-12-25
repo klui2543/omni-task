@@ -311,6 +311,44 @@ class DialTest {
         assertEquals(0, left)
     }
 
+    private fun swipe(view: View, x: Float, y: Float, dx: Float, dy: Float = 0f) {
+        send(view, MotionEvent.ACTION_DOWN, x, y)
+        for (i in 1..10) send(view, MotionEvent.ACTION_MOVE, x + dx * i / 10, y + dy * i / 10)
+        send(view, MotionEvent.ACTION_UP, x + dx, y + dy)
+    }
+
+    @Test fun aSwipeToTheRightGoesBackOneAndTurnsNothing() {
+        val view = screen()
+        // A short one, then one to the left: neither goes back.
+        swipe(view, 20f, 225f, 90f)
+        assertEquals(says(at(0, 625)), view.contentDescription)
+        assertEquals(0, left)
+        // From a countdown to the dial, wherever it starts, and from the dial to the face.
+        val a = Math.toRadians(660 * .5 - 90)
+        tap(view, 225 + 130 * cos(a).toFloat(), 225 + 130 * sin(a).toFloat())
+        swipe(view, 100f, 80f, -200f)
+        assertTrue(view.contentDescription.startsWith("งานคลินิก"))
+        swipe(view, 100f, 80f, 250f, 40f)
+        assertEquals(says(at(0, 625)), view.contentDescription)
+        assertEquals(0, left)
+        swipe(view, 20f, 225f, 250f, 30f)
+        assertEquals(says(at(0, 625)), view.contentDescription)
+        assertEquals(1, left)
+        swipe(view, 225f, 225f, 180f)
+        assertEquals(2, left)
+    }
+
+    @Test fun aDragAlongTheRingStillTurnsEvenToTheRight() {
+        val view = screen()
+        // Along the top to the right, and up from the left side.
+        swipe(view, 150f, 85f, 150f)
+        assertNotEquals(says(at(0, 625)), view.contentDescription)
+        val turned = view.contentDescription
+        swipe(view, 67f, 225f, 10f, -90f)
+        assertNotEquals(turned, view.contentDescription)
+        assertEquals(0, left)
+    }
+
     // ---- The activity and the store ----
 
     private fun zip(plan: WatchDial.Plan) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(plan.render().encodeToByteArray()) } }.toByteArray()
@@ -318,7 +356,7 @@ class DialTest {
     private fun plan(day: LocalDate, zone: ZoneId): WatchDial.Plan {
         fun ms(h: Int) = LocalDateTime.of(day, java.time.LocalTime.of(h, 0)).atZone(zone).toInstant().toEpochMilli()
         val d = day.toEpochDay().toInt()
-        return WatchDial.Plan(d - 7, d + 31, listOf(WatchDial.Timed("ประชุม", ms(9), ms(10), blue, place = "ห้อง 2"), WatchDial.Timed("กินยา", ms(12), ms(12), task = true)), listOf(WatchDial.AllDay("หยุด", d, d, green)))
+        return WatchDial.Plan(d - 7, d + 31, listOf(WatchDial.Timed("ประชุม", ms(9), ms(10), blue, place = "ห้อง 2"), WatchDial.Timed("กินยา", ms(12), ms(12), task = true), WatchDial.Timed("โทร", ms(13), ms(13), green, task = true)), listOf(WatchDial.AllDay("หยุด", d, d, green)))
     }
 
     @Test fun whatThePhoneSentIsKeptAndReadOnThisClock() {
@@ -327,7 +365,7 @@ class DialTest {
         DialStore.keep(context, zip(plan(day, ZoneId.systemDefault())))
         val book = DialStore.book(context)!!
         assertSame("read once", book, DialStore.book(context))
-        assertEquals(listOf(Event("ประชุม", at(0, 540), at(0, 600), blue, place = "ห้อง 2"), task(0, "กินยา", 720)), book.events)
+        assertEquals(listOf(Event("ประชุม", at(0, 540), at(0, 600), blue, place = "ห้อง 2"), task(0, "กินยา", 720), task(0, "โทร", 780).copy(color = green)), book.events)
         assertEquals(listOf(WholeDay("หยุด", friday, friday, green)), book.wholeDays)
         // Two hours east the same meeting is at 11, and the day off stays on its day.
         val here = ZoneId.of("Asia/Bangkok")

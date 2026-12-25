@@ -187,7 +187,7 @@ class GoogleOnlyTest {
     @Test
     fun theCopyReadsBackTheSame() {
         val copy = GoogleOnly.Copy(
-            listOf(GoogleOnly.Cal(job, "job@x", "Job \"กะ\"\nสอง"), GoogleOnly.Cal(GoogleOnly.appId("b@x"), "b@x", "B")),
+            listOf(GoogleOnly.Cal(job, "job@x", "Job \"กะ\"\nสอง"), GoogleOnly.Cal(GoogleOnly.appId("b@x"), "b@x", "B", writable = true)),
             listOf(
                 ev("Shift", "2026-12-01T08:00", "2026-12-01T16:00"),
                 ev("Off day", "2026-12-02T00:00", "2026-12-03T00:00", allDay = true),

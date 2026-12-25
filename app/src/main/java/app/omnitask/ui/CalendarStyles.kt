@@ -47,8 +47,14 @@ import kotlinx.datetime.LocalDate
  * since calendar ids differ from phone to phone. Compose state, so every screen follows a change at once.
  */
 object CalendarStyles {
-    /** [partner]: the owner's switch "ปฏิทินของแฟน" (2026-12-23): its timed entries are when the partner is not free. */
-    data class Style(val color: Int?, val label: String, val partner: Boolean = false)
+    /**
+     * [partner]: the owner's switch "ปฏิทินของแฟน" (2026-12-23): its timed entries are when the partner is not free.
+     * [watch]: whether it is on the watch face, null until the owner touched that switch: then [isMine] says (2026-12-26).
+     */
+    data class Style(val color: Int?, val label: String, val partner: Boolean = false, val watch: Boolean? = null)
+
+    /** Stands for the Omni tasks that have a time, which are on the watch face too but in no calendar. No calendar has this id. */
+    const val TASKS = Long.MIN_VALUE
 
     /** The colour and label as kept on the phone, under the calendar's id: "colour|label", as before the switch. */
     internal fun encode(s: Style): String = "${s.color ?: ""}|${s.label}"
@@ -57,9 +63,9 @@ object CalendarStyles {
      * What is kept for one calendar. [partner] is the switch, under a key of its own ([PARTNER]) so an older build still
      * reads the colour and label as they are; null when it was never touched: then the label says whose it is, as before.
      */
-    internal fun decode(text: String?, partner: Boolean?): Style {
+    internal fun decode(text: String?, partner: Boolean?, watch: Boolean? = null): Style {
         val label = text?.substringAfter('|', "").orEmpty()
-        return Style(text?.substringBefore('|')?.toIntOrNull(), label, partner ?: FreeTime.labelSaysPartner(label))
+        return Style(text?.substringBefore('|')?.toIntOrNull(), label, partner ?: FreeTime.labelSaysPartner(label), watch)
     }
 
     /** Quiet colours that sit with the app's themes; the index is what is stored. */
@@ -70,6 +76,7 @@ object CalendarStyles {
 
     private const val PREFS = "omni-calendar-style"
     private const val PARTNER = "partner:"
+    private const val WATCH = "watch:"
     private val styles = mutableStateMapOf<Long, Style>()
     private var loaded = false
 
@@ -83,8 +90,8 @@ object CalendarStyles {
     /** Every calendar with something kept on the phone. */
     internal fun kept(context: Context): Map<Long, Style> {
         val all = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
-        return all.keys.mapNotNull { it.removePrefix(PARTNER).toLongOrNull() }.distinct()
-            .associateWith { decode(all[it.toString()] as? String, all[PARTNER + it] as? Boolean) }
+        return all.keys.mapNotNull { it.removePrefix(PARTNER).removePrefix(WATCH).toLongOrNull() }.distinct()
+            .associateWith { decode(all[it.toString()] as? String, all[PARTNER + it] as? Boolean, all[WATCH + it] as? Boolean) }
     }
 
     fun of(calendarId: Long): Style? = styles[calendarId]
@@ -106,28 +113,39 @@ object CalendarStyles {
     fun partners(): Set<Long> = styles.toMap().filterValues { it.partner }.keys
 
     /**
-     * The [calendars] that are not the owner's, for the watch face (owner, 2026-12-26: "you should know what calendar is
-     * not mine"): the partner's, one with a label, as in [whose], and one shared to see only, which needs no setting up.
-     * A shift calendar and the holidays stay. [kept] as from [CalendarStyles.kept].
+     * Which of [calendars] the watch face shows: as the owner switched each, else the owner's own ([isMine]). Only those
+     * shown in Omni can be on it ([hidden]: switched off there). [kept] as from [CalendarStyles.kept].
      */
-    internal fun notMine(calendars: List<CalendarReader.Calendar>, kept: Map<Long, Style>): Set<Long> = calendars.filter { c ->
-        val style = kept[c.id]
-        when {
-            style?.partner == true -> true
-            c.holiday || RealDay.isShiftCalendar(c.name, Profile()) -> false
-            else -> c.shared || !style?.label.isNullOrBlank()
-        }
-    }.map { it.id }.toSet()
+    internal fun onWatch(calendars: List<CalendarReader.Calendar>, hidden: Set<Long>, kept: Map<Long, Style>, profile: Profile = Profile()): Set<Long> =
+        calendars.filter { it.visible && !CalendarReader.isHidden(it.id, hidden) && (kept[it.id]?.watch ?: isMine(it, kept[it.id], profile)) }.map { it.id }.toSet()
+
+    /**
+     * Whether calendar [c] is the owner's (owner, 2026-12-26: "you should know what calendar is not mine"): not the
+     * partner's, not one with a label, as in [whose], and not one shared to see only, which needs no setting up.
+     * A shift calendar and the holidays are.
+     */
+    internal fun isMine(c: CalendarReader.Calendar, style: Style?, profile: Profile = Profile()): Boolean = when {
+        style?.partner == true -> false
+        c.holiday || RealDay.isShiftCalendar(c.name, profile) -> true
+        else -> !c.shared && style?.label.isNullOrBlank()
+    }
+
+    /** Whether the Omni tasks with a time are on the watch face: yes until switched off. */
+    internal fun tasksOnWatch(kept: Map<Long, Style>): Boolean = kept[TASKS]?.watch != false
+
+    /** Every calendar with something set, as the screens see it now. */
+    fun all(): Map<Long, Style> = styles.toMap()
 
     fun set(context: Context, calendarId: Long, style: Style?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (style == null || (style.color == null && style.label.isBlank() && !style.partner)) {
+        if (style == null || (style.color == null && style.label.isBlank() && !style.partner && style.watch == null)) {
             styles.remove(calendarId)
-            prefs.remove(calendarId.toString()).remove(PARTNER + calendarId)
+            prefs.remove(calendarId.toString()).remove(PARTNER + calendarId).remove(WATCH + calendarId)
         } else {
             styles[calendarId] = style
             if (style.color == null && style.label.isBlank()) prefs.remove(calendarId.toString()) else prefs.putString(calendarId.toString(), encode(style))
             prefs.putBoolean(PARTNER + calendarId, style.partner)
+            if (style.watch == null) prefs.remove(WATCH + calendarId) else prefs.putBoolean(WATCH + calendarId, style.watch)
         }
         prefs.apply()
         // The watch face follows the colours and whose calendar it is.
@@ -160,6 +178,22 @@ fun CalendarDot(calendarId: Long, onClick: () -> Unit) {
     )
 }
 
+/** The colours a calendar can have, the picked one ringed; a tap on it takes it off again. */
+@Composable
+internal fun ColourPicker(context: Context, calendarId: Long) {
+    val now = CalendarStyles.of(calendarId)
+    Text(tr("สี", "Colour"), color = C.muted, fontSize = TS.caption)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CalendarStyles.PALETTE.forEachIndexed { i, color ->
+            val on = now?.color == i
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(color).border(2.dp, if (on) C.text else Color.Transparent, CircleShape)
+                    .clickable { CalendarStyles.set(context, calendarId, (now ?: CalendarStyles.Style(null, "")).copy(color = if (on) null else i)) },
+            )
+        }
+    }
+}
+
 /** The label and colour of one calendar, under its row in the calendar choice. */
 @Composable
 fun CalendarStyleEditor(context: Context, calendarId: Long) {
@@ -182,19 +216,10 @@ fun CalendarStyleEditor(context: Context, calendarId: Long) {
                 }
             },
         )
-        Text(tr("สี", "Colour"), color = C.muted, fontSize = TS.caption)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CalendarStyles.PALETTE.forEachIndexed { i, color ->
-                val on = now?.color == i
-                Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(color).border(2.dp, if (on) C.text else Color.Transparent, CircleShape)
-                        .clickable { CalendarStyles.set(context, calendarId, (now ?: CalendarStyles.Style(null, "")).copy(color = if (on) null else i)) },
-                )
-            }
-        }
+        ColourPicker(context, calendarId)
         if (now != null && (now.color != null || now.label.isNotBlank())) Text(
             tr("ใช้สีเดิมของแอป", "Use the app's usual colour"),
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable { CalendarStyles.set(context, calendarId, CalendarStyles.Style(null, "", now.partner)) }.padding(vertical = 4.dp),
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { CalendarStyles.set(context, calendarId, now.copy(color = null, label = "")) }.padding(vertical = 4.dp),
             color = C.accentText, fontSize = TS.caption,
         )
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.cardBorder))

@@ -44,8 +44,14 @@ object GoogleOnly {
     fun shownInGoogle(c: Listed): Boolean =
         c.selected && !c.hidden && !c.deleted && c.id.isNotBlank() && (c.accessRole == null || c.accessRole in READS)
 
-    /** One calendar read from Google: [appId] its id in the app (below zero), [googleId] Google's id, [name] its name. */
-    data class Cal(val appId: Long, val googleId: String, val name: String)
+    /**
+     * One calendar read from Google: [appId] its id in the app (below zero), [googleId] Google's id, [name] its name.
+     * [writable]: Google lets the owner write in it, so it is not one shared to see only; false when Google did not say.
+     */
+    data class Cal(val appId: Long, val googleId: String, val name: String, val writable: Boolean = false)
+
+    /** Google's access roles that can write events. */
+    private val WRITES = setOf("writer", "owner")
 
     /** What was last read from Google: the calendars and their events. */
     data class Copy(val calendars: List<Cal>, val events: List<CalendarEvent>) {
@@ -105,7 +111,7 @@ object GoogleOnly {
             used += app
             ids[id] = app
         }
-        return kept.map { Cal(ids.getValue(it.id), it.id, it.name.ifBlank { it.id }) }
+        return kept.map { Cal(ids.getValue(it.id), it.id, it.name.ifBlank { it.id }, it.accessRole in WRITES) }
     }
 
     /** The events of [live] the views can show for [cal]: plain ones whose times could be read, with ids below zero. */
@@ -165,7 +171,7 @@ object GoogleOnly {
         mapOf(
             "v" to JsonPrimitive(1),
             "calendars" to JsonArray(copy.calendars.map { c ->
-                JsonObject(mapOf("app" to JsonPrimitive(c.appId.toString()), "google" to JsonPrimitive(c.googleId), "name" to JsonPrimitive(c.name)))
+                JsonObject(mapOf("app" to JsonPrimitive(c.appId.toString()), "google" to JsonPrimitive(c.googleId), "name" to JsonPrimitive(c.name), "writable" to JsonPrimitive(c.writable)))
             }),
             "events" to JsonArray(copy.events.map { e ->
                 JsonObject(
@@ -190,7 +196,7 @@ object GoogleOnly {
         return runCatching {
             val calendars = root["calendars"]!!.jsonArray.map { el ->
                 val o = el.jsonObject
-                Cal(o["app"]!!.jsonPrimitive.content.toLong(), o["google"]!!.jsonPrimitive.content, o["name"]!!.jsonPrimitive.content)
+                Cal(o["app"]!!.jsonPrimitive.content.toLong(), o["google"]!!.jsonPrimitive.content, o["name"]!!.jsonPrimitive.content, (o["writable"] as? JsonPrimitive)?.booleanOrNull == true)
             }
             val events = root["events"]!!.jsonArray.mapNotNull { el ->
                 runCatching {

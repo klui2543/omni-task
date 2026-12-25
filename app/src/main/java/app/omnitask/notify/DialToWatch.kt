@@ -3,6 +3,7 @@ package app.omnitask.notify
 import android.content.Context
 import android.util.Log
 import app.omnitask.data.CalendarReader
+import app.omnitask.model.Profile
 import app.omnitask.model.WatchDial
 import app.omnitask.time.*
 import app.omnitask.ui.CalendarStyles
@@ -41,6 +42,7 @@ object DialToWatch {
     private const val SETTLE_MS = 1_500L
     private const val ENOUGH_MS = 8_000L
     private const val PUT_SECONDS = 5L
+    private const val SENT = "sent"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var waiting: Job? = null
@@ -76,30 +78,45 @@ object DialToWatch {
         runCatching {
             val request = PutDataMapRequest.create(WatchDial.PATH).apply { dataMap.putByteArray(WatchDial.KEY, packed(plan, ::startOfDay)) }.asPutDataRequest().setUrgent()
             Tasks.await(Wearable.getDataClient(context).putDataItem(request), PUT_SECONDS, TimeUnit.SECONDS)
+            // With no watch in reach it waits on the phone, so the time stays that of the last one that could arrive.
+            val inReach = Tasks.await(Wearable.getNodeClient(context).connectedNodes, PUT_SECONDS, TimeUnit.SECONDS).isNotEmpty()
+            if (inReach) prefs(context).edit().putLong(SENT, System.currentTimeMillis()).apply()
         }.onFailure { Log.w(TAG, "the schedule did not go to the watch", it) }
     }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun startOfDay(day: Int) = millis(LocalDate.fromEpochDays(day).atStartOfDay())
 
-    private fun plan(context: Context): WatchDial.Plan {
+    /** The schedule as the watch gets it, read from the phone now. Throws when the calendar or the vault cannot be read. */
+    internal fun plan(context: Context): WatchDial.Plan {
         check(CalendarReader.hasPermission(context)) { "no permission to read the calendar" }
         val today = LocalDate.now()
         val from = today.minusDays(WatchDial.DAYS_BACK.toLong())
         val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
-        val all = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
-        val calendars = CalendarReader.calendars(context)
-        // The list comes back empty when the phone does not answer, and then nobody's calendar can be told apart.
-        check(all.isEmpty() || calendars.any { !it.direct }) { "no list of calendars" }
         // As kept on the phone, not the screens' own state: this runs behind them.
         val kept = CalendarStyles.kept(context)
-        val notMine = CalendarStyles.notMine(calendars, kept)
-        val events = all.filter { it.calendarId !in notMine }
+        val calendars = CalendarReader.calendars(context)
+        val shown = CalendarStyles.onWatch(calendars, CalendarReader.hiddenIds(context), kept, profile(context))
+        // Only those calendars are read, so the owner's own event is never the one dropped as the same as someone else's.
+        val events = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), calendars = shown, strict = true)
+        // The list comes back empty when the phone does not answer, and then nobody's calendar can be told apart.
+        check(calendars.any { !it.direct } || CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true).isEmpty()) { "no list of calendars" }
         val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
         // The colour picked in Omni for the calendar (owner, 2026-12-26), else the event's own, as in Google Calendar.
         val picked = kept.mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
-        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { picked[it.calendarId] ?: looks[it.id]?.color }
+        val tasks = if (CalendarStyles.tasksOnWatch(kept)) Scheduler.readVaultTasks(context) else emptyList()
+        return WatchDial.plan(events, tasks, from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }, taskColor = picked[CalendarStyles.TASKS]) {
+            picked[it.calendarId] ?: looks[it.id]?.color
+        }
     }
+
+    /** The owner's shift words, as the punch reminders have them, which say what a shift calendar is. */
+    internal fun profile(context: Context): Profile = PunchStore.shiftWords(context)?.let { Profile(shiftWords = it) } ?: Profile()
+
+    /** When the schedule last went out with a watch connected, as epoch milliseconds; null when it never did. */
+    fun sentAt(context: Context): Long? = prefs(context).getLong(SENT, 0).takeIf { it > 0 }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("omni-dial", Context.MODE_PRIVATE)
 
     /** [plan] as it is sent, with fewer days ahead while it is over [most] bytes. */
     internal fun packed(plan: WatchDial.Plan, startOfDay: (Int) -> Long, most: Int = MOST_BYTES): ByteArray {

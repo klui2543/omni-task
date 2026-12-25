@@ -68,7 +68,7 @@ class DialBook(val from: Long, val until: Long, events: List<Event>, val wholeDa
             fun minute(ms: Long) = minuteOf(LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), zone))
             return DialBook(
                 plan.from * DAY, plan.until * DAY,
-                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), if (it.task) Dial.TASK else it.color ?: UNKNOWN, it.task, it.place) },
+                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), it.color ?: if (it.task) Dial.TASK else UNKNOWN, it.task, it.place) },
                 plan.allDay.map { WholeDay(it.title, it.first.toLong(), it.last.toLong(), it.color ?: UNKNOWN) },
             )
         }

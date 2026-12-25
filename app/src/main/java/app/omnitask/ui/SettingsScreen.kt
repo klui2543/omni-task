@@ -259,6 +259,7 @@ fun SettingsScreen(
                 }
             }
         }
+        if (calendars != null && show("cal") && permissionTick >= 0 && app.omnitask.data.CalendarReader.hasPermission(context)) item { WatchFaceSetting(calendars) }
         if (calendars != null && show("cal")) item { GoogleReadSetting(context, calendars.onPermissionChanged) }
         if (show("look")) item {
             SettingsGroup(tr("ภาษา", "Language")) {

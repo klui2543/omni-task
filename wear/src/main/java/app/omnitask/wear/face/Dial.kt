@@ -36,7 +36,7 @@ object Dial {
     const val BACK_Y = 116f
     const val BACK_R = 42f
 
-    /** A reminder's blue, an Omni task with a time. */
+    /** A reminder's blue, an Omni task with a time, until another colour is picked on the phone. */
     const val TASK = 0xFF1EA7EE.toInt()
 
     private const val C = SIZE / 2
@@ -433,7 +433,7 @@ object Dial {
     private fun group(canvas: Canvas, scene: Scene, group: List<Event>, mono: Boolean) {
         fun over(e: Event) = max(e.end, e.start + 1) <= scene.shown
         fun color(e: Event) = when {
-            !mono -> if (e.task) TASK else e.tone
+            !mono -> if (e.task) e.color else e.tone
             e.task -> 0xFFD0D0D0.toInt()
             scene.running(e) -> 0xFFEDEDED.toInt()
             e.start == scene.next?.start -> 0xFFB5B5B5.toInt()

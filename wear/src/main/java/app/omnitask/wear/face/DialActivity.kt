@@ -18,6 +18,7 @@ import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedDispatcher
 import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToLong
@@ -30,6 +31,9 @@ import kotlin.math.roundToLong
  * 1 tap for the time scrolling"). A watch face cannot tell one tap from two, so the first tap always opens this screen;
  * the second then lands here, or on the face again when this screen was not up yet ([onNewIntent]), and takes the
  * owner back to the face once it has changed.
+ *
+ * A swipe to the right goes back one, as in the rest of Omni Watch (owner, 2026-12-26: "I want swipe to go back on watch").
+ * The system's own swipe is off here, since it would take a finger that turns the dial ([DialView.swipes]).
  */
 class DialActivity : Activity() {
     private lateinit var dial: DialView
@@ -134,6 +138,9 @@ class DialView(
     private var downX = 0f
     private var downY = 0f
     private var moved = false
+
+    /** The finger that is down is swiping back, not turning the dial. */
+    private var swiping = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var rewind: ValueAnimator? = null
     private var switched = false
@@ -251,14 +258,18 @@ class DialView(
                 downX = e.x
                 downY = e.y
                 moved = false
+                swiping = false
                 angle = angleOf(e)
                 rewind?.cancel()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!moved && hypot(e.x - downX, e.y - downY) < slop) return true
-                if (!moved) onTurn()
+                if (!moved) {
+                    onTurn()
+                    swiping = swipes(e)
+                }
                 moved = true
-                if (open != null) return true
+                if (open != null || swiping) return true
                 val at = angleOf(e)
                 // Near the centre a small move is a wild angle, so the finger only counts further out.
                 if (fromCentre(e) > MIN_RADIUS) {
@@ -271,12 +282,31 @@ class DialView(
             // Either finger may become the first one here; without these two lines the dial would jump to it.
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
+                swiping = false
                 angle = angleOf(e)
             }
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
-            MotionEvent.ACTION_UP -> if (!moved) tap(e)
+            MotionEvent.ACTION_UP -> when {
+                !moved -> tap(e)
+                // As in the system: a short one is taken back.
+                swiping && e.x - downX > width * SWIPE -> performClick()
+            }
         }
         return true
+    }
+
+    /**
+     * Whether a finger that began to move goes back rather than turns: to the right and level, and where a turn does not go
+     * that way: anywhere on a countdown, and on the dial from its left side in or from its middle. At the top and the
+     * bottom, to the right is along the ring.
+     */
+    private fun swipes(e: MotionEvent): Boolean {
+        val dx = e.x - downX
+        if (dx <= 0 || abs(e.y - downY) > dx * LEVEL) return false
+        if (open != null) return true
+        val x = toDial(downX - width / 2f)
+        val y = toDial(downY - height / 2f)
+        return hypot(x, y) <= Dial.HUB || (x < 0 && abs(y) <= -x * LEVEL)
     }
 
     private fun tap(e: MotionEvent) {
@@ -332,6 +362,10 @@ class DialView(
         const val MINUTES_PER_CLICK = 15.0
         const val MIN_RADIUS = 35f
         const val REWIND_MS = 450L
+
+        /** How far across the screen a swipe goes back, and how much it may rise or fall for its length. */
+        const val SWIPE = .25f
+        const val LEVEL = .6f
 
         /** This screen takes a moment to come up, so a tap this soon after belongs to the one that opened it. */
         const val SECOND_TAP_MS = 500L

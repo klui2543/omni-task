@@ -140,3 +140,7 @@
 นาฬิกา: สวิตช์เสียงเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/MainActivity.kt | private fun SoundPill(
 นาฬิกา: เตือนทาบบัตรมีเสียงเมื่อเปิดสวิตช์ | wear/src/main/java/app/omnitask/wear/PunchService.kt | PunchSound.start(this)
 นาฬิกา: ชื่อเวรบนจอเตือนขึ้นได้ 2 บรรทัด | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | Label(work.name, Orange, 15, FontWeight.Medium, maxLines = 2)
+# Klui 26 ธ.ค. "Color for each calendar, and what calendar to include exclude" (แบบ ก) และ "I want swipe to go back on watch"
+หน้าปัดปฏิทิน: เลือกปฏิทินและสีบนมือถือ | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchFaceSetting(calendars)
+หน้าปัดปฏิทิน: เฉพาะปฏิทินของ Klui และที่เปิดไว้ | app/src/main/java/app/omnitask/notify/DialToWatch.kt | CalendarStyles.onWatch(
+หน้าปัดปฏิทิน: ปัดขวาถอยกลับ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | private fun swipes(
