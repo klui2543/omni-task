@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -196,7 +198,7 @@ class PunchRingActivity : ComponentActivity() {
                         Buzz.hush(this@PunchRingActivity, true)
                         var up: PointerInputChange? = null
                         try {
-                            up = waitForUpOrCancellation()
+                            up = waitForHeldUp()
                         } finally {
                             held = false
                             if (full < 1f) Buzz.hush(this@PunchRingActivity, false)
@@ -259,7 +261,7 @@ class PunchRingActivity : ComponentActivity() {
                         held = true
                         Buzz.hush(this@PunchRingActivity, true)
                         try {
-                            waitForUpOrCancellation()
+                            waitForHeldUp()
                         } finally {
                             held = false
                             if (full < 1f) Buzz.hush(this@PunchRingActivity, false)
@@ -325,7 +327,7 @@ class PunchRingActivity : ComponentActivity() {
                         held = true
                         Buzz.hush(this@PunchRingActivity, true)
                         try {
-                            waitForUpOrCancellation()
+                            waitForHeldUp()
                         } finally {
                             held = false
                             if (full < 1f) Buzz.hush(this@PunchRingActivity, false)
@@ -380,5 +382,21 @@ class PunchRingActivity : ComponentActivity() {
 
         /** A press shorter than this is a tap; longer and let go before full, it was a hold given up. */
         const val TAP_MS = 1000L
+    }
+}
+
+/**
+ * The finger lifting from a held button, or null once it leaves the button. Its movement is taken here, so that a
+ * finger drifting during a hold does not scroll the screen and end the hold.
+ */
+private suspend fun AwaitPointerEventScope.waitForHeldUp(): PointerInputChange? {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull() ?: return null
+        if (change.changedToUp()) {
+            change.consume()
+            return change
+        }
+        if (change.isOutOfBounds(size, extendedTouchPadding)) return null
+        change.consume()
     }
 }

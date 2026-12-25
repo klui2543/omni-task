@@ -48,6 +48,8 @@ class RingService : Service() {
         test = intent?.getBooleanExtra(EXTRA_TEST, false) == true
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:ring").apply { acquire(RING_MS + 60_000L) }
         Buzz.start(this, this)
+        // One alarm sound at a time: a punch reminder ringing now gets it back when this ends.
+        PunchSound.stop()
         player = alarmSound(this)
         handler.postDelayed({
             if (!test) {
@@ -100,6 +102,7 @@ class RingService : Service() {
     private fun end() {
         quiet()
         state.value = false
+        if (PunchService.ringing.value.isNotEmpty()) PunchSound.start(applicationContext)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
