@@ -339,14 +339,11 @@ class PunchWatchTest {
     }
 
     @Test
-    fun minusAndPlusGoByFiveAndStayInRange() {
+    fun minusAndPlusGoByOneAndStayInRange() {
         val lead = PunchWatch.Field.LEAD
-        assertEquals(25, lead.step(20, up = true))
-        assertEquals(15, lead.step(20, up = false))
-        assertEquals(25, lead.step(23, up = true))
-        assertEquals(20, lead.step(23, up = false))
-        assertEquals(1, lead.step(5, up = false))
-        assertEquals(5, lead.step(1, up = true))
+        assertEquals(21, lead.step(20, up = true))
+        assertEquals(19, lead.step(20, up = false))
+        assertEquals(1, lead.step(1, up = false))
         assertEquals(PunchClock.MAX_MINUTES, lead.step(PunchClock.MAX_MINUTES, up = true))
         assertEquals(0, PunchWatch.Field.OUT_DELAY.step(0, up = false))
     }

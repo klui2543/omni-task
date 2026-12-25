@@ -93,12 +93,9 @@ object PunchWatch {
 
         val range: IntRange get() = min..PunchClock.MAX_MINUTES
 
-        /** The next multiple of [STEP] up or down from [minutes], kept in [range]: what − and + do on the watch. */
-        fun step(minutes: Int, up: Boolean): Int =
-            (if (up) (minutes / STEP + 1) * STEP else ((minutes + STEP - 1) / STEP - 1) * STEP).coerceIn(range)
+        /** One minute up or down from [minutes], kept in [range]: what − and + and the bezel do on the watch. */
+        fun step(minutes: Int, up: Boolean): Int = (if (up) minutes + 1 else minutes - 1).coerceIn(range)
     }
-
-    const val STEP = 5
 
     /**
      * The phone's times as the watch shows them. [on]: the reminder is switched on there; [nightOn]: night rounds have

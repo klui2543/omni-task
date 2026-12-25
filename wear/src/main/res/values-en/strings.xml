@@ -31,7 +31,7 @@
     <string name="punch_minutes">%1$d min</string>
     <string name="punch_on_time">On time</string>
     <string name="punch_unit">min</string>
-    <string name="punch_bezel">Turn the bezel, by 5</string>
+    <string name="punch_bezel">Turn the bezel, by 1</string>
     <string name="punch_synced">Same as the phone</string>
     <string name="punch_waiting">Waiting for the phone</string>
 </resources>

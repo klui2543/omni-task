@@ -31,7 +31,7 @@
     <string name="punch_minutes">%1$d น.</string>
     <string name="punch_on_time">ตรงเวลา</string>
     <string name="punch_unit">นาที</string>
-    <string name="punch_bezel">หมุนขอบได้ ทีละ 5</string>
+    <string name="punch_bezel">หมุนขอบได้ ทีละ 1</string>
     <string name="punch_synced">ตรงกับมือถือ</string>
     <string name="punch_waiting">รอส่งถึงมือถือ</string>
 </resources>

@@ -12,7 +12,6 @@ import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,16 +69,13 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
     private var at by mutableStateOf<LocalDateTime?>(null)
-    private var editing by mutableStateOf<Draft?>(null)
     /** What keeps the reminder's screen from coming up; read again whenever the app comes back. */
     private var missing by mutableStateOf<Missing?>(null)
     /** Whether Android would still ask when the red line was tapped; a "no" said just now does not open settings. */
     private var couldExplain = false
     private var testAt by mutableStateOf<LocalDateTime?>(null)
-    /** The punch clock times, and where their setting is: the list, or the time being set. */
+    /** The punch clock times, for whether "เตือนทาบบัตร" shows. */
     private var punch by mutableStateOf(PunchWatch.Watch())
-    private var listing by mutableStateOf(false)
-    private var setting by mutableStateOf<Pair<PunchWatch.Field, Int>?>(null)
 
     // A plan from the phone while the app is open changes the times shown.
     private val punchKept = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> punch = PunchBell.watch(this) }
@@ -102,30 +98,12 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
         at = WakeAlarm.at(this)
-        setContent {
-            val draft = editing
-            val time = setting
-            if (time != null) {
-                BackHandler { setting = null }
-                PunchEditor(time.first, time.second, { setting = time.first to it }) {
-                    punch = PunchBell.change(this, time.first, time.second)
-                    setting = null
-                }
-            } else if (listing && punch.plan.times != null) {
-                BackHandler { listing = false }
-                PunchList(punch) { setting = it to (punch.minutes(it) ?: it.min) }
-            } else if (draft != null) {
-                BackHandler { editing = null }
-                Editor(draft, { editing = it }) {
-                    WakeAlarm.setOnWatch(this, draft.at)
-                    at = draft.at
-                    editing = null
-                }
-            } else {
-                Overview()
-            }
-        }
+        setContent { Overview() }
     }
+
+    private fun edit(draft: Draft) = startActivity(
+        Intent(this, WakeEditActivity::class.java).putExtra(EXTRA_AT, draft.at.toString()).putExtra(EXTRA_PICKED_DAY, draft.pickedDay),
+    )
 
     @Composable
     private fun Overview() {
@@ -145,12 +123,12 @@ class MainActivity : ComponentActivity() {
                 Label(
                     stringResource(R.string.set), Color.Black, 13, FontWeight.Medium,
                     Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(W.lime)
-                        .clickable { editing = Draft(WakeAlarm.next(LocalTime.of(6, 0)), pickedDay = false) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                        .clickable { edit(Draft(WakeAlarm.next(LocalTime.of(6, 0)), pickedDay = false)) }.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 if (fix != null) FixPill(fix)
                 if (punchSet) PunchPill()
             } else {
-                Column(Modifier.clickable { editing = Draft(time, pickedDay = time != WakeAlarm.next(time.toLocalTime())) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.clickable { edit(Draft(time, pickedDay = time != WakeAlarm.next(time.toLocalTime()))) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(stringResource(R.string.alarm_on, dayWord(time.toLocalDate())), W.text, 14, modifier = Modifier.padding(top = 6.dp))
                     Label(time.format(HM), W.text, 34, FontWeight.Medium)
                     Label(stringResource(R.string.rings_in, until(time)), W.muted, 12)
@@ -171,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun PunchPill() {
-        Box(Modifier.clickable { listing = true }) { Pill(stringResource(R.string.punch_open), W.blue) }
+        Box(Modifier.clickable { startActivity(Intent(this, PunchListActivity::class.java)) }) { Pill(stringResource(R.string.punch_open), W.blue) }
     }
 
     /** "จอเตือนไม่ขึ้น แตะเพื่อแก้" (owner's pick, 2026-12-24): the reminder would buzz with nothing on the screen. */
@@ -249,6 +227,73 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val ASK_FROM_LINE = 1
         val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    }
+}
+
+private const val EXTRA_AT = "at"
+private const val EXTRA_PICKED_DAY = "pickedDay"
+private const val EXTRA_FIELD = "field"
+
+// The screens below the first are activities of their own, so that the watch's swipe to dismiss goes back one screen
+// (owner, 2026-12-25); inside one activity it closed the whole app, past any back handler.
+
+/** The wake alarm's editor. */
+class WakeEditActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val at = intent.getStringExtra(EXTRA_AT)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return finish()
+        var draft by mutableStateOf(Draft(at, intent.getBooleanExtra(EXTRA_PICKED_DAY, false)))
+        setContent {
+            Editor(draft, { draft = it }) {
+                WakeAlarm.setOnWatch(this, draft.at)
+                finish()
+            }
+        }
+    }
+}
+
+/** The punch clock times; a plan from the phone while it is open changes them. */
+class PunchListActivity : ComponentActivity() {
+    private var punch by mutableStateOf(PunchWatch.Watch())
+    private val punchKept = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> read() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        read()
+        setContent {
+            PunchList(punch) { startActivity(Intent(this, PunchEditActivity::class.java).putExtra(EXTRA_FIELD, it.name)) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PunchBell.listen(this, punchKept)
+        read()
+    }
+
+    override fun onStop() {
+        PunchBell.unlisten(this, punchKept)
+        super.onStop()
+    }
+
+    private fun read() {
+        punch = PunchBell.watch(this)
+        if (punch.plan.times == null) finish()
+    }
+}
+
+/** One punch clock time being set; nothing is kept until "บันทึก". */
+class PunchEditActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val field = PunchWatch.Field.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_FIELD) } ?: return finish()
+        var minutes by mutableStateOf(PunchBell.watch(this).minutes(field) ?: return finish())
+        setContent {
+            PunchEditor(field, minutes, { minutes = it }) {
+                PunchBell.change(this, field, minutes)
+                finish()
+            }
+        }
     }
 }
 
@@ -366,7 +411,7 @@ private fun PunchList(watch: PunchWatch.Watch, onPick: (PunchWatch.Field) -> Uni
     }
 }
 
-/** One punch clock time: − and + (and the bezel) go by five. */
+/** One punch clock time: − and + (and the bezel) go by one minute; held, they keep going. */
 @Composable
 private fun PunchEditor(field: PunchWatch.Field, minutes: Int, onChange: (Int) -> Unit, onSave: () -> Unit) {
     val focus = remember { FocusRequester() }

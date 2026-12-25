@@ -34,6 +34,11 @@
             </intent-filter>
         </activity>
 
+        <!-- A screen each, so a swipe goes back one (MainActivity.kt). -->
+        <activity android:name=".WakeEditActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".PunchListActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".PunchEditActivity" android:exported="false" android:launchMode="singleTop" />
+
         <activity
             android:name=".RingActivity"
             android:theme="@style/Ring"
