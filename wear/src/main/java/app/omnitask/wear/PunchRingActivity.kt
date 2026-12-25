@@ -8,7 +8,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,6 +18,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,32 +129,36 @@ class PunchRingActivity : ComponentActivity() {
             return
         }
         Column(
-            Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp),
+            // Scrolls on a small watch, where the name takes two lines and the buttons still have to be reached.
+            Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // At the top (owner, 2026-12-24), on a round that has the day job.
-            if (item.block.hasJob) key(item.id) { OffButton { dayOff(item) } }
-            Label(hhmm(now.hour, now.minute), W.text, if (!item.block.hasJob) 32 else if (inReach) 26 else 20, FontWeight.Medium)
-            Label(PunchClock.title(item.kind, ask), W.text, 14)
+            // The layout is the owner's pick B, 2026-12-26: room for a long name, one big button, two small ones.
+            Label("${PunchClock.title(item.kind, ask)} ${hhmm(now.hour, now.minute)}", W.muted, 12)
             val work = item.now
             if (work == null) {
                 Label(PunchClock.mainLine(item.kind, item.block, now), Orange, 12)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // A long name is cut, never the hours.
-                    Label(work.name, Orange, 12, FontWeight.Medium, Modifier.weight(1f, fill = false), maxLines = 1)
-                    Label(work.hours, Orange, 12, FontWeight.Medium, maxLines = 1)
-                }
-                // How long is left, which the hours do not say.
+                // Without its hours, so that a long name can be read (owner, 2026-12-26).
+                Label(work.name, Orange, 15, FontWeight.Medium, maxLines = 2)
+                // When it starts and how long is left.
                 if (item.kind == PunchClock.Kind.IN) Label(PunchClock.mainLine(item.kind, item.block, now), W.muted, 10)
             }
             key(item.id) { HoldButton(PunchClock.doneLabel(ask)) { send(PunchService.ACTION_DONE, item.id) } }
             if (!inReach) Label(tr("ไม่ได้เชื่อมมือถือ จะส่งให้เมื่อเชื่อม", "Phone out of reach, sent when it is back"), W.muted, 10, modifier = Modifier.padding(top = 3.dp))
-            val later = PunchClock.laterLabel(ask, minutes)
+            val later = if (ask) PunchClock.laterLabel(true, minutes) else tr("เลื่อน $minutes น.", "Snooze $minutes m")
             val snooze = { send(PunchService.ACTION_SNOOZE, item.id) }
-            // Asked "did you punch in", the grey button says "ยังไม่ได้ทาบ" and is not held.
-            if (ask) Button(later, 12, W.raised, W.text, snooze) else key(item.id) { SnoozeButton(later, onTap = { picking = true }, onHeld = snooze) }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Held like every button here (owner, 2026-12-26). Asked "did you punch in", it says "ยังไม่ได้ทาบ" and a tap does nothing.
+                key(item.id) {
+                    if (ask) SnoozeButton(later, onTap = {}, onHeld = snooze)
+                    else SnoozeButton(later, onTap = { picking = true }, onHeld = snooze)
+                }
+                // On a round that has the day job.
+                if (item.block.hasJob) key(item.id) { OffButton { dayOff(item) } }
+            }
+            Label(tr("ทุกปุ่มกดค้าง 3 วิ", "Hold every button 3 s"), W.muted, 9, modifier = Modifier.padding(top = 4.dp))
         }
     }
 
@@ -176,7 +182,7 @@ class PunchRingActivity : ComponentActivity() {
             onHeld()
         }
         Column(
-            Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(W.raised)
+            Modifier.clip(RoundedCornerShape(50)).background(W.raised)
                 .drawBehind { drawRect(HeldGrey, size = Size(size.width * full, size.height)) }
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
@@ -198,11 +204,10 @@ class PunchRingActivity : ComponentActivity() {
                         if (up != null && up.uptimeMillis - down.uptimeMillis < TAP_MS) tap()
                     }
                 }
-                .padding(horizontal = 18.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Label(text, W.text, 12, FontWeight.Medium)
-            Label(PunchClock.holdToSnoozeHint(), W.muted, 10)
+            Label(text, W.text, 11, FontWeight.Medium)
         }
     }
 
@@ -246,7 +251,7 @@ class PunchRingActivity : ComponentActivity() {
             onDone()
         }
         Column(
-            Modifier.padding(top = 5.dp).clip(RoundedCornerShape(50)).background(OrangeDim)
+            Modifier.padding(top = 10.dp).width(160.dp).clip(RoundedCornerShape(50)).background(OrangeDim)
                 .drawBehind { drawRect(Orange, size = Size(size.width * full, size.height)) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -261,11 +266,10 @@ class PunchRingActivity : ComponentActivity() {
                         }
                     }
                 }
-                .padding(horizontal = 24.dp, vertical = 5.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Label(text, Color.White, 14, FontWeight.Medium)
-            Label(PunchClock.holdHint(), Color.White, 10)
+            Label(text, Color.White, 15, FontWeight.Medium)
         }
     }
 
@@ -296,7 +300,7 @@ class PunchRingActivity : ComponentActivity() {
         item.work.filter { it.isJob }.map { it.start.date },
     )
 
-    /** "กดค้าง วันนี้หยุด": outlined, filling grey while held, with the watch quiet, as [HoldButton] counts. */
+    /** "วันนี้หยุด": filling grey while held, with the watch quiet, as [HoldButton] counts. */
     @Composable
     private fun OffButton(onDone: () -> Unit) {
         var held by remember { mutableStateOf(false) }
@@ -313,7 +317,7 @@ class PunchRingActivity : ComponentActivity() {
             done()
         }
         Box(
-            Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(50)).border(1.dp, W.raised, RoundedCornerShape(50))
+            Modifier.clip(RoundedCornerShape(50)).background(W.raised)
                 .drawBehind { drawRect(HeldGrey, size = Size(size.width * full, size.height)) }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -328,8 +332,8 @@ class PunchRingActivity : ComponentActivity() {
                         }
                     }
                 }
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        ) { Label(PunchClock.offLabel(), W.text, 10, FontWeight.Medium) }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+        ) { Label(tr("วันนี้หยุด", "Day off"), W.muted, 11, FontWeight.Medium) }
     }
 
     /** After "วันนี้หยุด": says so, with the undo. It leaves by itself after half a minute, and on back. */

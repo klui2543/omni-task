@@ -688,7 +688,6 @@ object PunchClock {
     /** The orange button counts only after being held this long, so a sleepy tap does not. */
     const val HOLD_MS = 3000L
     fun holdHint(): String = tr("กดค้าง 3 วิ", "Hold 3 s")
-    fun holdToSnoozeHint(): String = tr("กดค้าง 3 วิ เลื่อน", "Hold 3 s to snooze")
 
     /** When the reminder of a round is over whatever happens: a punch in with the round, a punch out some hours after. */
     fun overAt(kind: Kind, block: Block): LocalDateTime = if (kind == Kind.IN) block.end else block.end.plusHours(LATE_OUT_HOURS)

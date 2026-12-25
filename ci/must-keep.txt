@@ -136,3 +136,7 @@
 หน้าปัดปฏิทิน: แตะเปิดจอหมุนเวลา | wear/src/main/java/app/omnitask/wear/face/DialPicture.kt | DialActivity::class.java
 หน้าปัดปฏิทิน: แตะกลาง 2 ครั้งสลับขาวดำ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | fun secondTap()
 หน้าปัดปฏิทิน: ปุ่มย้อนกลับมาตอนนี้ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | fun onBack(
+# Klui 26 ธ.ค. "the watch not ring, just vibrate": สวิตช์เสียงหน้าแรก Omni Watch และจอเตือนแบบ B ทุกปุ่มกดค้าง ชื่อเวรอ่านได้
+นาฬิกา: สวิตช์เสียงเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/MainActivity.kt | private fun SoundPill(
+นาฬิกา: เตือนทาบบัตรมีเสียงเมื่อเปิดสวิตช์ | wear/src/main/java/app/omnitask/wear/PunchService.kt | PunchSound.start(this)
+นาฬิกา: ชื่อเวรบนจอเตือนขึ้นได้ 2 บรรทัด | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | Label(work.name, Orange, 15, FontWeight.Medium, maxLines = 2)

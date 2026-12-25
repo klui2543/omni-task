@@ -47,4 +47,6 @@
     <string name="face_old_watch">This face needs Wear OS 6 or later</string>
     <string name="face_no_answer">The watch did not answer, close this and open it again</string>
     <string name="face_failed">Did not work: %1$s</string>
+    <string name="punch_sound_on">Punch sound: on</string>
+    <string name="punch_sound_off">Punch sound: off</string>
 </resources>

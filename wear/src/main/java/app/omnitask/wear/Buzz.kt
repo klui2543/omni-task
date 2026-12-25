@@ -58,6 +58,7 @@ object Buzz {
     @Synchronized
     fun hush(context: Context, hush: Boolean) {
         hushed = hush
+        PunchSound.hush(hush)
         if (hush) vibrator?.cancel() else again(context)
     }
 

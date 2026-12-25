@@ -30,8 +30,8 @@ import kotlinx.datetime.LocalDateTime
 enum class Missing { NOTIFICATIONS, CHANNEL, FULL_SCREEN }
 
 /**
- * Rings the punch clock reminder on the watch: buzzes with no sound, as the phone does, and opens [PunchRingActivity]
- * over the watch face, until a button is tapped here or on the phone, or [PunchWatch.RING_MINUTES] pass.
+ * Rings the punch clock reminder on the watch: buzzes, with the alarm sound too where [PunchSound] is on, and opens
+ * [PunchRingActivity] over the watch face, until a button is tapped here or on the phone, or [PunchWatch.RING_MINUTES] pass.
  */
 class PunchService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -75,6 +75,8 @@ class PunchService : Service() {
         quiet()
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:punch").apply { acquire(RING_MS + 60_000L) }
         Buzz.start(this, this, pastScreenOff = true)
+        // The wake alarm already sounds the same.
+        if (!RingService.ringing.value) PunchSound.start(this)
         handler.postDelayed(::end, RING_MS)
         handler.postDelayed(::lightUp, LIGHT_AFTER_MS)
     }
@@ -159,6 +161,7 @@ class PunchService : Service() {
     private fun quiet() {
         handler.removeCallbacksAndMessages(null)
         Buzz.stop(this, this)
+        PunchSound.stop()
         wake?.takeIf { it.isHeld }?.release()
         wake = null
         light?.takeIf { it.isHeld }?.release()
@@ -223,7 +226,7 @@ class PunchService : Service() {
 
         private fun ensureChannel(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, tr("ทาบบัตร", "Punch clock"), NotificationManager.IMPORTANCE_HIGH).apply {
-                // The service buzzes itself; the channel stays silent so the two don't double.
+                // The service buzzes and sounds itself; the channel stays silent so the two don't double.
                 setSound(null, null)
                 enableVibration(false)
             },
