@@ -11,8 +11,8 @@ import android.text.TextUtils
 import java.util.Locale
 
 /**
- * One event over the whole screen: a ring that empties with the time left, the countdown, its name and times,
- * and what comes after it. Drawn on the same 450 by 450 canvas as [Dial].
+ * One event over the whole screen: a ring that empties with the time left, the countdown, its name, times and
+ * place, and what comes after it. Drawn on the same 450 by 450 canvas as [Dial].
  */
 object Detail {
     private const val C = Dial.SIZE / 2
@@ -58,6 +58,7 @@ object Detail {
         if (long) canvas.words(event.title, 206f, WIDE, name.apply { textSize = 28f }, 2) else canvas.drawText(event.title, C, 248f, name)
         val down = if (long) 19f else 0f
         canvas.line(times(event), 287f + down, 27f, 1f, WIDE)
+        canvas.line(event.place, 321f + down, 22f, .7f, 310f)
         if (after != null) canvas.line(next(event, after), 374f, 20f, .7f, 240f)
     }
 

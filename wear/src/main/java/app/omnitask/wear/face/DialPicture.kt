@@ -25,6 +25,7 @@ import app.omnitask.wear.R
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,7 +43,7 @@ abstract class DialPicture(private val copies: Int) : SuspendingTimelineComplica
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline = withContext(Dispatchers.Default) {
         val asked = SystemClock.elapsedRealtime()
         val zone = ZoneId.systemDefault()
-        val now = LocalDateTime.now().withSecond(0).withNano(0)
+        val now = ZonedDateTime.now(zone).withSecond(0).withNano(0)
         val first = now.minusMinutes(now.minute % STEP)
         val context = this@DialPicture
         val book = DialStore.book(context)
@@ -56,17 +57,19 @@ abstract class DialPicture(private val copies: Int) : SuspendingTimelineComplica
         for (i in 0 until if (hurried) FEW else MOST) {
             // The watch gives up on an answer after about 20 seconds, so a slow moment sends fewer pictures, not none.
             if (entries.isNotEmpty() && SystemClock.elapsedRealtime() - asked > ENOUGH_MS) break
+            // Real minutes, not clock ones: a clock that moves for summer time must not end a picture before it starts.
             val start = first.plusMinutes(i * STEP)
-            val picture = shared(DialBook.minuteOf(start), book, look)
+            val picture = shared(DialBook.minuteOf(start.toLocalDateTime()), book, look)
             // One answer has to fit in one message between apps, which holds a little under 1 MB.
             if (entries.isNotEmpty() && bytes + picture.size * copies > ROOM) break
             bytes += picture.size * copies
-            entries += TimelineEntry(TimeInterval(start.atZone(zone).toInstant(), start.plusMinutes(STEP).atZone(zone).toInstant()), wrap(icon(picture), tap))
+            entries += TimelineEntry(TimeInterval(start.toInstant(), start.plusMinutes(STEP).toInstant()), wrap(icon(picture), tap))
             last = picture
         }
         Log.i(TAG, "${context.javaClass.simpleName}: ${entries.size} pictures, $bytes bytes, from $first, took ${SystemClock.elapsedRealtime() - asked} ms")
         if (hurried) main.postDelayed({ DialStore.redraw(applicationContext, context.javaClass) }, REST_MS)
-        main.postDelayed({ onSent?.invoke() }, SHOWN_MS)
+        // Not for an answer that was begun before the colours were switched.
+        if (look.mono == DialStore.mono(context)) main.postDelayed({ onSent?.invoke() }, SHOWN_MS)
         // The fallback must be its own object: one that is also in the list would contain itself when it is sent.
         ComplicationDataTimeline(wrap(icon(checkNotNull(last)), tap), entries)
     }

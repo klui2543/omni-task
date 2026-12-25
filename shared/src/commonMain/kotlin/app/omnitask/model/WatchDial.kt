@@ -23,12 +23,15 @@ object WatchDial {
     const val DAYS_BACK = 7
     const val DAYS_AHEAD = 31
 
+    /** Longer than one line on the watch; an address pasted whole would only fill the message. */
+    private const val PLACE = 60
+
     /**
      * Something with a time, as epoch milliseconds, so a change of time zone moves it on the watch as on the phone.
-     * [end] equals [start] for a [task], which has a time but no length. [color] is ARGB, or null when unknown.
+     * [end] equals [start] for a [task], which has a time but no length. [place] shows with the countdown. [color] is ARGB, or null when unknown.
      */
     @Serializable
-    data class Timed(val title: String, val start: Long, val end: Long, val color: Int? = null, val task: Boolean = false)
+    data class Timed(val title: String, val start: Long, val end: Long, val color: Int? = null, val task: Boolean = false, val place: String = "")
 
     /** An all-day event from its [first] day to its [last], both included, as days since 1970. */
     @Serializable
@@ -52,12 +55,12 @@ object WatchDial {
      * The [events] and the open [tasks] with a time, from day [from] up to but not on [until]. A task without a time is not
      * on the dial. [millis] turns the phone's clock time into epoch milliseconds.
      */
-    fun plan(events: List<CalendarEvent>, tasks: List<Task>, from: LocalDate, until: LocalDate, millis: (LocalDateTime) -> Long, color: (CalendarEvent) -> Int?): Plan {
+    fun plan(events: List<CalendarEvent>, tasks: List<Task>, from: LocalDate, until: LocalDate, millis: (LocalDateTime) -> Long, place: (CalendarEvent) -> String = { "" }, color: (CalendarEvent) -> Int?): Plan {
         val (whole, timed) = events.partition { it.allDay }
         val reminders = tasks.filter { it.isOpen }.mapNotNull { t -> t.reminderAt?.takeIf { it.date >= from && it.date < until }?.let { t.title to it } }.distinct()
         return Plan(
             from.toEpochDays(), until.toEpochDays(),
-            (timed.map { Timed(it.title.trim(), millis(it.begin), maxOf(millis(it.begin), millis(it.end)), color(it)) } +
+            (timed.map { Timed(it.title.trim(), millis(it.begin), maxOf(millis(it.begin), millis(it.end)), color(it), place = place(it).take(PLACE)) } +
                 reminders.map { (title, at) -> Timed(title.trim(), millis(at), millis(at), task = true) })
                 .sortedWith(compareBy({ it.start }, { it.end }, { it.title })),
             whole.map {

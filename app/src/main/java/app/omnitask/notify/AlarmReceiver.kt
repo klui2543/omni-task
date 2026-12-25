@@ -82,6 +82,11 @@ class AlarmReceiver : BroadcastReceiver() {
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
+        // On the quiet rescans the watch's calendar face is told before the phone may put Omni to sleep again.
+        if (intent.action == ACTION_ALARM && intent.getStringExtra(Scheduler.EXTRA_KIND) == AlarmKind.RESCAN.name) {
+            runCatching { runBlocking { withTimeoutOrNull(RUN_LOG_MS) { DialToWatch.send(context) } ?: android.util.Log.w("AlarmReceiver", "calendar face: out of time") } }
+                .onFailure { android.util.Log.w("AlarmReceiver", "calendar face not told", it) }
+        }
         // The quiet rescans also read the watch's runs into the run note: last, and for seconds only, since the next
         // alarm or button waits for this one to finish.
         if (intent.action == ACTION_ALARM && intent.getStringExtra(Scheduler.EXTRA_KIND) == AlarmKind.RESCAN.name) {

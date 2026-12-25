@@ -325,20 +325,23 @@ object CalendarReader {
         return CalendarEvent.distinct(out)
     }
 
-    /** The colour Google Calendar shows each event in between [from] and [to] in, by event id; empty when the phone does not say. */
-    fun colors(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Int> {
+    /** What the lists do not show of an event: the colour Google Calendar gives it, and where it is. */
+    class Look(val color: Int?, val place: String)
+
+    /** The [Look] of each event between [from] and [to], by event id; empty when the phone does not say. */
+    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Look> {
         if (!hasPermission(context)) return emptyMap()
         val zone = ZoneId.systemDefault()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, from.atZone(zone).toInstant().toEpochMilli())
             ContentUris.appendId(it, to.atZone(zone).toInstant().toEpochMilli())
         }.build()
-        val out = HashMap<Long, Int>()
+        val out = HashMap<Long, Look>()
         runCatching {
-            context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR), null, null, null)?.use { c ->
-                while (c.moveToNext()) if (!c.isNull(1)) out[c.getLong(0)] = c.getInt(1) or 0xFF000000.toInt()
+            context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.EVENT_LOCATION), null, null, null)?.use { c ->
+                while (c.moveToNext()) out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim())
             }
-        }.onFailure { android.util.Log.w("CalendarReader", "event colours unreadable", it) }
+        }.onFailure { android.util.Log.w("CalendarReader", "event colours and places unreadable", it) }
         return out
     }
 

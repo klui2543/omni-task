@@ -52,14 +52,15 @@ w('''    <PartDraw x="0" y="0" width="450" height="450" name="bare_ring">
 slot(1, "small_picture", "SMALL_IMAGE", "SmallPicture", image("SMALL_IMAGE", 255, 0) + "\n        " + image("SMALL_IMAGE_AMBIENT", 0, 255))
 slot(2, "big_picture", "PHOTO_IMAGE", "BigPicture", image("PHOTO_IMAGE", 255, 255))
 
-# The hands start outside the hub (radius 74.5), which is in the picture. Round ends reach half a width further.
+# The hands start outside the hub (radius 74.5), which is in the picture. On a day with all-day events the picture is
+# drawn at .957 to make room for their tabs, which a face cannot know, so the lengths here fit both. Round ends reach half a width further.
 ROUND = ' cap="ROUND"'
-hand("minute", "[MINUTE] * 6", line(100, 75, RED, 5), line(180.5, 90, RED, 5, ROUND))
+hand("minute", "[MINUTE] * 6", line(100, 72, RED, 5), line(177.5, 90, RED, 5, ROUND))
 # The hour hand goes round twice a day.
 hand("hour", "(([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5",
      line(203, 144, "#66FF1F4B", 10, ' dashIntervals="3.5 3.5" dashPhase="0"'),
-     line(100, 75, RED, 10.5), line(137.75, 90, RED, 10.5, ROUND))
-hand("second", "[SECOND] * 6", line(200.5, 178.5, RED, 5, ROUND))
+     line(100, 72, RED, 10.5), line(137.75, 90, RED, 10.5, ROUND))
+hand("second", "[SECOND] * 6", line(197.5, 176.5, RED, 5, ROUND))
 w('''    <DigitalClock x="170" y="201" width="110" height="34">
       <TimeText x="0" y="0" width="110" height="34" format="hh:mm" hourFormat="24" align="CENTER">
         <Font family="SYNC_TO_DEVICE" size="28" weight="BOLD" color="#FFFFFFFF" />

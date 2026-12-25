@@ -25,15 +25,15 @@
     <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="minute">
       <Transform target="angle" value="[MINUTE] * 6" />
       <PartDraw x="0" y="0" width="450" height="450">
-        <Line startX="225" startY="125" endX="225" endY="150"><Stroke color="#FFFF1F4B" thickness="5" /></Line>
-        <Line startX="225" startY="44.5" endX="225" endY="135"><Stroke color="#FFFF1F4B" thickness="5" cap="ROUND" /></Line>
+        <Line startX="225" startY="125" endX="225" endY="153"><Stroke color="#FFFF1F4B" thickness="5" /></Line>
+        <Line startX="225" startY="47.5" endX="225" endY="135"><Stroke color="#FFFF1F4B" thickness="5" cap="ROUND" /></Line>
       </PartDraw>
     </Group>
     <Group x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5" name="hour">
       <Transform target="angle" value="(([HOUR_0_23] % 12) * 60 + [MINUTE]) * 0.5" />
       <PartDraw x="0" y="0" width="450" height="450">
         <Line startX="225" startY="22" endX="225" endY="81"><Stroke color="#66FF1F4B" thickness="10" dashIntervals="3.5 3.5" dashPhase="0" /></Line>
-        <Line startX="225" startY="125" endX="225" endY="150"><Stroke color="#FFFF1F4B" thickness="10.5" /></Line>
+        <Line startX="225" startY="125" endX="225" endY="153"><Stroke color="#FFFF1F4B" thickness="10.5" /></Line>
         <Line startX="225" startY="87.25" endX="225" endY="135"><Stroke color="#FFFF1F4B" thickness="10.5" cap="ROUND" /></Line>
       </PartDraw>
     </Group>
@@ -41,7 +41,7 @@
       <Transform target="angle" value="[SECOND] * 6" />
       <Variant mode="AMBIENT" target="alpha" value="0" />
       <PartDraw x="0" y="0" width="450" height="450">
-        <Line startX="225" startY="24.5" endX="225" endY="46.5"><Stroke color="#FFFF1F4B" thickness="5" cap="ROUND" /></Line>
+        <Line startX="225" startY="27.5" endX="225" endY="48.5"><Stroke color="#FFFF1F4B" thickness="5" cap="ROUND" /></Line>
       </PartDraw>
     </Group>
     <DigitalClock x="170" y="201" width="110" height="34">

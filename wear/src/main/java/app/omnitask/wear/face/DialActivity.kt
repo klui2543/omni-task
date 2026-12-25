@@ -36,6 +36,9 @@ class DialActivity : Activity() {
     private var opened = 0L
     private val leave = Runnable { finish() }
 
+    /** What [DialPicture.onSent] is set to while this screen waits; the screen after it may wait as well. */
+    private val sent = { finish() }
+
     /** In Standby the watch keeps an app on screen without stopping it, so this has to notice the screen going off. */
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -74,14 +77,14 @@ class DialActivity : Activity() {
         DialStore.setMono(this, mono)
         if (!andBack) return
         // Until the face has its new picture this screen covers the old one.
-        DialPicture.onSent = { finish() }
+        DialPicture.onSent = sent
         dial.removeCallbacks(leave)
         dial.postDelayed(leave, NO_ANSWER_MS)
     }
 
     /** The owner started to turn the dial, so it stays. */
     private fun stay() {
-        DialPicture.onSent = null
+        if (DialPicture.onSent === sent) DialPicture.onSent = null
         dial.removeCallbacks(leave)
     }
 
@@ -207,7 +210,7 @@ class DialView(
     private fun describe() {
         contentDescription = open?.let {
             val status = Detail.status(it, now)
-            listOf(it.title, Detail.times(it), "${status.words} ${status.time}").joinToString(", ")
+            listOf(it.title, Detail.times(it), it.place, "${status.words} ${status.time}").filter(String::isNotEmpty).joinToString(", ")
         } ?: "${Dial.day(shown)} ${Dial.clock(shown)}"
     }
 

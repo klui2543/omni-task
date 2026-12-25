@@ -102,7 +102,14 @@ object Scheduler {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
         // Tasks in parked project branches stay quiet: no alarms, not in the widgets.
         val parked = app.omnitask.model.Branches.parse(prefs(context).getStringSet("branchStates", emptySet()).orEmpty())
-        return VaultRepository(context).loadTasks(vault, BACKGROUND_FRESH_MS).filterNot { app.omnitask.model.Branches.isParked(it, parked) }
+        return loaded(context, vault).filterNot { app.omnitask.model.Branches.isParked(it, parked) }
+    }
+
+    private fun loaded(context: Context, vault: Uri): List<Task> {
+        val all = VaultRepository(context).load(vault, BACKGROUND_FRESH_MS)
+        // Not one note: the folder did not answer, rather than being empty.
+        check(all.notePaths.isNotEmpty()) { "no notes in the vault" }
+        return all.tasks.filter { it.list == null }
     }
 
     /** One vault file's text by its path, for the lock card's Monday look ahead; null when there is no vault or no such file. */

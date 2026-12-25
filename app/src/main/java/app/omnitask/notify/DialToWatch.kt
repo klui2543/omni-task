@@ -14,7 +14,15 @@ import com.google.android.gms.wearable.Wearable
 import java.io.ByteArrayOutputStream
 import java.time.ZoneId
 import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -29,30 +37,50 @@ object DialToWatch {
 
     /** Wear OS takes 100 KB in one item; the rest is room for its own words. */
     private const val MOST_BYTES = 90_000
+    private const val SETTLE_MS = 1_500L
 
-    suspend fun send(context: Context) = withContext(Dispatchers.IO) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var waiting: Job? = null
+
+    /** One at a time, so that a slow reading never lands on top of a newer one. */
+    private val turn = Mutex()
+
+    /** Sends a moment from now, once for several calls: nobody who redraws the widgets waits for the watch. */
+    @Synchronized
+    fun soon(context: Context) {
+        waiting?.cancel()
+        waiting = scope.launch {
+            delay(SETTLE_MS)
+            withContext(NonCancellable) { send(context.applicationContext) }
+        }
+    }
+
+    /** Sends now, for work in the background that ends with its caller. */
+    suspend fun send(context: Context) = withContext(Dispatchers.IO) { turn.withLock { read(context) } }
+
+    private fun read(context: Context) {
         Lang.load(context)
         CalendarStyles.load(context)
         // When the calendar or the vault cannot be read, the watch keeps what it has: an empty dial would say "free".
-        val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return@withContext
+        val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return
         runCatching {
             val request = PutDataMapRequest.create(WatchDial.PATH).apply { dataMap.putByteArray(WatchDial.KEY, packed(plan, ::startOfDay)) }.asPutDataRequest().setUrgent()
             Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the schedule did not go to the watch", it) }
         }.onFailure { Log.w(TAG, "this phone cannot send to a watch", it) }
-        Unit
     }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private fun startOfDay(day: Int) = millis(LocalDate.fromEpochDays(day).atStartOfDay())
 
     private fun plan(context: Context): WatchDial.Plan {
+        check(CalendarReader.hasPermission(context)) { "no permission to read the calendar" }
         val today = LocalDate.now()
         val from = today.minusDays(WatchDial.DAYS_BACK.toLong())
         val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
         val events = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
-        val colors = CalendarReader.colors(context, from.atStartOfDay(), until.atStartOfDay())
+        val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
         // The event's own colour, as in Google Calendar; one the phone does not have takes the colour picked in Omni.
-        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis) { colors[it.id] ?: calendarArgb(it.calendarId) }
+        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { looks[it.id]?.color ?: calendarArgb(it.calendarId) }
     }
 
     /** [plan] as it is sent, with fewer days ahead while it is over [most] bytes. */

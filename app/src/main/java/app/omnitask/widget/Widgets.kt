@@ -107,7 +107,7 @@ object OmniWidgets {
         // The lock-screen card follows the same refreshes (it does nothing with its switch off).
         runCatching { LockCardNotifier.refresh(context) }
         // And the calendar face on the watch.
-        runCatching { DialToWatch.send(context) }
+        DialToWatch.soon(context)
     }
 }
 

@@ -123,18 +123,20 @@ object Dial {
         init {
             val seen = book?.between(from, end).orEmpty()
             val left = ArrayList<Event>()
-            val taken = arrayOfNulls<Event>(2)
+            val lanes = List(2) { ArrayList<Event>() }
             val wide = seen.filter { !it.isLine && it.end > from + 6 && it.start < end - 10 }
-            slices = wide.mapNotNull { e ->
-                if (wide.none { it !== e && it.start < e.end && e.start < it.end }) return@mapNotNull Slice(e, max(e.start, from), min(e.end, end), null)
-                val lane = taken.indexOfFirst { it == null || it.end <= e.start }
+            // What is over gives its lane to what is running or still to come.
+            slices = wide.sortedBy { it.end <= shown }.mapNotNull { e ->
+                fun meets(o: Event) = o !== e && o.start < e.end && e.start < o.end
+                if (wide.none(::meets)) return@mapNotNull Slice(e, max(e.start, from), min(e.end, end), null)
+                val lane = lanes.indexOfFirst { it.none(::meets) }
                 if (lane < 0) { left += e; return@mapNotNull null }
-                taken[lane] = e
+                lanes[lane] += e
                 Slice(e, max(e.start, from), min(e.end, end), lane)
             }
-            hidden = left
+            hidden = left.sortedBy { it.start }
             lines = seen.filter { it.isLine && middle(it) in from + 13..end - 16 }
-            next = book?.events?.firstOrNull { it.start > shown }
+            next = book?.events?.firstOrNull { it.start > shown && !it.task }
             val day = Math.floorDiv(shown, 1440L)
             tabs = book?.wholeDays.orEmpty().filter { day in it.first..it.last }.take(MOST_TABS)
             scale = if (tabs.isEmpty()) 1f else WITH_TABS
@@ -272,12 +274,12 @@ object Dial {
         along(cut(text, room, paint), r, deg, paint)
     }
 
-    /** Moves the canvas so that text drawn at 0, 0 is centred on a ray, never upside down. */
-    private inline fun Canvas.onRay(r: Float, deg: Float, draw: Canvas.() -> Unit) {
+    /** Moves the canvas so that text drawn at 0, 0 is centred on a ray, never upside down. [sixUp]: which way it reads at 6 and 12 o'clock. */
+    private inline fun Canvas.onRay(r: Float, deg: Float, sixUp: Boolean = true, draw: Canvas.() -> Unit) {
         val mid = mod(deg, 360f)
         save()
         translate(x(r, mid), y(r, mid))
-        rotate(mid - 90 + if (mid >= 180 || mid < 2) 180 else 0)
+        rotate(mid - 90 + if (mid > 180 || (sixUp && (mid == 180f || mid < 2))) 180 else 0)
         draw()
         restore()
     }
@@ -400,7 +402,7 @@ object Dial {
         val count = lines.size
         val half = lines.maxOf(paint::measureText) / 2
         val r = min(far(count, size) - half, max(near(count, size) + half, 136f))
-        canvas.onRay(r, deg) { lines.forEachIndexed { i, line -> drawText(line, 0f, size * (.3f + (i - (count - 1) / 2f) * 1.2f), paint) } }
+        canvas.onRay(r, deg, sixUp = false) { lines.forEachIndexed { i, line -> drawText(line, 0f, size * (.3f + (i - (count - 1) / 2f) * 1.2f), paint) } }
     }
 
     /** A third event at the same time has no lane left: a mark says there is more. A tap on either of the two and the bezel lead to it. */
@@ -424,8 +426,10 @@ object Dial {
         fun over(e: Event) = max(e.end, e.start + 1) <= scene.shown
         fun color(e: Event) = when {
             !mono -> if (e.task) TASK else e.tone
+            e.task -> 0xFFD0D0D0.toInt()
             scene.running(e) -> 0xFFEDEDED.toInt()
-            else -> 0xFFD0D0D0.toInt()
+            e.start == scene.next?.start -> 0xFFB5B5B5.toInt()
+            else -> 0xFF7A7A7A.toInt()
         }.let { if (over(e)) it and 0x73FFFFFF else it }
 
         val named = group.firstOrNull { !over(it) } ?: group.first()
@@ -510,7 +514,7 @@ object Dial {
             skip = wide(word) + 9
         }
         canvas.arc(60f, from + skip, (if (whole) 360f else (stop - start) * .5f) - skip, Color.WHITE, 8.5f)
-        if (!whole || day != today) notch(from)
+        if (!whole || day == today) notch(from)
         if (stop < scene.end) {
             notch(0f)
             val word = word(day + 1 - today)

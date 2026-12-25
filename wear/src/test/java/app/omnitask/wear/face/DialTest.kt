@@ -87,8 +87,8 @@ class DialTest {
         save("p2", at(1, 158), book(listOf(event(3, "I-19 รอบ", 990, 1290, blue))), at(3, 901), turning)
         save("work", at(0, 625), week)
         save("work-mono", at(0, 625), week, look = Dial.Look(mono = true, battery = 64))
-        save("overlap", at(0, 625), week, at(2, 720), turning)
-        save("monday", at(0, 625), week, at(3, 600), turning)
+        save("overlap", at(0, 625), week, at(2, 750), turning)
+        save("monday", at(0, 625), week, at(3, 901), turning)
         save("none", at(0, 625), null)
     }
 
@@ -144,6 +144,12 @@ class DialTest {
         // Two at the same time: the earlier one is the outer half.
         assertEquals("นัดเพื่อน", found(870, 190f, week, at(2, 720)))
         assertEquals("ซักผ้า", found(870, 100f, week, at(2, 720)))
+    }
+
+    @Test fun whatIsOverDoesNotHideWhatIsRunning() {
+        val b = book(listOf(event(0, "เวร", 480, 960, blue), event(0, "จบแล้ว", 600, 690, purple), event(0, "กำลังทำ", 630, 720, green)))
+        assertEquals("จบแล้ว", found(660, 100f, b, at(0, 620)))
+        assertEquals("กำลังทำ", found(660, 100f, b, at(0, 700)))
     }
 
     @Test fun theBezelGoesOverEveryEventTwinsToo() {
@@ -304,7 +310,7 @@ class DialTest {
     private fun plan(day: LocalDate, zone: ZoneId): WatchDial.Plan {
         fun ms(h: Int) = LocalDateTime.of(day, java.time.LocalTime.of(h, 0)).atZone(zone).toInstant().toEpochMilli()
         val d = day.toEpochDay().toInt()
-        return WatchDial.Plan(d - 7, d + 31, listOf(WatchDial.Timed("ประชุม", ms(9), ms(10), blue), WatchDial.Timed("กินยา", ms(12), ms(12), task = true)), listOf(WatchDial.AllDay("หยุด", d, d, green)))
+        return WatchDial.Plan(d - 7, d + 31, listOf(WatchDial.Timed("ประชุม", ms(9), ms(10), blue, place = "ห้อง 2"), WatchDial.Timed("กินยา", ms(12), ms(12), task = true)), listOf(WatchDial.AllDay("หยุด", d, d, green)))
     }
 
     @Test fun whatThePhoneSentIsKeptAndReadOnThisClock() {
@@ -313,7 +319,7 @@ class DialTest {
         DialStore.keep(context, zip(plan(day, ZoneId.systemDefault())))
         val book = DialStore.book(context)!!
         assertSame("read once", book, DialStore.book(context))
-        assertEquals(listOf(Event("ประชุม", at(0, 540), at(0, 600), blue), task(0, "กินยา", 720)), book.events)
+        assertEquals(listOf(Event("ประชุม", at(0, 540), at(0, 600), blue, place = "ห้อง 2"), task(0, "กินยา", 720)), book.events)
         assertEquals(listOf(WholeDay("หยุด", friday, friday, green)), book.wholeDays)
         // Two hours east the same meeting is at 11, and the day off stays on its day.
         val here = ZoneId.of("Asia/Bangkok")

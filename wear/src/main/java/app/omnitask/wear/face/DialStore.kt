@@ -46,7 +46,8 @@ object DialStore {
     fun fromPhone(context: Context, map: DataMap) {
         val bytes = map.getByteArray(WatchDial.KEY)
         if (bytes == null || runCatching { plan(bytes) }.getOrNull() == null) return run { Log.e(TAG, "a schedule from the phone cannot be read (${bytes?.size} bytes)") }
-        keep(context, bytes)
+        // The listener also brings the alarms, which a full disk here must not take down with it.
+        runCatching { keep(context, bytes) }.onFailure { return run { Log.e(TAG, "the schedule could not be kept", it) } }
         redraw(context)
     }
 

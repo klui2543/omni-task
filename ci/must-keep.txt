@@ -131,7 +131,7 @@
 ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร มือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | OffPill(onHold) { onDayOff(pieces) }
 ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร นาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | OffButton { dayOff(item) }
 # Klui 26 ธ.ค. "do the real watch face" และ "to activate monochrome mode double tab the center, 1 tap for the time scrolling"
-หน้าปัดปฏิทิน: มือถือส่งตารางไปนาฬิกา | app/src/main/java/app/omnitask/widget/Widgets.kt | DialToWatch.send(context)
+หน้าปัดปฏิทิน: มือถือส่งตารางไปนาฬิกา | app/src/main/java/app/omnitask/widget/Widgets.kt | DialToWatch.soon(context)
 หน้าปัดปฏิทิน: นาฬิการับตาราง | wear/src/main/java/app/omnitask/wear/WakeListener.kt | DialStore.fromPhone(
 หน้าปัดปฏิทิน: แตะเปิดจอหมุนเวลา | wear/src/main/java/app/omnitask/wear/face/DialPicture.kt | DialActivity::class.java
 หน้าปัดปฏิทิน: แตะกลาง 2 ครั้งสลับขาวดำ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | fun secondTap()

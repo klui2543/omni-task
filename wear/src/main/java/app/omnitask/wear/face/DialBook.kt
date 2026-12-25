@@ -8,7 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** One thing on the dial. Times are minutes since 1970 on the watch's own clock, so days join up without a gap. */
-data class Event(val title: String, val start: Long, val end: Long, val color: Int, val task: Boolean = false) {
+data class Event(val title: String, val start: Long, val end: Long, val color: Int, val task: Boolean = false, val place: String = "") {
     /** [color] as it is drawn: dark enough for white words on it. */
     val tone: Int by lazy { readable(color) }
 
@@ -68,7 +68,7 @@ class DialBook(val from: Long, val until: Long, events: List<Event>, val wholeDa
             fun minute(ms: Long) = minuteOf(LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), zone))
             return DialBook(
                 plan.from * DAY, plan.until * DAY,
-                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), if (it.task) Dial.TASK else it.color ?: UNKNOWN, it.task) },
+                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), if (it.task) Dial.TASK else it.color ?: UNKNOWN, it.task, it.place) },
                 plan.allDay.map { WholeDay(it.title, it.first.toLong(), it.last.toLong(), it.color ?: UNKNOWN) },
             )
         }
