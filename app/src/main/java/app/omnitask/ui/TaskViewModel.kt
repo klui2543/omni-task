@@ -108,6 +108,7 @@ import app.omnitask.model.SecretaryAsk
 import app.omnitask.model.tr
 import app.omnitask.notify.NotifySettings
 import app.omnitask.notify.PunchStore
+import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.widget.CalendarPrint
 import app.omnitask.widget.OmniWidgets
@@ -534,6 +535,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     // Any settings change is copied to the vault file a moment later, batching quick taps into one write.
     private var saveJob: Job? = null
+    /** A punch clock time set on the watch: the settings here must show it, and not save the old one back. */
+    private var punchFromWatch: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         // A wake time set on the watch lands here from WatchListener.
         if (key in WATCH_KEYS) {
@@ -562,6 +566,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     init {
         readAiKey()
         prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+        punchFromWatch = PunchStore.watchTimes(getApplication()) {
+            _state.update { it.copy(notify = Scheduler.loadSettings(getApplication())) }
+        }
         runCatching { getApplication<Application>().contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, calendarObserver) }
     }
 
@@ -1572,6 +1579,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        punchFromWatch?.let { PunchStore.stopWatching(getApplication(), it) }
         getApplication<Application>().contentResolver.unregisterContentObserver(calendarObserver)
     }
 

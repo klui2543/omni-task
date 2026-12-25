@@ -19,6 +19,7 @@
 เตือนทาบบัตร: ปุ่มลองเตือนตอนนี้ | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | ลองเตือนตอนนี้
 เตือนทาบบัตร: ฟังก์ชันลองเตือน | app/src/main/java/app/omnitask/notify/Scheduler.kt | fun punchTest(
 เตือนทาบบัตร: ตั้งเวลาเตือนจริง | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | fun testId(
+เตือนทาบบัตร: ตั้งนาทีเตือนจากนาฬิกา | wear/src/main/java/app/omnitask/wear/MainActivity.kt | fun PunchEditor(
 เตือนทาบบัตร: ตรรกะรอบเวรในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | PunchClock
 
 # วิดเจ็ต (ตัวรับในแมนิเฟสต์ ถ้าหายแปลว่าวิดเจ็ตนั้นเพิ่มลงหน้าจอไม่ได้)

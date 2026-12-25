@@ -33,6 +33,7 @@ object W {
     val lime = Color(0xFFA6D96A)
     val red = Color(0xFFE06C6C)
     val raised = Color(0xFF2F2F33)
+    val blue = Color(0xFF8FB8FF)
 }
 
 @Composable

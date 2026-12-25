@@ -3,6 +3,7 @@ package app.omnitask.wear
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -18,21 +19,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +53,7 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.omnitask.model.PunchWatch
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import java.time.LocalDate
@@ -68,6 +76,24 @@ class MainActivity : ComponentActivity() {
     /** Whether Android would still ask when the red line was tapped; a "no" said just now does not open settings. */
     private var couldExplain = false
     private var testAt by mutableStateOf<LocalDateTime?>(null)
+    /** The punch clock times, and where their setting is: the list, or the time being set. */
+    private var punch by mutableStateOf(PunchWatch.Watch())
+    private var listing by mutableStateOf(false)
+    private var setting by mutableStateOf<Pair<PunchWatch.Field, Int>?>(null)
+
+    // A plan from the phone while the app is open changes the times shown.
+    private val punchKept = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> punch = PunchBell.watch(this) }
+
+    override fun onStart() {
+        super.onStart()
+        PunchBell.listen(this, punchKept)
+        punch = PunchBell.watch(this)
+    }
+
+    override fun onStop() {
+        PunchBell.unlisten(this, punchKept)
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +104,17 @@ class MainActivity : ComponentActivity() {
         at = WakeAlarm.at(this)
         setContent {
             val draft = editing
-            if (draft != null) {
+            val time = setting
+            if (time != null) {
+                BackHandler { setting = null }
+                PunchEditor(time.first, time.second, { setting = time.first to it }) {
+                    punch = PunchBell.change(this, time.first, time.second)
+                    setting = null
+                }
+            } else if (listing && punch.plan.times != null) {
+                BackHandler { listing = false }
+                PunchList(punch) { setting = it to (punch.minutes(it) ?: it.min) }
+            } else if (draft != null) {
                 BackHandler { editing = null }
                 Editor(draft, { editing = it }) {
                     WakeAlarm.setOnWatch(this, draft.at)
@@ -94,7 +130,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Overview() {
         Column(
-            Modifier.fillMaxSize().background(Color.Black).padding(20.dp),
+            // Scrolls on a small watch, where the red line, the sleep and the punch pill do not all fit.
+            Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -102,6 +139,7 @@ class MainActivity : ComponentActivity() {
             val time = at
             // While the red line shows, "tap to change" gives its room on the round screen; the time itself still opens the editor.
             val fix = missing
+            val punchSet = punch.plan.times?.on == true
             if (time == null) {
                 Label(stringResource(R.string.none), W.text, 15, modifier = Modifier.padding(top = 6.dp))
                 Label(
@@ -110,6 +148,7 @@ class MainActivity : ComponentActivity() {
                         .clickable { editing = Draft(WakeAlarm.next(LocalTime.of(6, 0)), pickedDay = false) }.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 if (fix != null) FixPill(fix)
+                if (punchSet) PunchPill()
             } else {
                 Column(Modifier.clickable { editing = Draft(time, pickedDay = time != WakeAlarm.next(time.toLocalTime())) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(stringResource(R.string.alarm_on, dayWord(time.toLocalDate())), W.text, 14, modifier = Modifier.padding(top = 6.dp))
@@ -119,7 +158,8 @@ class MainActivity : ComponentActivity() {
                 if (fix != null) FixPill(fix)
                 val sleep = WakeAlarm.sleepMinutes(this@MainActivity)
                 if (sleep > 0) Pill(stringResource(R.string.sleep, hm(sleep)), if (sleep < 5 * 60) W.red else W.lime)
-                if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
+                // "เตือนทาบบัตร" takes the place of "tap to change" (owner's mock ก, 2026-12-25); the time still opens the editor.
+                if (punchSet) PunchPill() else if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
             }
             val test = testAt
             Label(
@@ -127,6 +167,11 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.padding(top = 10.dp).clickable { testAt = WakeAlarm.test(this@MainActivity) }.padding(4.dp),
             )
         }
+    }
+
+    @Composable
+    private fun PunchPill() {
+        Box(Modifier.clickable { listing = true }) { Pill(stringResource(R.string.punch_open), W.blue) }
     }
 
     /** "จอเตือนไม่ขึ้น แตะเพื่อแก้" (owner's pick, 2026-12-24): the reminder would buzz with nothing on the screen. */
@@ -274,6 +319,91 @@ private fun Digits(text: String, selected: Boolean, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Label(text, if (selected) W.text else W.muted, 34, FontWeight.Medium)
         Box(Modifier.size(width = 26.dp, height = 2.dp).background(if (selected) W.lime else Color.Transparent))
+    }
+}
+
+/** The punch clock times, a row each; the night one only while the phone has night rounds on. */
+@Composable
+private fun PunchList(watch: PunchWatch.Watch, onPick: (PunchWatch.Field) -> Unit) {
+    val focus = remember { FocusRequester() }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onRotaryScrollEvent { e -> scope.launch { scroll.scrollBy(e.verticalScrollPixels) }; true }
+            .focusRequester(focus).focusable()
+            .verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Label(stringResource(R.string.punch_title), W.muted, 11)
+        PunchWatch.Field.entries.filter { it != PunchWatch.Field.NIGHT_LEAD || watch.plan.times?.nightOn == true }.forEach { f ->
+            val minutes = watch.minutes(f) ?: return@forEach
+            Row(
+                Modifier.padding(top = 5.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(W.raised)
+                    .clickable { onPick(f) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Label(
+                    stringResource(
+                        when (f) {
+                            PunchWatch.Field.LEAD -> R.string.punch_lead
+                            PunchWatch.Field.NIGHT_LEAD -> R.string.punch_night
+                            PunchWatch.Field.OUT_DELAY -> R.string.punch_out
+                        },
+                    ),
+                    W.text, 12,
+                )
+                Label(
+                    if (f == PunchWatch.Field.OUT_DELAY && minutes == 0) stringResource(R.string.punch_on_time) else stringResource(R.string.punch_minutes, minutes),
+                    W.lime, 12, FontWeight.Medium,
+                )
+            }
+        }
+        // Only what the phone has sent back is said to match it.
+        Label(stringResource(if (watch.changes.isEmpty()) R.string.punch_synced else R.string.punch_waiting), W.muted, 11, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** One punch clock time: − and + (and the bezel) go by five. */
+@Composable
+private fun PunchEditor(field: PunchWatch.Field, minutes: Int, onChange: (Int) -> Unit, onSave: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val current by rememberUpdatedState(minutes)
+    val change by rememberUpdatedState(onChange)
+    val step = { up: Boolean -> change(field.step(current, up)) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onRotaryScrollEvent { e -> if (e.verticalScrollPixels != 0f) step(e.verticalScrollPixels > 0); true }
+            .focusRequester(focus).focusable(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Label(
+            stringResource(
+                when (field) {
+                    PunchWatch.Field.LEAD -> R.string.punch_lead_title
+                    PunchWatch.Field.NIGHT_LEAD -> R.string.punch_night_title
+                    PunchWatch.Field.OUT_DELAY -> R.string.punch_out_title
+                },
+            ),
+            W.text, 13,
+        )
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Repeat("−") { step(false) }
+            Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Label("$minutes", W.text, 34, FontWeight.Medium)
+                Label(stringResource(R.string.punch_unit), W.muted, 11)
+            }
+            Repeat("+") { step(true) }
+        }
+        Label(stringResource(R.string.punch_bezel), W.muted, 11)
+        Label(
+            stringResource(R.string.save), Color.Black, 13, FontWeight.Medium,
+            Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).background(W.lime).clickable(onClick = onSave).padding(horizontal = 18.dp, vertical = 6.dp),
+        )
     }
 }
 

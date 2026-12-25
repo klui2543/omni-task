@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import app.omnitask.model.PunchClock
+import app.omnitask.model.PunchWatch
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
@@ -34,6 +35,9 @@ object PunchStore {
     private const val KEY_WARNING = "warning"
     private const val KEY_WATCH_PLAN = "watchPlan"
     private const val KEY_WATCH_TRY = "watchTry"
+    private const val KEY_CHANGED_AT = "changedAt."
+    /** Written when the watch changed a time, for an open app to read its settings again. */
+    const val KEY_FROM_WATCH = "fromWatch"
 
     /** What the last plan could not read, for the settings to say so. */
     enum class Warning {
@@ -67,10 +71,42 @@ object PunchStore {
         )
     }
 
+    /** The times the watch shows and sets ([PunchWatch.Times]), as the plan here reads them. */
+    fun times(context: Context): PunchWatch.Times {
+        val s = withNight(context, NotifySettings(punchLeadMinutes = leadMinutes(context), punchOutDelayMinutes = outDelayMinutes(context)))
+        val changed = PunchWatch.Field.entries.mapNotNull { f ->
+            val kept = prefs(context).getString(KEY_CHANGED_AT + f.name, null) ?: return@mapNotNull null
+            runCatching { f to LocalDateTime.parse(kept) }.onFailure { Log.w(TAG, "kept change time cannot be read: $kept", it) }.getOrNull()
+        }.toMap()
+        return PunchWatch.Times(PunchClock.lead(s), PunchClock.nightLead(s), PunchClock.outDelay(s), isOn(context), s.punchNightOn, changed)
+    }
+
+    /** A time set on the watch, unless it was changed here since. True when taken. */
+    @Synchronized
+    fun take(context: Context, change: PunchWatch.Change): Boolean {
+        val last = times(context).changed[change.field]
+        if (last != null && change.at <= last) return false
+        val key = when (change.field) {
+            PunchWatch.Field.LEAD -> KEY_LEAD
+            PunchWatch.Field.NIGHT_LEAD -> KEY_NIGHT_LEAD
+            PunchWatch.Field.OUT_DELAY -> KEY_OUT_DELAY
+        }
+        prefs(context).edit()
+            .putInt(key, change.minutes)
+            .putString(KEY_CHANGED_AT + change.field.name, change.at.toString())
+            .putString(KEY_FROM_WATCH, change.render())
+            .commit()
+        return true
+    }
+
+    private fun SharedPreferences.Editor.changedNow(field: PunchWatch.Field) = putString(KEY_CHANGED_AT + field.name, LocalDateTime.now().toString())
+
     /** Keeps the night rounds' own lead and span ([withNight]). */
     @Synchronized
     fun saveNight(context: Context, s: NotifySettings) {
+        val kept = times(context).nightLead
         prefs(context).edit()
+            .apply { if (s.punchNightLeadMinutes != kept) changedNow(PunchWatch.Field.NIGHT_LEAD) }
             .putBoolean(KEY_NIGHT_ON, s.punchNightOn)
             .putString(KEY_NIGHT_FROM, s.punchNightFrom.toString())
             .putString(KEY_NIGHT_TO, s.punchNightTo.toString())
@@ -89,8 +125,8 @@ object PunchStore {
         val turnedOn = on && !p.getBoolean(KEY_ON, false)
         val edit = p.edit()
         if (p.getBoolean(KEY_ON, false) != on) edit.putBoolean(KEY_ON, on)
-        if (p.getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD) != leadMinutes) edit.putInt(KEY_LEAD, leadMinutes)
-        if (p.getInt(KEY_OUT_DELAY, 0) != outDelayMinutes) edit.putInt(KEY_OUT_DELAY, outDelayMinutes)
+        if (p.getInt(KEY_LEAD, PunchClock.DEFAULT_LEAD) != leadMinutes) edit.putInt(KEY_LEAD, leadMinutes).changedNow(PunchWatch.Field.LEAD)
+        if (p.getInt(KEY_OUT_DELAY, 0) != outDelayMinutes) edit.putInt(KEY_OUT_DELAY, outDelayMinutes).changedNow(PunchWatch.Field.OUT_DELAY)
         if (turnedOn) edit.putString(KEY_SWITCHED_ON, LocalDateTime.now().toString())
         if (!on) edit.remove(KEY_SWITCHED_ON)
         edit.commit()
@@ -171,6 +207,13 @@ object PunchStore {
     /** Calls [onChange] whenever the warning changes, for the settings on screen; give the result to [stopWatching]. */
     fun watchWarning(context: Context, onChange: (Warning?) -> Unit): SharedPreferences.OnSharedPreferenceChangeListener {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY_WARNING || key == null) onChange(warning(context)) }
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+        return listener
+    }
+
+    /** Calls [onChange] after the watch changed a time; give the result to [stopWatching]. */
+    fun watchTimes(context: Context, onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY_FROM_WATCH) onChange() }
         prefs(context).registerOnSharedPreferenceChangeListener(listener)
         return listener
     }

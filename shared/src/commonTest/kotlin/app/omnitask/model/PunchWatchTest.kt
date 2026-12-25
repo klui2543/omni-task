@@ -299,4 +299,49 @@ class PunchWatchTest {
         val plan = PunchWatch.Plan(snoozeMinutes = 15, pickedAt = t("07:31"))
         assertEquals(plan, PunchWatch.Plan.parse(plan.render()))
     }
+
+    private fun times(changed: Map<PunchWatch.Field, LocalDateTime> = emptyMap(), lead: Int = 20) =
+        PunchWatch.Times(lead, 60, 0, on = true, nightOn = true, changed = changed)
+
+    @Test
+    fun theTimesAndATimeSetOnTheWatchCrossAsText() {
+        val plan = Plan(times = times(mapOf(PunchWatch.Field.LEAD to t("06:00"))))
+        assertEquals(plan, Plan.parse(plan.render()))
+        val watch = Watch().gets(plan).changed(PunchWatch.Field.OUT_DELAY, 15, t("07:00"))
+        assertEquals(watch, Watch.parse(watch.render()))
+        assertEquals(listOf(PunchWatch.Change(PunchWatch.Field.OUT_DELAY, 15, t("07:00"))), PunchWatch.parseChanges(watch.outbox()))
+        assertEquals(15, watch.minutes(PunchWatch.Field.OUT_DELAY))
+        assertEquals(20, watch.minutes(PunchWatch.Field.LEAD))
+    }
+
+    @Test
+    fun aChangeHereStaysUntilThePhoneHasOneAsLate() {
+        val set = Watch().gets(Plan(times = times())).changed(PunchWatch.Field.LEAD, 45, t("07:00"))
+        // A plan from before the phone heard it.
+        assertEquals(45, set.gets(Plan(times = times())).minutes(PunchWatch.Field.LEAD))
+        // The phone has taken it.
+        val taken = set.gets(Plan(times = times(mapOf(PunchWatch.Field.LEAD to t("07:00")), lead = 45)))
+        assertEquals(emptyList(), taken.changes)
+        // Changed on the phone since.
+        val later = set.gets(Plan(times = times(mapOf(PunchWatch.Field.LEAD to t("08:00")), lead = 90)))
+        assertEquals(90, later.minutes(PunchWatch.Field.LEAD))
+    }
+
+    @Test
+    fun aPhoneThatSendsNoTimesGivesNothingToSet() {
+        assertNull(Watch().gets(Plan()).minutes(PunchWatch.Field.LEAD))
+    }
+
+    @Test
+    fun minusAndPlusGoByFiveAndStayInRange() {
+        val lead = PunchWatch.Field.LEAD
+        assertEquals(25, lead.step(20, up = true))
+        assertEquals(15, lead.step(20, up = false))
+        assertEquals(25, lead.step(23, up = true))
+        assertEquals(20, lead.step(23, up = false))
+        assertEquals(1, lead.step(5, up = false))
+        assertEquals(5, lead.step(1, up = true))
+        assertEquals(PunchClock.MAX_MINUTES, lead.step(PunchClock.MAX_MINUTES, up = true))
+        assertEquals(0, PunchWatch.Field.OUT_DELAY.step(0, up = false))
+    }
 }

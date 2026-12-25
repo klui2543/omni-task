@@ -36,7 +36,8 @@ object PunchToWatch {
     @Synchronized
     fun push(context: Context) {
         val plan = PunchWatch.Plan.parse(PunchStore.watchPlan(context))
-            .copy(snoozeMinutes = PunchStore.snoozeMinutes(context), pickedAt = PunchStore.snoozePickedAt(context)).with(PunchStore.state(context))
+            .copy(snoozeMinutes = PunchStore.snoozeMinutes(context), pickedAt = PunchStore.snoozePickedAt(context), times = PunchStore.times(context))
+            .with(PunchStore.state(context))
         val text = plan.copy(items = plan.items + listOfNotNull(trial(context))).render()
         runCatching {
             val request = PutDataMapRequest.create(PunchWatch.TO_WATCH).apply { dataMap.putString(PunchWatch.KEY_TEXT, text) }.asPutDataRequest().setUrgent()
@@ -87,6 +88,8 @@ object PunchToWatch {
         // A snooze length picked there, unless one was picked here since. It comes again with later taps.
         val pick = PunchWatch.parsePick(text)?.takeIf { p -> PunchStore.snoozePickedAt(context).let { it == null || p.at > it } }
         if (pick != null) PunchStore.setSnoozeMinutes(context, pick.minutes, pick.at)
+        // Times set there; the next plan is made with them and tells the watch.
+        val set = PunchWatch.parseChanges(text).count { PunchStore.take(context, it) } > 0
         // Days off first: an undo rings its reminder anew, which a snooze tapped after it must not lose.
         // "วันนี้หยุด" there, unless the phone has a later word on that day; a try keeps nothing.
         val kept = PunchStore.state(context)
@@ -103,6 +106,6 @@ object PunchToWatch {
                 else -> PunchAlarm.snoozeUntil(context, t.id, until)
             }
         }
-        return pick != null || days.isNotEmpty() || news.any { !PunchAlarm.isTest(it.id) }
+        return set || pick != null || days.isNotEmpty() || news.any { !PunchAlarm.isTest(it.id) }
     }
 }

@@ -287,7 +287,8 @@ private fun MinutesPicker(
     val kept by rememberUpdatedState(value)
     fun shown(m: Int) = if (m in presets) "" else m.toString()
     Text(label, Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
-    var typed by remember { mutableStateOf(shown(value)) }
+    // Keyed on the value, which the watch can change while this is open.
+    var typed by remember(value) { mutableStateOf(shown(value)) }
     var focused by remember { mutableStateOf(false) }
     fun commit() {
         val m = typed.toIntOrNull()

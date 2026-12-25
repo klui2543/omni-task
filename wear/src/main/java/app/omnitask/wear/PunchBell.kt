@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import app.omnitask.model.Lang
@@ -39,6 +40,13 @@ object PunchBell {
         return next
     }
 
+    /** Tells [listener] when what is kept changes, for the app on screen. */
+    fun listen(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(context).registerOnSharedPreferenceChangeListener(listener)
+
+    fun unlisten(context: Context, listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs(context).unregisterOnSharedPreferenceChangeListener(listener)
+
     /** A plan from the phone: sets the next alarm by it, and stops one ringing here that is over there. */
     fun fromPhone(context: Context, map: DataMap) {
         val text = map.getString(PunchWatch.KEY_TEXT) ?: return
@@ -63,6 +71,10 @@ object PunchBell {
 
     /** A snooze length picked here: in force at once, and the phone takes it over. */
     fun pick(context: Context, minutes: Int) = tell(context, update(context) { it.picked(minutes, LocalDateTime.now()) })
+
+    /** A punch clock time saved here: shown at once, and the phone takes it over and plans with it. */
+    fun change(context: Context, field: PunchWatch.Field, minutes: Int): PunchWatch.Watch =
+        update(context) { it.changed(field, minutes, LocalDateTime.now()) }.also { tell(context, it) }
 
     /** "วันนี้หยุด" held here, or taken back: in force at once; the phone takes it over now or when back in reach. */
     fun dayOff(context: Context, tap: PunchWatch.DayOff, back: List<PunchWatch.Item> = emptyList()) = tell(context, update(context) { it.dayOff(tap, back) })
