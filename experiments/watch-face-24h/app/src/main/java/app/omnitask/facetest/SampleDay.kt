@@ -6,7 +6,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** One thing on the dial. Times are minutes since 1970 on the watch's own clock, so days join up without a gap. */
-class Event(val title: String, val start: Long, val end: Long, val color: Int, val place: String = "") {
+data class Event(val title: String, val start: Long, val end: Long, val color: Int, val place: String = "") {
     /** [color] as it is drawn. */
     val tone: Int by lazy { softened(color) }
 }
@@ -30,6 +30,8 @@ object SampleDay {
     private val colors = mapOf(
         "เวรดึก" to 0xFF4B58D6, "เวรเช้า" to 0xFF2B8FC4, "เวรบ่าย" to 0xFFB0580F, "ออกวิ่ง" to 0xFFD3222A,
         "มื้อเย็น" to 0xFF2AA324, "ซื้อของ" to 0xFF8A3FB5, "นัดเพื่อน" to 0xFFC02F7D, "ประชุม" to 0xFF0F8A7A,
+        "ประชุมกรรมการยา" to 0xFF2B8FC4, "โทรหาคลินิก" to 0xFFB0580F, "ส่งเอกสารโครงการวิจัย" to 0xFF8A3FB5, "โทรหาแม่" to 0xFFC02F7D,
+        "เตรียมตู้ยาฉุกเฉิน" to 0xFF0F8A7A, "ส่งเวร" to 0xFF2B8FC4,
     )
     private val places = mapOf("เวรเช้า" to "ห้องยา ชั้น 2", "ออกวิ่ง" to "สวนลุมพินี")
     private val run = Slot("ออกวิ่ง", 1050, 1110)
@@ -41,9 +43,10 @@ object SampleDay {
         listOf(Slot("เวรบ่าย", 960, 1440)),
         listOf(Slot("ประชุม", 540, 630), run, dinner),
         listOf(Slot("เวรเช้า", 480, 960), run, dinner),
-        listOf(Slot("เวรดึก", 0, 480), dinner),
-        listOf(Slot("ซื้อของ", 600, 690), Slot("มื้อเย็น", 1080, 1170)),
-        listOf(Slot("ออกวิ่ง", 360, 420), Slot("นัดเพื่อน", 780, 900)),
+        // Long names and short events too, to see on the watch how they fit.
+        listOf(Slot("เวรดึก", 0, 480), Slot("ประชุมกรรมการยา", 600, 720), Slot("โทรหาคลินิก", 780, 792), Slot("ส่งเอกสารโครงการวิจัย", 900, 960), dinner, Slot("โทรหาแม่", 1275, 1285)),
+        listOf(Slot("เตรียมตู้ยาฉุกเฉิน", 360, 450), Slot("ส่งเวร", 470, 480), Slot("ซื้อของ", 600, 690), Slot("ประชุมกรรมการยา", 780, 900), Slot("มื้อเย็น", 1080, 1170)),
+        listOf(Slot("ออกวิ่ง", 360, 420), Slot("โทรหาคลินิก", 540, 552), Slot("นัดเพื่อน", 780, 900), Slot("ส่งเอกสารโครงการวิจัย", 1020, 1080)),
     )
 
     /** Shown as a line, because it has a time but no length. */

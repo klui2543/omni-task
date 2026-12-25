@@ -40,6 +40,7 @@ class DialTest {
         val bitmap = Bitmap.createBitmap(450, 450, Bitmap.Config.ARGB_8888)
         val start = SampleDay.minuteOf(LocalDateTime.of(2026, 12, 21, 0, 0))
         for (i in 0 until 7 * 24 * 4L) Dial.draw(Canvas(bitmap), start, start + i * 15, scrub = true)
+        for (at in listOf(1430, 1860, 2210, 2300)) save("sample-$at", now - 860 + at)
         for (at in listOf(30, 465, 860, 1000, 1090, 1330)) save("face-$at", now - 860 + at)
         save("turned-9h", now, now + 540, scrub = true)
         save("turned-3h", now, now + 180, scrub = true)
@@ -200,6 +201,16 @@ class DialTest {
         assertEquals("Drug committee" to "meeting", Dial.halves("Drug committee meeting"))
         assertEquals(null, Dial.halves("Pharmacovigilance"))
         assertEquals(null, Dial.halves(""))
+    }
+
+    /** Saturday: a handover from 7:50 to 8:00, seen at 7:00, right after a long name. */
+    @Test fun aTapAnywhereOnAPinOpensIt() {
+        minute = SampleDay.minuteOf(LocalDateTime.of(2026, 12, 26, 7, 0))
+        for (minuteOfDay in listOf(466, 475, 484)) {
+            val view = screen()
+            tap(view, minuteOfDay, 203f)
+            assertEquals("ส่งเวร, 7:50 - 8:00, เริ่มในอีก 0:50", view.contentDescription)
+        }
     }
 
     @Test fun aPinShowsTheFirstConsonant() {

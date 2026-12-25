@@ -13,6 +13,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -39,6 +40,8 @@ object Dial {
 
     /** A shorter event has no room for its name: a pin with its first letter stands on it instead. */
     private const val SHORT = 16L
+    private const val PIN = 203f
+    private const val PIN_SIZE = 20f
     private val thai = Locale.forLanguageTag("th")
 
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -107,8 +110,12 @@ object Dial {
     private fun lines(shown: Long) = SampleDay.items(shown - BACK, shown + AHEAD)
         .filter { it.end == it.start && it.start in shown - BACK + 13..shown + AHEAD - 16 }
 
-    /** What is drawn at [deg] (clockwise from the top) on a dial showing [shown]. A thin line or block gets some room for the finger. */
-    fun at(deg: Double, shown: Long): Event? {
+    private fun away(pin: Event, deg: Double, r: Float) =
+        hypot(x(PIN, pinDegrees(pin)) - x(r, deg.toFloat()), y(PIN, pinDegrees(pin)) - y(r, deg.toFloat()))
+
+    /** What is drawn at [deg] (clockwise from the top) and [r] from the middle on a dial showing [shown]. A thin line or block gets some room for the finger. */
+    fun at(deg: Double, r: Float, shown: Long): Event? {
+        blocks(shown).filter(::isPin).minByOrNull { away(it, deg, r) }?.takeIf { away(it, deg, r) <= PIN_SIZE }?.let { return it }
         val from = shown - BACK
         val minute = from + Math.floorMod((deg * 2).roundToLong() - from, 720L)
         val seen = lines(shown) + blocks(shown)
@@ -133,11 +140,15 @@ object Dial {
         return String(Character.toChars(first))
     }
 
-    private fun Canvas.twoLines(words: Pair<String, String>, r: Float, deg: Float, size: Float, color: Int, face: Typeface, room: Float) {
+    /** [most], or smaller when the widest of [lines] would not fit in [room]. */
+    private fun fitted(lines: List<String>, most: Float, room: Float, face: Typeface): Float {
+        val paint = fill(0).apply { textSize = most; typeface = face }
+        return most * min(1f, room / max(1f, lines.maxOf(paint::measureText)))
+    }
+
+    private fun Canvas.twoLines(words: Pair<String, String>, r: Float, deg: Float, size: Float, color: Int, face: Typeface) {
         val mid = ((deg % 360) + 360) % 360
         val paint = fill(color).apply { textSize = size; textAlign = Paint.Align.CENTER; typeface = face }
-        val wide = max(paint.measureText(words.first), paint.measureText(words.second))
-        if (wide > room) paint.textSize = size * room / wide
         save()
         translate(x(r, mid), y(r, mid))
         rotate(mid - 90 + if (mid > 180) 180 else 0)
@@ -146,10 +157,13 @@ object Dial {
         restore()
     }
 
-    private fun pin(canvas: Canvas, event: Event, deg: Float, bright: Boolean) {
-        val x = x(203f, deg)
-        val y = y(203f, deg)
-        canvas.drawCircle(x, y, 20f, fill(Color.BLACK))
+    private fun isPin(event: Event) = event.end > event.start && event.end - event.start < SHORT
+    private fun pinDegrees(event: Event) = degrees((event.start + event.end) / 2)
+
+    private fun pin(canvas: Canvas, event: Event, bright: Boolean) {
+        val x = x(PIN, pinDegrees(event))
+        val y = y(PIN, pinDegrees(event))
+        canvas.drawCircle(x, y, PIN_SIZE, fill(Color.BLACK))
         canvas.drawCircle(x, y, 17f, fill(if (bright) event.tone else event.tone and 0x73FFFFFF))
         canvas.drawText(initial(event.title), x, y + 8, fill(white(if (bright) 1f else .6f)).apply { textSize = 22f; textAlign = Paint.Align.CENTER; typeface = bold })
     }
@@ -158,8 +172,8 @@ object Dial {
         val from = shown - BACK
         val end = shown + AHEAD
         val all = SampleDay.events(from, end)
-        val running = all.firstOrNull { shown >= it.start && shown < it.end }?.start
-        val next = all.filter { it.start > shown }.minOfOrNull { it.start }
+        val running = all.firstOrNull { shown >= it.start && shown < it.end }
+        val next = all.filter { it.start > shown }.minByOrNull { it.start }
         val seen = blocks(shown)
         val lines = lines(shown).map { it.start }
 
@@ -181,12 +195,14 @@ object Dial {
             ray(HUB, 92f, degrees(at), stroke(color, 3f))
             ray(190f, 222f, degrees(at), stroke(color, 3f))
         }
-        for (event in seen) block(this, event, from, end, shown, event.start == running, event.start == running || event.start == next)
+        val pins = seen.filter(::isPin)
+        for (event in seen) block(this, event, pins, from, end, shown, event == running, event == running || event == next)
+        for (event in pins) pin(this, event, event == running || event == next)
         if (scrub) hands(this, now, shown, from, end)
         // Names last, so that neither a hand nor a line crosses them out.
         for (at in lines) radial(SampleDay.REMINDER, 141f, degrees(at), 25f, if (at < shown) BLUE and 0x66FFFFFF else BLUE, medium, Color.BLACK)
-        for (event in seen) name(this, event, from, end, shown, event.start == running, event.start == running || event.start == next)
-        if (scrub) hub(this, shown) else ring(this, all.firstOrNull { it.start == running }, shown)
+        for (event in seen - pins.toSet()) name(this, event, from, end, shown, event == running, event == running || event == next)
+        if (scrub) hub(this, shown) else ring(this, running, shown)
     }
 
     /** Grey arcs over the free time between events: how long it is and, smaller, how long until it ends. */
@@ -213,7 +229,7 @@ object Dial {
         }
     }
 
-    private fun block(canvas: Canvas, event: Event, from: Long, end: Long, shown: Long, running: Boolean, bright: Boolean) {
+    private fun block(canvas: Canvas, event: Event, pins: List<Event>, from: Long, end: Long, shown: Long, running: Boolean, bright: Boolean) {
         val start = max(event.start, from)
         val stop = min(event.end, end)
         val long = stop - start
@@ -232,10 +248,13 @@ object Dial {
             left >= 45 -> (shown + stop) / 2
             else -> (start + shown) / 2
         }
-        if (both || long >= 26) {
-            val words = if (both) span(event) else clock(event.start)
-            canvas.curved(words, 208f, degrees(middle), if (both) 21f else 19f, white(if (bright) .66f else .38f))
-        }
+        // No time at all where a pin would cover part of it and make it read as another time.
+        val deg = degrees(middle)
+        val times = listOfNotNull((span(event) to 21f).takeIf { both }, (clock(event.start) to 19f).takeIf { long >= 26 })
+        times.firstOrNull { (words, size) ->
+            val half = Math.toDegrees((fill(0).apply { textSize = size }.measureText(words) / 2 + PIN_SIZE) / 208.0)
+            pins.none { abs(((pinDegrees(it) - deg + 540) % 360) - 180) < half }
+        }?.let { (words, size) -> canvas.curved(words, 208f, deg, size, white(if (bright) .66f else .38f)) }
         if (event.end > shown && event.end <= end && left >= 55) {
             val big = left >= 75
             canvas.arc(183f, degrees(stop - left) + 3.5f, left * .5f - if (big) 15.5f else 14.5f, stroke(0x4D000000, 4f))
@@ -246,7 +265,6 @@ object Dial {
     private fun name(canvas: Canvas, event: Event, from: Long, end: Long, shown: Long, running: Boolean, bright: Boolean) {
         val start = max(event.start, from)
         val stop = min(event.end, end)
-        if (event.end - event.start < SHORT) return pin(canvas, event, degrees((start + stop) / 2), bright)
         if (stop - start < SHORT) return
         val left = if (running) stop - shown else stop - start
         val at = when {
@@ -257,13 +275,15 @@ object Dial {
         val big = left >= 75
         val color = white(if (bright) 1f else .6f)
         val face = if (running) bold else medium
-        val halves = if (left >= 55 && fill(color).apply { textSize = 34f; typeface = face }.measureText(event.title) > 125) halves(event.title) else null
-        if (halves != null) {
-            return if (big) canvas.twoLines(halves, 124f, degrees(at), 31f, color, face, room = 104f)
-            else canvas.twoLines(halves, 131f, degrees(at), 22f, color, face, room = 78f)
+        val size = if (big) 34f else if (stop - start >= 50) 29f else 23f
+        val (r, most, room) = if (left >= 90) Triple(124f, 31f, 104f) else Triple(131f, if (big) 26f else 22f, 78f)
+        // Two lines only where they come out larger than the one line would.
+        val halves = if (left >= 55) halves(event.title) else null
+        if (halves != null && fitted(listOf(halves.first, halves.second), most, room, face) > fitted(listOf(event.title), size, 104f, face)) {
+            return canvas.twoLines(halves, r, degrees(at), fitted(listOf(halves.first, halves.second), most, room, face), color, face)
         }
         canvas.radial(
-            event.title, if (big) 122f else 127f, degrees(at), if (big) 34f else if (stop - start >= 50) 29f else 23f,
+            event.title, if (big) 122f else 127f, degrees(at), size,
             color, face, if (left < 50) 0x8C000000.toInt() else 0, room = 104f,
         )
     }

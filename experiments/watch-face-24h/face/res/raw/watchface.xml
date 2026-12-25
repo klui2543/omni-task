@@ -4,6 +4,9 @@
   <Metadata key="CLOCK_TYPE" value="DIGITAL" />
   <Metadata key="PREVIEW_TIME" value="14:20:00" />
   <Scene backgroundColor="#FF000000">
+    <PartDraw x="0" y="0" width="450" height="450" name="bare_ring">
+      <Ellipse x="168" y="168" width="114" height="114"><Stroke color="#FFFFFFFF" thickness="6" /></Ellipse>
+    </PartDraw>
     <ComplicationSlot slotId="6" name="small_picture" displayName="small_picture" x="0" y="0" width="450" height="450" supportedTypes="SMALL_IMAGE EMPTY" isCustomizable="TRUE">
       <DefaultProviderPolicy primaryProvider="app.omnitask.facetest/app.omnitask.facetest.SmallPicture" primaryProviderType="SMALL_IMAGE" defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY" />
       <BoundingOval x="0" y="0" width="450" height="450" />
@@ -46,8 +49,7 @@
       </PartDraw>
     </Group>
     <PartDraw x="0" y="0" width="450" height="450" name="hub">
-      <Ellipse x="159" y="159" width="132" height="132"><Fill color="#FF000000" /></Ellipse>
-      <Ellipse x="168" y="168" width="114" height="114"><Fill color="#FF17181A" /><Stroke color="#FFFFFFFF" thickness="6" /></Ellipse>
+      <Ellipse x="172" y="172" width="106" height="106"><Fill color="#FF17181A" /></Ellipse>
     </PartDraw>
     <DigitalClock x="170" y="194" width="110" height="44">
       <TimeText x="0" y="0" width="110" height="44" format="hh:mm" hourFormat="24" align="CENTER">

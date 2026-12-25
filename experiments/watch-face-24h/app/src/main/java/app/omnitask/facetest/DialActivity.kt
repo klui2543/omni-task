@@ -151,7 +151,7 @@ class DialView(
             MotionEvent.ACTION_UP -> when {
                 moved -> Unit
                 open != null || fromCentre(e) <= Dial.HUB + 4 -> performClick()
-                else -> Dial.at(angleOf(e) + 90, shown)?.let(::open)
+                else -> Dial.at(angleOf(e) + 90, fromCentre(e), shown)?.let(::open)
             }
         }
         return true

@@ -30,6 +30,11 @@ w('''<?xml version="1.0" encoding="utf-8"?>
   <Metadata key="PREVIEW_TIME" value="14:20:00" />
   <Scene backgroundColor="#FF000000">''')
 
+# Only seen while no picture has arrived: the picture has its own ring, coloured by the running event.
+w('''    <PartDraw x="0" y="0" width="450" height="450" name="bare_ring">
+      <Ellipse x="168" y="168" width="114" height="114"><Stroke color="#FFFFFFFF" thickness="6" /></Ellipse>
+    </PartDraw>''')
+
 # Not the numbers an earlier test used (1 to 5): the watch may remember what those slots showed.
 slot(6, "small_picture", "SMALL_IMAGE", "SmallPicture", image("SMALL_IMAGE", 255, 0) + "\n        " + image("SMALL_IMAGE_AMBIENT", 0, 255))
 slot(7, "big_picture", "PHOTO_IMAGE", "BigPicture", image("PHOTO_IMAGE", 255, 255))
