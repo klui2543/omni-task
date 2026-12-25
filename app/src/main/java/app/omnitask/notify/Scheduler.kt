@@ -95,22 +95,24 @@ object Scheduler {
     const val BACKGROUND_FRESH_MS = 2 * 60_000L
 
     /** Reads the vault the app was pointed at; empty when no vault is set or it cannot be read. */
-    fun loadVaultTasks(context: Context): List<Task> = runCatching { readVaultTasks(context) }.getOrDefault(emptyList())
+    fun loadVaultTasks(context: Context): List<Task> = runCatching { vaultTasks(context) {} }.getOrDefault(emptyList())
 
-    /** The same, but fails when the vault is set and cannot be read, for a caller that must tell that from no tasks. */
-    fun readVaultTasks(context: Context): List<Task> {
-        val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
-        // Tasks in parked project branches stay quiet: no alarms, not in the widgets.
-        val parked = app.omnitask.model.Branches.parse(prefs(context).getStringSet("branchStates", emptySet()).orEmpty())
-        return loaded(context, vault).filterNot { app.omnitask.model.Branches.isParked(it, parked) }
-    }
-
-    private fun loaded(context: Context, vault: Uri): List<Task> {
-        val all = VaultRepository(context).load(vault, BACKGROUND_FRESH_MS)
+    /**
+     * The same, but fails when the vault cannot be read, for the watch, which then keeps what it has. Not for the reminders:
+     * with the phone's own folder not answering, the tasks from Drive must still ring.
+     */
+    fun readVaultTasks(context: Context): List<Task> = vaultTasks(context) { all ->
         // Not one note of the phone's own (the Omni folder may come from Drive): the folder did not answer, rather than being empty.
         val drive = app.omnitask.data.DriveLink.isOn(context)
         check(all.notePaths.any { !drive || !it.startsWith(app.omnitask.data.VaultText.OMNI_DIR + "/") }) { "no notes in the vault" }
-        return all.tasks.filter { it.list == null }
+    }
+
+    private fun vaultTasks(context: Context, look: (VaultRepository.Snapshot) -> Unit): List<Task> {
+        val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
+        // Tasks in parked project branches stay quiet: no alarms, not in the widgets.
+        val parked = app.omnitask.model.Branches.parse(prefs(context).getStringSet("branchStates", emptySet()).orEmpty())
+        return VaultRepository(context).load(vault, BACKGROUND_FRESH_MS).also(look).tasks
+            .filterNot { it.list != null || app.omnitask.model.Branches.isParked(it, parked) }
     }
 
     /** One vault file's text by its path, for the lock card's Monday look ahead; null when there is no vault or no such file. */
