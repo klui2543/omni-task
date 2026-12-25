@@ -34,6 +34,7 @@ import app.omnitask.model.FreeTime
 import app.omnitask.model.Profile
 import app.omnitask.model.RealDay
 import app.omnitask.model.tr
+import app.omnitask.notify.DialToWatch
 import app.omnitask.widget.OmniWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -129,6 +130,8 @@ object CalendarStyles {
             prefs.putBoolean(PARTNER + calendarId, style.partner)
         }
         prefs.apply()
+        // The watch face follows the colours and whose calendar it is.
+        DialToWatch.soon(context)
     }
 }
 

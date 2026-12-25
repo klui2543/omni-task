@@ -96,9 +96,9 @@ object DialToWatch {
         val notMine = CalendarStyles.notMine(calendars, kept)
         val events = all.filter { it.calendarId !in notMine }
         val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
+        // The colour picked in Omni for the calendar (owner, 2026-12-26), else the event's own, as in Google Calendar.
         val picked = kept.mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
-        // The event's own colour, as in Google Calendar; one the phone does not have takes the colour picked in Omni.
-        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { looks[it.id]?.color ?: picked[it.calendarId] }
+        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { picked[it.calendarId] ?: looks[it.id]?.color }
     }
 
     /** [plan] as it is sent, with fewer days ahead while it is over [most] bytes. */
