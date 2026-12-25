@@ -93,6 +93,8 @@ object CalendarReader {
         val source: String? = null,
         /** Read from Google directly, not from the phone's store (see GoogleOnlyCalendars): view only. */
         val direct: Boolean = false,
+        /** Someone else's, shared for the owner to see only. Google's own (birthdays, holidays) are not anyone's. */
+        val shared: Boolean = false,
     )
 
     /** The account type's name for the owner to read; null for a calendar kept on the phone only. */
@@ -119,6 +121,11 @@ object CalendarReader {
         if (rows > 0) requestSync(context, force = true)
         return rows > 0
     }
+
+    private const val GOOGLES_OWN = "@group.v.calendar.google.com"
+
+    internal fun isShared(access: Int, accountType: String?, owner: String) =
+        accountType == "com.google" && access < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR && !owner.endsWith(GOOGLES_OWN)
 
     /** Google's holiday calendars are owned by an address like `th.th#holiday@group.v.calendar.google.com`. */
     fun isHolidayCalendar(name: String, owner: String) =
@@ -150,6 +157,7 @@ object CalendarReader {
                         holiday = isHolidayCalendar(c.getString(1) ?: "", c.getString(6) ?: ""),
                         sync = c.getInt(7) == 1,
                         source = sourceName(c.getString(3)),
+                        shared = isShared(c.getInt(5), c.getString(3), c.getString(6) ?: ""),
                     )
                 }
             }
@@ -161,6 +169,8 @@ object CalendarReader {
             out += Calendar(
                 id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false,
                 holiday = isHolidayCalendar(g.name, g.googleId), source = "Google", direct = true,
+                // Google's own access is not kept in the copy; the reminders leave these calendars out too.
+                shared = !g.googleId.endsWith(GOOGLES_OWN),
             )
         }
         return out

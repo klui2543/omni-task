@@ -87,10 +87,16 @@ object DialToWatch {
         val today = LocalDate.now()
         val from = today.minusDays(WatchDial.DAYS_BACK.toLong())
         val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
-        val events = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
-        val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
+        val all = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
+        val calendars = CalendarReader.calendars(context)
+        // The list comes back empty when the phone does not answer, and then nobody's calendar can be told apart.
+        check(all.isEmpty() || calendars.any { !it.direct }) { "no list of calendars" }
         // As kept on the phone, not the screens' own state: this runs behind them.
-        val picked = CalendarStyles.kept(context).mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
+        val kept = CalendarStyles.kept(context)
+        val notMine = CalendarStyles.notMine(calendars, kept)
+        val events = all.filter { it.calendarId !in notMine }
+        val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
+        val picked = kept.mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
         // The event's own colour, as in Google Calendar; one the phone does not have takes the colour picked in Omni.
         return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { looks[it.id]?.color ?: picked[it.calendarId] }
     }

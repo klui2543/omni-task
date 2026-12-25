@@ -104,6 +104,20 @@ object CalendarStyles {
     /** The calendars switched on as the partner's. */
     fun partners(): Set<Long> = styles.toMap().filterValues { it.partner }.keys
 
+    /**
+     * The [calendars] that are not the owner's, for the watch face (owner, 2026-12-26: "you should know what calendar is
+     * not mine"): the partner's, one with a label, as in [whose], and one shared to see only, which needs no setting up.
+     * A shift calendar and the holidays stay. [kept] as from [CalendarStyles.kept].
+     */
+    internal fun notMine(calendars: List<CalendarReader.Calendar>, kept: Map<Long, Style>): Set<Long> = calendars.filter { c ->
+        val style = kept[c.id]
+        when {
+            style?.partner == true -> true
+            c.holiday || RealDay.isShiftCalendar(c.name, Profile()) -> false
+            else -> c.shared || !style?.label.isNullOrBlank()
+        }
+    }.map { it.id }.toSet()
+
     fun set(context: Context, calendarId: Long, style: Style?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         if (style == null || (style.color == null && style.label.isBlank() && !style.partner)) {
