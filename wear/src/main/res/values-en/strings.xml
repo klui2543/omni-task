@@ -34,4 +34,17 @@
     <string name="punch_bezel">Turn the bezel, by 1</string>
     <string name="punch_synced">Same as the phone</string>
     <string name="punch_waiting">Waiting for the phone</string>
+    <string name="face_app">Omni calendar face</string>
+    <string name="face_big">Schedule ring</string>
+    <string name="face_small">Schedule ring in Standby</string>
+    <string name="face_picture">Today\'s schedule</string>
+    <string name="face_use">Use this face</string>
+    <string name="face_putting">Adding the watch face</string>
+    <string name="face_there">Watch face added\nPress the button to use it</string>
+    <string name="face_in_use">This face is in use\nPress the side button to see it</string>
+    <string name="face_by_hand">Hold the current face, then pick Omni calendar</string>
+    <string name="face_missing">No watch face yet, open this again</string>
+    <string name="face_old_watch">This face needs Wear OS 6 or later</string>
+    <string name="face_no_answer">The watch did not answer, close this and open it again</string>
+    <string name="face_failed">Did not work: %1$s</string>
 </resources>

@@ -325,6 +325,23 @@ object CalendarReader {
         return CalendarEvent.distinct(out)
     }
 
+    /** The colour Google Calendar shows each event in between [from] and [to] in, by event id; empty when the phone does not say. */
+    fun colors(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Int> {
+        if (!hasPermission(context)) return emptyMap()
+        val zone = ZoneId.systemDefault()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            ContentUris.appendId(it, from.atZone(zone).toInstant().toEpochMilli())
+            ContentUris.appendId(it, to.atZone(zone).toInstant().toEpochMilli())
+        }.build()
+        val out = HashMap<Long, Int>()
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR), null, null, null)?.use { c ->
+                while (c.moveToNext()) if (!c.isNull(1)) out[c.getLong(0)] = c.getInt(1) or 0xFF000000.toInt()
+            }
+        }.onFailure { android.util.Log.w("CalendarReader", "event colours unreadable", it) }
+        return out
+    }
+
     /**
      * Public holidays from [from] to [to] (both included), by day, from the holiday calendars on the phone, whether or
      * not they are switched off in Omni: the month widget colours them even when Focus leaves them out.

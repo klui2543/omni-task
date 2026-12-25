@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by wear/face/build.sh with the face it belongs to. -->
+<resources>
+    <string name="face_package" translatable="false">app.omnitask.watchfacepush.calendar</string>
+    <string name="face_token" translatable="false">6lQhR+o5xc6/4fl/0FCw7oZTSZOS0aeji7GDeK7rbzM=:MS4wLjA=</string>
+</resources>

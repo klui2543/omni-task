@@ -72,6 +72,7 @@ import app.omnitask.model.Status
 import app.omnitask.model.Task
 import app.omnitask.model.tr
 import app.omnitask.model.load
+import app.omnitask.notify.DialToWatch
 import app.omnitask.notify.Scheduler
 import app.omnitask.model.Appearance
 import app.omnitask.model.DayPlan
@@ -105,6 +106,8 @@ object OmniWidgets {
         FreeTimeWidget.refresh(context)
         // The lock-screen card follows the same refreshes (it does nothing with its switch off).
         runCatching { LockCardNotifier.refresh(context) }
+        // And the calendar face on the watch.
+        runCatching { DialToWatch.send(context) }
     }
 }
 

@@ -95,12 +95,14 @@ object Scheduler {
     const val BACKGROUND_FRESH_MS = 2 * 60_000L
 
     /** Reads the vault the app was pointed at; empty when no vault is set or it cannot be read. */
-    fun loadVaultTasks(context: Context): List<Task> {
+    fun loadVaultTasks(context: Context): List<Task> = runCatching { readVaultTasks(context) }.getOrDefault(emptyList())
+
+    /** The same, but fails when the vault is set and cannot be read, for a caller that must tell that from no tasks. */
+    fun readVaultTasks(context: Context): List<Task> {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
         // Tasks in parked project branches stay quiet: no alarms, not in the widgets.
         val parked = app.omnitask.model.Branches.parse(prefs(context).getStringSet("branchStates", emptySet()).orEmpty())
-        return runCatching { VaultRepository(context).loadTasks(vault, BACKGROUND_FRESH_MS) }.getOrDefault(emptyList())
-            .filterNot { app.omnitask.model.Branches.isParked(it, parked) }
+        return VaultRepository(context).loadTasks(vault, BACKGROUND_FRESH_MS).filterNot { app.omnitask.model.Branches.isParked(it, parked) }
     }
 
     /** One vault file's text by its path, for the lock card's Monday look ahead; null when there is no vault or no such file. */

@@ -34,4 +34,17 @@
     <string name="punch_bezel">หมุนขอบได้ ทีละ 1</string>
     <string name="punch_synced">ตรงกับมือถือ</string>
     <string name="punch_waiting">รอส่งถึงมือถือ</string>
+    <string name="face_app">หน้าปัดปฏิทิน Omni</string>
+    <string name="face_big">วงตาราง</string>
+    <string name="face_small">วงตารางตอน Standby</string>
+    <string name="face_picture">ตารางวันนี้</string>
+    <string name="face_use">ใช้หน้าปัดนี้</string>
+    <string name="face_putting">กำลังใส่หน้าปัด</string>
+    <string name="face_there">ใส่หน้าปัดแล้ว\nกดปุ่มเพื่อใช้</string>
+    <string name="face_in_use">ใช้หน้าปัดนี้อยู่\nกดปุ่มข้างกลับไปดูได้เลย</string>
+    <string name="face_by_hand">กดค้างที่หน้าปัดเดิม แล้วเลือก Omni ปฏิทิน</string>
+    <string name="face_missing">ยังไม่มีหน้าปัด เปิดหน้านี้ใหม่</string>
+    <string name="face_old_watch">หน้าปัดนี้ใช้ได้กับ Wear OS 6 ขึ้นไป</string>
+    <string name="face_no_answer">นาฬิกาไม่ตอบ ปิดหน้านี้แล้วเปิดใหม่</string>
+    <string name="face_failed">ไม่สำเร็จ: %1$s</string>
 </resources>

@@ -1,0 +1,68 @@
+package app.omnitask.notify
+
+import android.content.Context
+import android.util.Log
+import app.omnitask.data.CalendarReader
+import app.omnitask.model.Lang
+import app.omnitask.model.WatchDial
+import app.omnitask.model.load
+import app.omnitask.time.*
+import app.omnitask.ui.CalendarStyles
+import app.omnitask.widget.calendarArgb
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import java.io.ByteArrayOutputStream
+import java.time.ZoneId
+import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+
+/**
+ * Keeps the calendar watch face told of the events and the timed tasks ([WatchDial]). Sent with every refresh of the
+ * widgets, so whatever changes them changes the face. Wear OS keeps what is written for a watch out of reach, and
+ * sends nothing when it is the same as before.
+ */
+object DialToWatch {
+    private const val TAG = "DialToWatch"
+
+    /** Wear OS takes 100 KB in one item; the rest is room for its own words. */
+    private const val MOST_BYTES = 90_000
+
+    suspend fun send(context: Context) = withContext(Dispatchers.IO) {
+        Lang.load(context)
+        CalendarStyles.load(context)
+        // When the calendar or the vault cannot be read, the watch keeps what it has: an empty dial would say "free".
+        val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return@withContext
+        runCatching {
+            val request = PutDataMapRequest.create(WatchDial.PATH).apply { dataMap.putByteArray(WatchDial.KEY, packed(plan, ::startOfDay)) }.asPutDataRequest().setUrgent()
+            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the schedule did not go to the watch", it) }
+        }.onFailure { Log.w(TAG, "this phone cannot send to a watch", it) }
+        Unit
+    }
+
+    private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun startOfDay(day: Int) = millis(LocalDate.fromEpochDays(day).atStartOfDay())
+
+    private fun plan(context: Context): WatchDial.Plan {
+        val today = LocalDate.now()
+        val from = today.minusDays(WatchDial.DAYS_BACK.toLong())
+        val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
+        val events = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
+        val colors = CalendarReader.colors(context, from.atStartOfDay(), until.atStartOfDay())
+        // The event's own colour, as in Google Calendar; one the phone does not have takes the colour picked in Omni.
+        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis) { colors[it.id] ?: calendarArgb(it.calendarId) }
+    }
+
+    /** [plan] as it is sent, with fewer days ahead while it is over [most] bytes. */
+    internal fun packed(plan: WatchDial.Plan, startOfDay: (Int) -> Long, most: Int = MOST_BYTES): ByteArray {
+        var now = plan
+        while (true) {
+            val bytes = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(now.render().encodeToByteArray()) } }.toByteArray()
+            if (bytes.size <= most || now.until - now.from <= WatchDial.DAYS_BACK + 2) return bytes
+            val last = now.until - 3
+            now = now.upTo(last, startOfDay(last))
+        }
+    }
+}
