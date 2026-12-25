@@ -21,6 +21,7 @@ import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToLong
 
 /**
@@ -269,6 +270,11 @@ class DialView(
                     swiping = swipes(e)
                 }
                 moved = true
+                // One that bends up or down along the ring turns it from there.
+                if (swiping && !level(e)) {
+                    swiping = false
+                    angle = angleOf(e)
+                }
                 if (open != null || swiping) return true
                 val at = angleOf(e)
                 // Near the centre a small move is a wild angle, so the finger only counts further out.
@@ -288,8 +294,8 @@ class DialView(
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
             MotionEvent.ACTION_UP -> when {
                 !moved -> tap(e)
-                // As in the system: a short one is taken back. One that bent up or down was no swipe.
-                swiping && e.x - downX > width * SWIPE && abs(e.y - downY) <= (e.x - downX) * LEVEL -> performClick()
+                // As in the system: a short one is taken back.
+                swiping && e.x - downX > width * SWIPE -> performClick()
             }
         }
         return true
@@ -301,13 +307,14 @@ class DialView(
      * bottom, to the right is along the ring.
      */
     private fun swipes(e: MotionEvent): Boolean {
-        val dx = e.x - downX
-        if (dx <= 0 || abs(e.y - downY) > dx * LEVEL) return false
+        if (e.x <= downX || !level(e)) return false
         if (open != null) return true
         val x = toDial(downX - width / 2f)
         val y = toDial(downY - height / 2f)
         return hypot(x, y) <= Dial.HUB || (x < 0 && abs(y) <= -x * LEVEL)
     }
+
+    private fun level(e: MotionEvent) = abs(e.y - downY) <= max(abs(e.x - downX), slop.toFloat()) * LEVEL
 
     private fun tap(e: MotionEvent) {
         val scale = Dial.scale(shown, book)

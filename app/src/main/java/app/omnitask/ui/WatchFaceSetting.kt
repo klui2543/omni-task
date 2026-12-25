@@ -151,9 +151,11 @@ internal fun pieces(plan: WatchDial.Plan, now: Long): List<DialPiece> {
         DialPiece(from.coerceAtLeast(-BACK), to.coerceAtMost(AHEAD), Color(color))
     }
     val ends = floatArrayOf(-BACK, -BACK)
-    return seen.map { p ->
-        if (p.isLine || seen.none { it !== p && !it.isLine && it.from < p.to && it.to > p.from }) return@map p
-        val lane = ends.indexOfFirst { it <= p.from }.coerceAtLeast(0)
+    return seen.mapNotNull { p ->
+        if (p.isLine || seen.none { it !== p && !it.isLine && it.from < p.to && it.to > p.from }) return@mapNotNull p
+        val lane = ends.indexOfFirst { it <= p.from }
+        // A third at once has no room, on the watch either.
+        if (lane < 0) return@mapNotNull null
         ends[lane] = maxOf(ends[lane], p.to)
         p.copy(lane = lane)
     }

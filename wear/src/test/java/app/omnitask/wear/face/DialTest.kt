@@ -351,6 +351,12 @@ class DialTest {
         send(view, MotionEvent.ACTION_MOVE, 80f, 225f)
         send(view, MotionEvent.ACTION_MOVE, 180f, 80f)
         send(view, MotionEvent.ACTION_UP, 225f, 60f)
+        // The same, but let go level with where it began: over the top to the other side, it has turned.
+        val before = view.contentDescription
+        send(view, MotionEvent.ACTION_DOWN, 40f, 225f)
+        for ((x, y) in listOf(80f to 225f, 120f to 100f, 225f to 45f, 330f to 85f, 405f to 225f)) send(view, MotionEvent.ACTION_MOVE, x, y)
+        send(view, MotionEvent.ACTION_UP, 405f, 225f)
+        assertNotEquals(before, view.contentDescription)
         assertEquals(0, left)
     }
 

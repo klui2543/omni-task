@@ -110,7 +110,7 @@ class WatchFaceSettingTest {
     @Test
     fun twoAtTheSameTimeAreSideBySide() {
         val m = 60_000L
-        val plan = WatchDial.Plan(0, 9, listOf(WatchDial.Timed("ก", 0, 120 * m), WatchDial.Timed("ข", 0, 120 * m), WatchDial.Timed("ค", 200 * m, 260 * m)))
+        val plan = WatchDial.Plan(0, 9, listOf(WatchDial.Timed("ก", 0, 120 * m), WatchDial.Timed("ข", 0, 120 * m), WatchDial.Timed("ง", 0, 120 * m), WatchDial.Timed("ค", 200 * m, 260 * m)))
         assertEquals(listOf(0, 1, null), pieces(plan, 0).map { it.lane })
     }
 
