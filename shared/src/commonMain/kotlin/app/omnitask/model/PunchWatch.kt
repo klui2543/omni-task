@@ -273,8 +273,11 @@ object PunchWatch {
         /** Times set here that the phone may not have yet, one a field. */
         val changes: List<Change> = emptyList(),
     ) {
-        fun changed(field: Field, minutes: Int, at: LocalDateTime): Watch =
-            copy(changes = changes.filter { it.field != field } + Change(field, minutes.coerceIn(field.range), at))
+        fun changed(field: Field, minutes: Int, at: LocalDateTime): Watch {
+            // Set after seeing the phone's value, so it is the later one even if this clock is a little behind.
+            val later = plan.times?.changed?.get(field)?.plusSeconds(1)?.takeIf { it > at } ?: at
+            return copy(changes = changes.filter { it.field != field } + Change(field, minutes.coerceIn(field.range), later))
+        }
 
         /** [field] as set here, else as the phone has it; null when the phone has not sent its times. */
         fun minutes(field: Field): Int? = plan.times?.let { t -> changes.firstOrNull { it.field == field }?.minutes ?: t.minutes(field) }

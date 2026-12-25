@@ -213,7 +213,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                     }
                     Chip(tr("+ เพิ่มเวลา", "+ Add time"), false, {
                         pickSystemTime(context, LocalTime.of(8, 0)) { t ->
-                            if (t !in settings.digestTimes) onChange(settings.copy(digestTimes = (settings.digestTimes + t).sorted()))
+                            // The clock stays open over changes, the watch's too.
+                            if (t !in latest.digestTimes) onChange(latest.copy(digestTimes = (latest.digestTimes + t).sorted()))
                         }
                     })
                 }
@@ -287,8 +288,9 @@ private fun MinutesPicker(
     val kept by rememberUpdatedState(value)
     fun shown(m: Int) = if (m in presets) "" else m.toString()
     Text(label, Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
-    // Keyed on the value, which the watch can change while this is open.
-    var typed by remember(value) { mutableStateOf(shown(value)) }
+    var typed by remember { mutableStateOf(shown(value)) }
+    // The watch can change the value while this is open. One state throughout: the commit on dispose reads it.
+    LaunchedEffect(value) { if (typed.toIntOrNull() != value) typed = shown(value) }
     var focused by remember { mutableStateOf(false) }
     fun commit() {
         val m = typed.toIntOrNull()

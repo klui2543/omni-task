@@ -328,6 +328,12 @@ class PunchWatchTest {
     }
 
     @Test
+    fun aChangeAfterThePhonesIsTheLaterOneWithASlowClock() {
+        val seen = Watch().gets(Plan(times = times(mapOf(PunchWatch.Field.LEAD to t("07:00")))))
+        assertEquals(t("07:00:01"), seen.changed(PunchWatch.Field.LEAD, 45, t("06:59:50")).changes.single().at)
+    }
+
+    @Test
     fun aPhoneThatSendsNoTimesGivesNothingToSet() {
         assertNull(Watch().gets(Plan()).minutes(PunchWatch.Field.LEAD))
     }

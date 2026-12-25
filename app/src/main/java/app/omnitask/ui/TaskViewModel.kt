@@ -108,7 +108,6 @@ import app.omnitask.model.SecretaryAsk
 import app.omnitask.model.tr
 import app.omnitask.notify.NotifySettings
 import app.omnitask.notify.PunchStore
-import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
 import app.omnitask.widget.CalendarPrint
 import app.omnitask.widget.OmniWidgets
