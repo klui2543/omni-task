@@ -14,7 +14,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import app.omnitask.time.*
 
@@ -74,7 +73,6 @@ class CalendarWatchService : JobService() {
 object CalendarPrint {
     private const val PREFS = "calendar-print"
     private const val KEY = "print"
-    private const val WATCH_MS = 8_000L
 
     /** The events from about three months back to six ahead, and the calendars with whether each is shown. */
     fun take(context: Context): Long {
@@ -102,6 +100,6 @@ object CalendarPrint {
         if (!changed) return
         OmniWidgets.refresh(context)
         // The phone may put Omni to sleep once this job is over, so the watch's calendar face is told before that.
-        runCatching { withTimeoutOrNull(WATCH_MS) { DialToWatch.send(context) } ?: WidgetLog.add("$why: the watch was not told in time") }
+        if (!DialToWatch.sendNow(context)) WidgetLog.add("$why: the watch was not told in time")
     }
 }

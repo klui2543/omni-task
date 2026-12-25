@@ -107,8 +107,9 @@ object Scheduler {
 
     private fun loaded(context: Context, vault: Uri): List<Task> {
         val all = VaultRepository(context).load(vault, BACKGROUND_FRESH_MS)
-        // Not one note: the folder did not answer, rather than being empty.
-        check(all.notePaths.isNotEmpty()) { "no notes in the vault" }
+        // Not one note of the phone's own (the Omni folder may come from Drive): the folder did not answer, rather than being empty.
+        val drive = app.omnitask.data.DriveLink.isOn(context)
+        check(all.notePaths.any { !drive || !it.startsWith(app.omnitask.data.VaultText.OMNI_DIR + "/") }) { "no notes in the vault" }
         return all.tasks.filter { it.list == null }
     }
 

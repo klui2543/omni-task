@@ -152,6 +152,14 @@ class DialTest {
         assertEquals("กำลังทำ", found(660, 100f, b, at(0, 700)))
     }
 
+    @Test fun neverMoreThanTwoAtATimeHidesNothing() {
+        val b = book(listOf(event(0, "ก", 480, 520, blue), event(0, "ข", 510, 550, purple), event(0, "ค", 540, 580, green), event(0, "ง", 570, 660, pink)))
+        // The same places before and after the first ones end.
+        for (now in listOf(485, 535, 575, 600)) for ((name, minute, r) in listOf(Triple("ก", 495, 190f), Triple("ข", 530, 100f), Triple("ค", 560, 190f), Triple("ง", 620, 100f))) {
+            if (minute > now - 100) assertEquals("$name at $now", name, found(minute, r, b, at(0, now)))
+        }
+    }
+
     @Test fun theBezelGoesOverEveryEventTwinsToo() {
         val twin = event(0, "ประชุม", 540, 600, blue)
         val b = book(listOf(twin, twin.copy(), event(0, "พัก", 600, 660, green)))

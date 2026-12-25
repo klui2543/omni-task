@@ -122,24 +122,32 @@ object Dial {
 
         init {
             val seen = book?.between(from, end).orEmpty()
-            val left = ArrayList<Event>()
-            val lanes = List(2) { ArrayList<Event>() }
             val wide = seen.filter { !it.isLine && it.end > from + 6 && it.start < end - 10 }
-            // What is over gives its lane to what is running or still to come.
-            slices = wide.sortedBy { it.end <= shown }.mapNotNull { e ->
-                fun meets(o: Event) = o !== e && o.start < e.end && e.start < o.end
-                if (wide.none(::meets)) return@mapNotNull Slice(e, max(e.start, from), min(e.end, end), null)
-                val lane = lanes.indexOfFirst { it.none(::meets) }
-                if (lane < 0) { left += e; return@mapNotNull null }
-                lanes[lane] += e
-                Slice(e, max(e.start, from), min(e.end, end), lane)
-            }
-            hidden = left.sortedBy { it.start }
+            // Only when something not over yet finds no lane do the ones that are over give theirs up.
+            val placed = laned(wide).takeIf { (_, left) -> left.none { it.end > shown } } ?: laned(wide.sortedBy { it.end <= shown })
+            slices = placed.first
+            hidden = placed.second.sortedBy { it.start }
             lines = seen.filter { it.isLine && middle(it) in from + 13..end - 16 }
             next = book?.events?.firstOrNull { it.start > shown && !it.task }
             val day = Math.floorDiv(shown, 1440L)
             tabs = book?.wholeDays.orEmpty().filter { day in it.first..it.last }.take(MOST_TABS)
             scale = if (tabs.isEmpty()) 1f else WITH_TABS
+        }
+
+        /** The [events] as slices, each in the first lane it fits, and those that fit in none. */
+        private fun laned(events: List<Event>): Pair<List<Slice>, List<Event>> {
+            val left = ArrayList<Event>()
+            val lanes = List(2) { ArrayList<Event>() }
+            val slices = events.mapNotNull { e ->
+                fun meets(o: Event) = o !== e && o.start < e.end && e.start < o.end
+                fun slice(lane: Int?) = Slice(e, max(e.start, from), min(e.end, end), lane)
+                if (events.none(::meets)) return@mapNotNull slice(null)
+                val lane = lanes.indexOfFirst { it.none(::meets) }
+                if (lane < 0) { left += e; return@mapNotNull null }
+                lanes[lane] += e
+                slice(lane)
+            }
+            return slices to left
         }
 
         fun running(e: Event) = shown >= e.start && shown < e.end

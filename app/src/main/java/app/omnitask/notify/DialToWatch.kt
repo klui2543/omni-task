@@ -9,10 +9,12 @@ import app.omnitask.model.load
 import app.omnitask.time.*
 import app.omnitask.ui.CalendarStyles
 import app.omnitask.widget.calendarArgb
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.io.ByteArrayOutputStream
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -38,6 +41,8 @@ object DialToWatch {
     /** Wear OS takes 100 KB in one item; the rest is room for its own words. */
     private const val MOST_BYTES = 90_000
     private const val SETTLE_MS = 1_500L
+    private const val ENOUGH_MS = 8_000L
+    private const val PUT_SECONDS = 5L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var waiting: Job? = null
@@ -55,8 +60,17 @@ object DialToWatch {
         }
     }
 
-    /** Sends now, for work in the background that ends with its caller. */
-    suspend fun send(context: Context) = withContext(Dispatchers.IO) { turn.withLock { read(context) } }
+    /**
+     * Sends now, for work in the background that ends with its caller, and waits until Wear OS has it, but no longer than
+     * [ENOUGH_MS]: a slow reading goes on by itself. False when it was not done by then.
+     */
+    suspend fun sendNow(context: Context): Boolean {
+        synchronized(this) { waiting?.cancel() }
+        val job = scope.launch { send(context.applicationContext) }
+        return withTimeoutOrNull(ENOUGH_MS) { job.join() } != null
+    }
+
+    private suspend fun send(context: Context) = turn.withLock { read(context) }
 
     private fun read(context: Context) {
         Lang.load(context)
@@ -65,8 +79,8 @@ object DialToWatch {
         val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return
         runCatching {
             val request = PutDataMapRequest.create(WatchDial.PATH).apply { dataMap.putByteArray(WatchDial.KEY, packed(plan, ::startOfDay)) }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the schedule did not go to the watch", it) }
-        }.onFailure { Log.w(TAG, "this phone cannot send to a watch", it) }
+            Tasks.await(Wearable.getDataClient(context).putDataItem(request), PUT_SECONDS, TimeUnit.SECONDS)
+        }.onFailure { Log.w(TAG, "the schedule did not go to the watch", it) }
     }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
