@@ -47,4 +47,6 @@
     <string name="face_old_watch">หน้าปัดนี้ใช้ได้กับ Wear OS 6 ขึ้นไป</string>
     <string name="face_no_answer">นาฬิกาไม่ตอบ ปิดหน้านี้แล้วเปิดใหม่</string>
     <string name="face_failed">ไม่สำเร็จ: %1$s</string>
+    <string name="punch_sound_on">เสียงทาบบัตร: เปิด</string>
+    <string name="punch_sound_off">เสียงทาบบัตร: ปิด</string>
 </resources>

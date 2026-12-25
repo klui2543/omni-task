@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     /** Whether Android would still ask when the red line was tapped; a "no" said just now does not open settings. */
     private var couldExplain = false
     private var testAt by mutableStateOf<LocalDateTime?>(null)
+    private var sound by mutableStateOf(false)
     /** The punch clock times, for whether "เตือนทาบบัตร" shows. */
     private var punch by mutableStateOf(PunchWatch.Watch())
 
@@ -126,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         .clickable { edit(Draft(WakeAlarm.next(LocalTime.of(6, 0)), pickedDay = false)) }.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 if (fix != null) FixPill(fix)
-                if (punchSet) PunchPill()
+                if (punchSet) PunchPills()
             } else {
                 Column(Modifier.clickable { edit(Draft(time, pickedDay = time != WakeAlarm.next(time.toLocalTime()))) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Label(stringResource(R.string.alarm_on, dayWord(time.toLocalDate())), W.text, 14, modifier = Modifier.padding(top = 6.dp))
@@ -137,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 val sleep = WakeAlarm.sleepMinutes(this@MainActivity)
                 if (sleep > 0) Pill(stringResource(R.string.sleep, hm(sleep)), if (sleep < 5 * 60) W.red else W.lime)
                 // "เตือนทาบบัตร" takes the place of "tap to change" (owner's mock ก, 2026-12-25); the time still opens the editor.
-                if (punchSet) PunchPill() else if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
+                if (punchSet) PunchPills() else if (fix == null) Pill(stringResource(R.string.tap_to_edit), W.muted)
             }
             val test = testAt
             Label(
@@ -148,8 +149,19 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PunchPill() {
+    private fun PunchPills() {
         Box(Modifier.clickable { startActivity(Intent(this, PunchListActivity::class.java)) }) { Pill(stringResource(R.string.punch_open), W.blue) }
+        SoundPill()
+    }
+
+    /** "เสียงทาบบัตร: ปิด/เปิด" (owner's pick, 2026-12-26): whether the reminder sounds as well as buzzes. */
+    @Composable
+    private fun SoundPill() {
+        Label(
+            stringResource(if (sound) R.string.punch_sound_on else R.string.punch_sound_off), if (sound) W.lime else W.muted, 12,
+            modifier = Modifier.padding(top = 7.dp).clip(RoundedCornerShape(50)).background(W.raised)
+                .clickable { sound = !sound; PunchSound.set(this, sound) }.padding(horizontal = 12.dp, vertical = 3.dp),
+        )
     }
 
     /** "จอเตือนไม่ขึ้น แตะเพื่อแก้" (owner's pick, 2026-12-24): the reminder would buzz with nothing on the screen. */
@@ -210,6 +222,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PunchBell.words()
+        sound = PunchSound.on(this)
         missing = PunchService.missing(this)
         // Puts the saved time back in the alarm clock, in case something (an update, a force stop) cleared it.
         WakeAlarm.schedule(this)
