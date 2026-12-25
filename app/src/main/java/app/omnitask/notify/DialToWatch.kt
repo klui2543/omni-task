@@ -3,12 +3,10 @@ package app.omnitask.notify
 import android.content.Context
 import android.util.Log
 import app.omnitask.data.CalendarReader
-import app.omnitask.model.Lang
 import app.omnitask.model.WatchDial
-import app.omnitask.model.load
 import app.omnitask.time.*
 import app.omnitask.ui.CalendarStyles
-import app.omnitask.widget.calendarArgb
+import androidx.compose.ui.graphics.toArgb
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -73,8 +71,6 @@ object DialToWatch {
     private suspend fun send(context: Context) = turn.withLock { read(context) }
 
     private fun read(context: Context) {
-        Lang.load(context)
-        CalendarStyles.load(context)
         // When the calendar or the vault cannot be read, the watch keeps what it has: an empty dial would say "free".
         val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return
         runCatching {
@@ -93,8 +89,10 @@ object DialToWatch {
         val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
         val events = CalendarReader.events(context, from.atStartOfDay(), until.atStartOfDay(), strict = true)
         val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
+        // As kept on the phone, not the screens' own state: this runs behind them.
+        val picked = CalendarStyles.kept(context).mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
         // The event's own colour, as in Google Calendar; one the phone does not have takes the colour picked in Omni.
-        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { looks[it.id]?.color ?: calendarArgb(it.calendarId) }
+        return WatchDial.plan(events, Scheduler.readVaultTasks(context), from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }) { looks[it.id]?.color ?: picked[it.calendarId] }
     }
 
     /** [plan] as it is sent, with fewer days ahead while it is over [most] bytes. */
