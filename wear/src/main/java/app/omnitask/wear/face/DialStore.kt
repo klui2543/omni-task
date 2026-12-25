@@ -9,19 +9,28 @@ import android.util.AtomicFile
 import android.util.Log
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchTodo
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.io.File
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.zip.GZIPInputStream
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The latest schedule from the phone, kept on the watch so the face goes on with the phone out of reach, and whether the dial is without colours. */
 object DialStore {
     private const val TAG = "DialStore"
     private const val MONO = "mono"
 
-    private class Read(val at: Long, val zone: ZoneId, val book: DialBook?)
+    private const val TICKS = "ticks"
+
+    private class Read(val at: Long, val zone: ZoneId, val plan: WatchDial.Plan?, val book: DialBook?)
+
+    /** Goes up with every new schedule and every tick, for a screen that shows them. */
+    val changes = MutableStateFlow(0)
 
     private var read: Read? = null
 
@@ -29,15 +38,43 @@ object DialStore {
     private fun prefs(context: Context) = context.getSharedPreferences("dial", Context.MODE_PRIVATE)
 
     /** The schedule on this watch's clock; null when the phone never sent one. */
+    fun book(context: Context): DialBook? = read(context).book
+
     @Synchronized
-    fun book(context: Context): DialBook? {
+    private fun read(context: Context): Read {
         val file = file(context)
         val at = file.baseFile.lastModified()
         val zone = ZoneId.systemDefault()
-        read?.takeIf { it.at == at && it.zone == zone }?.let { return it.book }
-        val book = if (at == 0L) null else runCatching { plan(file.readFully()) }.onFailure { Log.e(TAG, "the kept schedule cannot be read", it) }.getOrNull()?.let { DialBook.of(it, zone) }
-        read = Read(at, zone, book)
-        return book
+        read?.takeIf { it.at == at && it.zone == zone }?.let { return it }
+        val plan = if (at == 0L) null else runCatching { plan(file.readFully()) }.onFailure { Log.e(TAG, "the kept schedule cannot be read", it) }.getOrNull()
+        return Read(at, zone, plan, plan?.let { DialBook.of(it, zone, ticks(context)) }).also { read = it }
+    }
+
+    private fun ticks(context: Context) = WatchTodo.parse(prefs(context).getString(TICKS, null))
+
+    /** The tasks of today without a time and the overdue ones, as the list has them. */
+    fun todos(context: Context): List<WatchTodo.Row> = read(context).plan?.let { WatchTodo.rows(it, ticks(context), today()) }.orEmpty()
+
+    /** A tick the phone could not write, for a task that is not in the list any more. */
+    fun lostTick(context: Context): Boolean = read(context).plan?.let { p -> p.refused.any { id -> p.todos.none { it.id == id } } } == true
+
+    private fun today() = LocalDate.now().toEpochDay().toInt()
+
+    /** [row] ticked here, or taken back: shown at once, and the phone writes it in the note now or when it is back in reach. */
+    @Synchronized
+    fun tick(context: Context, row: WatchTodo.Row, done: Boolean) {
+        val plan = read(context).plan ?: return
+        val ticks = WatchTodo.ticked(plan, ticks(context), row, done, today(), System.currentTimeMillis())
+        prefs(context).edit().putString(TICKS, WatchTodo.render(ticks)).commit()
+        read = null
+        changes.value++
+        // One item holds them all, as writing it replaces what is still on its way.
+        runCatching {
+            val request = PutDataMapRequest.create(WatchTodo.TO_PHONE).apply { dataMap.putString(WatchTodo.KEY, WatchTodo.render(ticks)) }.asPutDataRequest().setUrgent()
+            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the tick did not go to the phone", it) }
+        }.onFailure { Log.w(TAG, "this watch cannot reach the phone", it) }
+        DialPicture.hurry()
+        redraw(context)
     }
 
     private fun plan(bytes: ByteArray): WatchDial.Plan? = WatchDial.parse(GZIPInputStream(bytes.inputStream()).use { it.readBytes() }.decodeToString())
@@ -63,6 +100,9 @@ object DialStore {
             throw e
         }
         read = null
+        // Those the phone has heard of are in what it sent.
+        read(context).plan?.let { prefs(context).edit().putString(TICKS, WatchTodo.render(WatchTodo.unheard(it, ticks(context)))).commit() }
+        changes.value++
     }
 
     /** Reads what the phone wrote before this app was there to hear of it. */

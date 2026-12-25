@@ -144,3 +144,7 @@
 หน้าปัดปฏิทิน: เลือกปฏิทินและสีบนมือถือ | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchFaceSetting(calendars)
 หน้าปัดปฏิทิน: เฉพาะปฏิทินของ Klui และที่เปิดไว้ | app/src/main/java/app/omnitask/notify/DialToWatch.kt | CalendarStyles.onWatch(
 หน้าปัดปฏิทิน: ปัดขวาถอยกลับ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | private fun swipes(
+# Klui 26 ธ.ค. "make me know everything to get all thing done from the watch" (แบบ ก: จำนวนที่ขอบ)
+หน้าปัดปฏิทิน: ป้ายจำนวนงานที่มีแค่วันที่ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | tab(canvas, scene.tabs.size, todo(scene.left)
+หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก แตะเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
+หน้าปัดปฏิทิน: มือถือติ๊กงานในโน้ตให้ | app/src/main/java/app/omnitask/notify/WatchListener.kt | TicksFromWatch.received(

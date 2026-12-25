@@ -93,6 +93,39 @@ class DriveRoutingTest {
         check(drive.text(omni, "Omni note.md") == "- [x] a ✅ 2026-10-10\n- [x] b ✅ 2026-10-01\n") { drive.text(omni, "Omni note.md")!! }
     }
 
+    /** Ticks sent by the watch ([app.omnitask.notify.TicksFromWatch]) end up in the note, and go again when taken back. */
+    @Test
+    fun aTickOnTheWatchIsWrittenInTheNoteAndTakenBack() {
+        val day = LocalDate.fromEpochDays(java.time.LocalDate.now().toEpochDay().toInt())
+        val before = "- [ ] ส่งใบเบิก #งาน ⏫ 📅 $day\n    - รายละเอียด\n- [ ] กินยา 🔁 every day 📅 $day\n    - [x] ย่อย\n"
+        val note = drive.nodes.values.first { it.name == "Omni note.md" }
+        note.text = before
+        note.version++
+        val repo = VaultRepository(context)
+        val read = { repo.load(vault).tasks }
+        fun plan() = app.omnitask.notify.TicksFromWatch.kept(context).let {
+            app.omnitask.model.WatchDial.Plan(0, 99999, todos = app.omnitask.model.WatchTodo.list(read(), it.written, day, LocalDate.fromEpochDays(day.toEpochDays() + 5)), heard = it.heard, refused = it.refused)
+        }
+        fun rows() = app.omnitask.model.WatchTodo.rows(plan(), emptyList(), day.toEpochDays())
+        fun send(row: app.omnitask.model.WatchTodo.Row, done: Boolean) {
+            val ticks = app.omnitask.model.WatchTodo.ticked(plan(), emptyList(), row, done, day.toEpochDays(), 1)
+            app.omnitask.notify.TicksFromWatch.keep(context, app.omnitask.model.WatchTodo.render(ticks))
+            app.omnitask.notify.TicksFromWatch.work(context, read)
+        }
+        check(rows().map { it.title } == listOf("กินยา", "ส่งใบเบิก")) { rows().toString() }
+        rows().forEach { send(it, true) }
+        val next = LocalDate.fromEpochDays(day.toEpochDays() + 1)
+        val after = "- [x] ส่งใบเบิก #งาน ⏫ 📅 $day ✅ $day\n    - รายละเอียด\n- [ ] กินยา 🔁 every day 📅 $next\n    - [ ] ย่อย\n"
+        check(drive.text(omni, "Omni note.md") == after) { drive.text(omni, "Omni note.md")!! }
+        check(rows().all { it.done } && rows().size == 2) { rows().toString() }
+        check(RecurHistory.all(context)["กินยา"] == listOf(day))
+        check(BehaviorLog.waiting(context).size == 2)
+        rows().forEach { send(it, false) }
+        check(drive.text(omni, "Omni note.md") == before) { drive.text(omni, "Omni note.md")!! }
+        check(rows().none { it.done || it.refused }) { rows().toString() }
+        check(RecurHistory.all(context)["กินยา"].isNullOrEmpty())
+    }
+
     @Test
     fun anEditedNoteReadsBackWithoutLoadingTheVault() {
         val repo = VaultRepository(context)

@@ -26,7 +26,8 @@ import kotlin.math.roundToLong
 
 /**
  * Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day.
- * A tap on an event opens its countdown ([Detail]), where the bezel goes to the event before or after it.
+ * A tap on an event opens its countdown ([Detail]), where the bezel goes to the event before or after it, and one on the
+ * count of tasks their list ([TodoActivity]).
  *
  * Two quick taps switch the colours off or on (owner, 2026-12-26: "to activate monochrome mode double tab the center,
  * 1 tap for the time scrolling"). A watch face cannot tell one tap from two, so the first tap always opens this screen;
@@ -57,7 +58,7 @@ class DialActivity : Activity() {
         dial = DialView(
             this, { DialBook.minuteOf(LocalDateTime.now()) }, { DialStore.book(this) },
             mono = DialStore.mono(this), battery = DialStore.battery(this), openedAt = opened,
-            onMono = { mono, andBack -> switch(mono, andBack) }, onTurn = ::stay, back = ::finish,
+            onMono = { mono, andBack -> switch(mono, andBack) }, onTurn = ::stay, onTodos = { startActivity(Intent(this, TodoActivity::class.java)) }, back = ::finish,
         )
         setContentView(dial)
         dial.requestFocus()
@@ -70,6 +71,11 @@ class DialActivity : Activity() {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        dial.readClock()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -113,7 +119,7 @@ class DialActivity : Activity() {
 
 /**
  * [onMono] is called when two taps switched the colours, with whether they were taps on the face, which wants to go back
- * there. [onTurn]: the dial was touched for longer than a tap.
+ * there. [onTurn]: the dial was touched for longer than a tap. [onTodos]: a tap on the count of tasks.
  */
 class DialView(
     context: Context,
@@ -124,6 +130,7 @@ class DialView(
     private val openedAt: Long = 0,
     private val onMono: (Boolean, Boolean) -> Unit = { _, _ -> },
     private val onTurn: () -> Unit = {},
+    private val onTodos: () -> Unit = {},
     private val back: () -> Unit,
 ) : View(context) {
     private var now = time()
@@ -219,7 +226,7 @@ class DialView(
         contentDescription = open?.let {
             val status = Detail.status(it, now)
             listOf(it.title, Detail.times(it), it.place, "${status.words} ${status.time}").filter(String::isNotEmpty).joinToString(", ")
-        } ?: "${Dial.day(shown)} ${Dial.clock(shown)}"
+        } ?: listOfNotNull("${Dial.day(shown)} ${Dial.clock(shown)}", book?.left(now)?.takeIf { it > 0 }?.let(Dial::todo)).joinToString(", ")
     }
 
     private fun open(event: Event?) {
@@ -317,13 +324,15 @@ class DialView(
     private fun level(e: MotionEvent) = abs(e.y - downY) <= max(abs(e.x - downX), slop.toFloat()) * LEVEL
 
     private fun tap(e: MotionEvent) {
-        val scale = Dial.scale(shown, book)
+        val scale = Dial.scale(shown, book, now)
+        val deg = angleOf(e) + 90
         val r = fromCentre(e)
         when {
             open != null -> performClick()
             r <= Dial.HUB * scale -> centre(e.eventTime)
             shown != now && Dial.onBack(toDial(e.x - width / 2f), toDial(e.y - height / 2f), scale) -> rewind()
-            else -> Dial.at(angleOf(e) + 90, r, shown, book)?.let(::open)
+            Dial.onTodo(deg, r, shown, book, now) -> onTodos()
+            else -> Dial.at(deg, r, shown, book, now)?.let(::open)
         }
     }
 

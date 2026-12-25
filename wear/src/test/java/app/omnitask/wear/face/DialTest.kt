@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchTodo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
@@ -391,6 +392,100 @@ class DialTest {
         DialStore.fromPhone(context, map)
         DialStore.fromPhone(context, map.apply { putByteArray(WatchDial.KEY, byteArrayOf(1, 2, 3)) })
         assertEquals("ประชุม", DialStore.book(context)!!.events.first().title)
+    }
+
+    private fun todos(today: Int, vararg late: Int) = late.mapIndexed { i, n -> WatchTodo.Todo("t$i", listOf("ส่งใบเบิกค่าอบรม", "ต่อประกันรถ", "จองตั๋วรถไฟ", "ซื้อยาสีฟัน")[i], listOf(WatchTodo.Run(today, today + 20, n))) }
+
+    private fun counted(ticks: List<WatchTodo.Tick> = emptyList()): DialBook {
+        val day = friday.toInt()
+        val plan = WatchDial.Plan(day - 7, day + 31, allDay = listOf(WatchDial.AllDay("วันคริสต์มาส", day, day, green)), todos = todos(day, 2, 1, 0, 0))
+        return DialBook.of(plan, ZoneId.of("Asia/Bangkok"), ticks)
+    }
+
+    @Test fun theCountOfTasksIsATabAfterTheOthersAndATapOpensTheList() {
+        val book = counted()
+        assertEquals(4, book.left(at(0, 625)))
+        save("todo", at(0, 625), book)
+        save("todo-mono", at(0, 625), book, look = Dial.Look(mono = true, battery = 64))
+        assertTrue(Dial.onTodo(45.0, 214f, at(0, 625), book))
+        // The other tab, the slices and the rest of the rim are not it.
+        assertFalse(Dial.onTodo(15.0, 214f, at(0, 625), book))
+        assertFalse(Dial.onTodo(45.0, 150f, at(0, 625), book))
+        assertFalse(Dial.onTodo(75.0, 214f, at(0, 625), book))
+        // They are today's: another day has no count, and neither has a day with nothing left.
+        assertFalse(Dial.onTodo(15.0, 214f, at(1, 800), book, now = at(0, 625)))
+        var opened = 0
+        val view = DialView(host(), { at(0, 625) }, { book }, onTodos = { opened++ }, back = {}).apply { layout(0, 0, 450, 450) }
+        tap(view, 225 + 212 * sin(Math.toRadians(45.0)).toFloat(), 225 - 212 * cos(Math.toRadians(45.0)).toFloat())
+        assertEquals(1, opened)
+        assertTrue(view.contentDescription.endsWith("งาน 4"))
+    }
+
+    @Test fun aTickHereCountsAtOnceAndTheTabGoesWithTheLast() {
+        val day = friday.toInt()
+        fun tick(i: Int) = WatchTodo.Tick("t$i", true, 5L + i, "x", day, 0)
+        assertEquals(3, counted(listOf(tick(0))).left(at(0, 625)))
+        val none = counted(List(4, ::tick))
+        assertEquals(0, none.left(at(0, 625)))
+        assertFalse(Dial.onTodo(45.0, 214f, at(0, 625), none))
+    }
+
+    @Test fun aTickIsKeptUntilThePhoneHasHeardOfIt() {
+        val day = LocalDate.now().toEpochDay().toInt()
+        val plan = WatchDial.Plan(day - 7, day + 31, todos = todos(day, 2, 0))
+        DialStore.keep(context, zip(plan))
+        assertEquals(listOf("ส่งใบเบิกค่าอบรม", "ต่อประกันรถ"), DialStore.todos(context).map { it.title })
+        DialStore.tick(context, DialStore.todos(context).first(), true)
+        assertEquals(listOf(true, false), DialStore.todos(context).map { it.done })
+        assertTrue(DialStore.todos(context).first().waiting)
+        // An older schedule that was on its way changes nothing.
+        DialStore.keep(context, zip(plan.copy(timed = listOf(WatchDial.Timed("x", 0, 0)))))
+        assertTrue(DialStore.todos(context).first().done)
+        // The phone could not write it: the row is open again, and says so.
+        DialStore.keep(context, zip(plan.copy(heard = Long.MAX_VALUE - 10, refused = listOf("t0"))))
+        assertEquals(listOf(true, false), DialStore.todos(context).map { it.refused })
+        assertFalse(DialStore.todos(context).first().done)
+        // The next one counts although the phone's mark is ahead of this clock.
+        DialStore.tick(context, DialStore.todos(context).first(), true)
+        assertTrue(DialStore.todos(context).first().done)
+    }
+
+    /** Lays the list out and draws it, since there is no window to take a picture of. */
+    @Test fun theListIsHeldToTickAndTappedToTakeBack() {
+        val day = LocalDate.now().toEpochDay().toInt()
+        DialStore.keep(context, zip(WatchDial.Plan(day - 7, day + 31, todos = todos(day, 2, 1, 0, 0), heard = 0)))
+        val activity = Robolectric.buildActivity(TodoActivity::class.java).setup()
+        val view = (activity.get().findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0)
+        later(100)
+        fun picture(name: String) {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File("build/dial").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        picture("list")
+        val x = view.width / 2f
+        val y = view.height * .42f
+        fun done() = DialStore.todos(context).map { it.done }
+        // Compose counts a held finger on the real clock, not on the test's.
+        fun wait(ms: Long) = repeat((ms / 20).toInt()) { Thread.sleep(20); later(20) }
+        fun move(from: Float, by: Float) {
+            for (i in 1..6) { send(view, MotionEvent.ACTION_MOVE, x, from + by * i / 6); later(16) }
+        }
+        // Let go too soon, or dragged away, it is not a tick.
+        send(view, MotionEvent.ACTION_DOWN, x, y); wait(500); send(view, MotionEvent.ACTION_UP, x, y); wait(700)
+        assertEquals(0, done().count { it })
+        send(view, MotionEvent.ACTION_DOWN, x, y); later(50); move(y, -60f); wait(1200); send(view, MotionEvent.ACTION_UP, x, y - 60); later(300)
+        assertEquals(0, done().count { it })
+        send(view, MotionEvent.ACTION_DOWN, x, y - 60); later(16); move(y - 60, 200f); send(view, MotionEvent.ACTION_UP, x, y + 140); later(1500)
+        send(view, MotionEvent.ACTION_DOWN, x, y); wait(1200)
+        assertEquals(listOf(true, false, false, false), done())
+        // The same finger lifting does not take it back.
+        send(view, MotionEvent.ACTION_UP, x, y); later(300)
+        assertEquals(1, done().count { it })
+        picture("list-done")
+        tap(view, x, y); later(300)
+        assertEquals(0, done().count { it })
+        activity.pause().stop().destroy()
     }
 
     private fun dial(activity: DialActivity) = (activity.findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0) as DialView

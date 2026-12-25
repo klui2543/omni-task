@@ -3,6 +3,7 @@ package app.omnitask.notify
 import android.content.Context
 import app.omnitask.model.Lang
 import app.omnitask.model.PunchWatch
+import app.omnitask.model.WatchTodo
 import app.omnitask.model.load
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -13,7 +14,8 @@ import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
 /**
- * What comes from the watch: a button tapped on its punch clock reminder ([PunchToWatch.taps]), and a wake time. A wake
+ * What comes from the watch: a button tapped on its punch clock reminder ([PunchToWatch.taps]), a task
+ * ticked in its list ([TicksFromWatch]), and a wake time. A wake
  * time set on the watch becomes tonight's wake time, so the sleep card counts the
  * hours from it. It is saved straight into the app's preferences; an open app picks it up from there.
  */
@@ -25,6 +27,11 @@ class WatchListener : WearableListenerService() {
                 if (PunchToWatch.taps(this, DataMapItem.fromDataItem(e.dataItem).dataMap.getString(PunchWatch.KEY_TEXT))) {
                     Scheduler.reschedule(this, Scheduler.loadVaultTasks(this))
                 }
+                return@forEach
+            }
+            if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == WatchTodo.TO_PHONE) {
+                Lang.load(this)
+                TicksFromWatch.received(this, DataMapItem.fromDataItem(e.dataItem).dataMap.getString(WatchTodo.KEY))
                 return@forEach
             }
             if (e.type != DataEvent.TYPE_CHANGED || e.dataItem.uri.path != WatchAlarm.FROM_WATCH) return@forEach

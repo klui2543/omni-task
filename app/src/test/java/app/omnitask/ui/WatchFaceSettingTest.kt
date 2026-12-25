@@ -74,7 +74,7 @@ class WatchFaceSettingTest {
         row("SiRxShift").assertIsOn()
         row("me@x").assertIsOn()
         row("Job").assertIsOff()
-        row("งานที่มีเวลาใน Omni").assertIsOn()
+        row("งานใน Omni").assertIsOn()
         rule.onNode(hasText("Family")).assertDoesNotExist()
         // No calendar permission here: it must not look like a free day.
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("อ่านตารางไม่ได้ กำลังลองใหม่")).fetchSemanticsNodes().isNotEmpty() }
@@ -82,7 +82,7 @@ class WatchFaceSettingTest {
 
         row("Job").performClick()
         row("me@x").performClick()
-        row("งานที่มีเวลาใน Omni").performClick()
+        row("งานใน Omni").performClick()
         rule.waitForIdle()
         row("Job").assertIsOn()
         row("me@x").assertIsOff()

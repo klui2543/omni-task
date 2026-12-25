@@ -72,11 +72,18 @@ object WatchDial {
 
     /** Everything known from day [from] up to but not on day [until] (days since 1970). Outside it nothing is known, which is not the same as free. */
     @Serializable
-    data class Plan(val from: Int, val until: Int, val timed: List<Timed> = emptyList(), val allDay: List<AllDay> = emptyList()) {
+    data class Plan(
+        val from: Int, val until: Int, val timed: List<Timed> = emptyList(), val allDay: List<AllDay> = emptyList(),
+        /** The tasks behind the count on the rim ([WatchTodo]), and the colour picked for tasks. */
+        val todos: List<WatchTodo.Todo> = emptyList(), val taskColor: Int? = null,
+        /** The time of the last tick from the watch that this plan knows of, and the ticks that could not be written. */
+        val heard: Long = 0, val refused: List<String> = emptyList(),
+    ) {
         fun render(): String = json.encodeToString(this)
 
         /** The same plan with fewer days ahead, for when it is too large to send whole. [endMillis]: when day [last] starts. */
-        fun upTo(last: Int, endMillis: Long): Plan = Plan(from, last, timed.filter { it.start < endMillis }, allDay.filter { it.first < last })
+        fun upTo(last: Int, endMillis: Long): Plan =
+            copy(until = last, timed = timed.filter { it.start < endMillis }, allDay = allDay.filter { it.first < last }, todos = todos.filter { t -> t.runs.any { it.first < last } })
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -86,7 +93,7 @@ object WatchDial {
 
     /**
      * The [events] and the open [tasks] with a time, from day [from] up to but not on [until]. A task without a time is not
-     * on the dial. [taskColor] is the colour picked for tasks. [millis] turns the phone's clock time into epoch milliseconds.
+     * on the dial but in [WatchTodo]'s list. [taskColor] is the colour picked for tasks. [millis] turns the phone's clock time into epoch milliseconds.
      */
     fun plan(events: List<CalendarEvent>, tasks: List<Task>, from: LocalDate, until: LocalDate, millis: (LocalDateTime) -> Long, place: (CalendarEvent) -> String = { "" }, taskColor: Int? = null, color: (CalendarEvent) -> Int?): Plan {
         val (whole, timed) = events.partition { it.allDay }

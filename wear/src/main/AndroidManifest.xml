@@ -133,6 +133,15 @@
             android:taskAffinity="app.omnitask.dial"
             android:theme="@style/Dial" />
 
+        <!-- Today's tasks, from the count on the dial. A task of its own, so that a swipe goes back to the face and not to an
+             Omni Watch left open. -->
+        <activity
+            android:name=".face.TodoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.omnitask.todo" />
+
         <service
             android:name=".face.BigPicture"
             android:exported="true"

@@ -5,6 +5,7 @@ import android.util.Log
 import app.omnitask.data.CalendarReader
 import app.omnitask.model.Profile
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchTodo
 import app.omnitask.time.*
 import app.omnitask.ui.CalendarStyles
 import androidx.compose.ui.graphics.toArgb
@@ -73,6 +74,8 @@ object DialToWatch {
     private suspend fun send(context: Context) = turn.withLock { read(context) }
 
     private fun read(context: Context) {
+        // Ticks the watch sent while the notes could not be read are tried again here.
+        TicksFromWatch.work(context)
         // When the calendar or the vault cannot be read, the watch keeps what it has: an empty dial would say "free".
         val plan = runCatching { plan(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return
         runCatching {
@@ -104,10 +107,17 @@ object DialToWatch {
         val looks = CalendarReader.looks(context, from.atStartOfDay(), until.atStartOfDay())
         // The colour picked in Omni for the calendar (owner, 2026-12-26), else the event's own, as in Google Calendar.
         val picked = kept.mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
-        val tasks = if (CalendarStyles.tasksOnWatch(kept)) Scheduler.readVaultTasks(context) else emptyList()
-        return WatchDial.plan(events, tasks, from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }, taskColor = picked[CalendarStyles.TASKS]) {
+        // Before the notes: a tick written in between is then not said to be heard, and the watch keeps showing it as its own.
+        val ticks = TicksFromWatch.kept(context)
+        val withTasks = CalendarStyles.tasksOnWatch(kept)
+        val tasks = if (withTasks) Scheduler.readVaultTasks(context) else emptyList()
+        val plan = WatchDial.plan(events, tasks, from, until, ::millis, place = { looks[it.id]?.place.orEmpty() }, taskColor = picked[CalendarStyles.TASKS]) {
             picked[it.calendarId] ?: looks[it.id]?.color
         }
+        return plan.copy(
+            todos = if (withTasks) WatchTodo.list(tasks, ticks.written, today, until) else emptyList(),
+            taskColor = picked[CalendarStyles.TASKS], heard = ticks.heard, refused = ticks.refused,
+        )
     }
 
     /** The owner's shift words, as the punch reminders have them, which say what a shift calendar is. */

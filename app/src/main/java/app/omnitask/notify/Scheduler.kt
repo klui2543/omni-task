@@ -107,6 +107,9 @@ object Scheduler {
         check(all.notePaths.any { !drive || !it.startsWith(app.omnitask.data.VaultText.OMNI_DIR + "/") }) { "no notes in the vault" }
     }
 
+    /** The folder the app was pointed at, or null when none is. */
+    fun vault(context: Context): Uri? = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse)
+
     private fun vaultTasks(context: Context, look: (VaultRepository.Snapshot) -> Unit): List<Task> {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
         // Tasks in parked project branches stay quiet: no alarms, not in the widgets.

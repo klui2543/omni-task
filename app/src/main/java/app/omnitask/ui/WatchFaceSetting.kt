@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * What the calendar watch face shows and in which colour (owner's pick ก, 2026-12-26, mock omni/watch-calendars): each
- * calendar shown in Omni, and the tasks that have a time, with a colour dot and a switch, under a small dial that follows.
+ * calendar shown in Omni, and the tasks, with a colour dot and a switch, under a small dial that follows.
  */
 @Composable
 fun WatchFaceSetting(choices: CalendarChoices) {
@@ -78,7 +78,7 @@ fun WatchFaceSetting(choices: CalendarChoices) {
             WatchRow(cal.id, cal.name.ifBlank { cal.account }, on = cal.id in on, note = CalendarStyles.label(cal.id), from = from, partner = CalendarStyles.isPartner(cal.id), open = open)
             if (styling == cal.id) WatchColour(cal.id)
         }
-        WatchRow(CalendarStyles.TASKS, tr("งานที่มีเวลาใน Omni", "Omni tasks with a time"), on = CalendarStyles.tasksOnWatch(kept), open = open)
+        WatchRow(CalendarStyles.TASKS, tr("งานใน Omni", "Omni tasks"), on = CalendarStyles.tasksOnWatch(kept), from = tr("มีเวลาเป็นเส้น มีแค่วันที่เป็นจำนวนที่ขอบ", "With a time: a line. With only a date: a count on the rim"), open = open)
         if (styling == CalendarStyles.TASKS) WatchColour(CalendarStyles.TASKS)
         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(C.cardBorder))
         LastSent()
