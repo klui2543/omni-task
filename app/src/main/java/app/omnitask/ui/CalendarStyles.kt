@@ -168,10 +168,10 @@ fun realDayFacts(calendars: List<CalendarReader.Calendar>, profile: Profile, day
     calendarNames = calendars.associate { it.id to it.name },
 )
 
-/** A calendar's colour dot, tappable to open [CalendarStyleEditor]. */
+/** A calendar's colour dot, tappable to open [CalendarStyleEditor]; [usual] is its colour while none is picked, when known. */
 @Composable
-fun CalendarDot(calendarId: Long, onClick: () -> Unit) {
-    val c = CalendarStyles.color(calendarId)
+fun CalendarDot(calendarId: Long, usual: Color? = null, onClick: () -> Unit) {
+    val c = CalendarStyles.color(calendarId) ?: usual
     Box(
         Modifier.size(32.dp).clip(CircleShape).background(c ?: C.raised).border(1.dp, if (c == null) C.control else c, CircleShape)
             .clickable(onClickLabel = tr("ตั้งสีและป้ายชื่อ", "Set colour and label"), onClick = onClick),

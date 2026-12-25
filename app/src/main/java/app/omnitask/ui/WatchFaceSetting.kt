@@ -66,13 +66,16 @@ fun WatchFaceSetting(choices: CalendarChoices) {
     val on = CalendarStyles.onWatch(calendars, choices.hidden, kept, remember { DialToWatch.profile(context) })
     SettingsGroup(tr("หน้าปัดนาฬิกา", "Watch face")) {
         Text(
-            tr("เปิดปฏิทินที่อยากให้ขึ้นบนนาฬิกา แตะวงกลมเพื่อเลือกสี ถ้าไม่เลือกจะใช้สีจาก Google", "Switch on the calendars to show on the watch. Tap a circle to pick a colour; without one it is Google's."),
+            tr("เปิดปฏิทินที่อยากให้ขึ้นบนนาฬิกา แตะวงกลมเพื่อเลือกสี สีนี้ใช้ทั้งในมือถือและนาฬิกา ถ้าไม่เลือกจะใช้สีเดิม", "Switch on the calendars to show on the watch. Tap a circle to pick a colour, for the phone and the watch alike; without one it keeps its own."),
             color = C.muted, fontSize = TS.caption,
         )
         DialPreview(kept, choices, Modifier.fillMaxWidth().padding(vertical = 10.dp))
         val open = { id: Long -> styling = if (styling == id) null else id }
+        // The same calendar can come from Google and from DAVx5: then where from tells them apart, as in the list above.
+        val twice = calendars.groupBy { it.name }.filterValues { it.size > 1 }.keys
         calendars.forEach { cal ->
-            WatchRow(cal.id, cal.name.ifBlank { cal.account }, on = cal.id in on, note = CalendarStyles.whose(cal.id), partner = CalendarStyles.isPartner(cal.id), open = open)
+            val from = if (cal.name in twice) listOfNotNull(cal.source, cal.account.takeIf { it.isNotBlank() && it != cal.source }).joinToString(", ") else ""
+            WatchRow(cal.id, cal.name.ifBlank { cal.account }, on = cal.id in on, note = CalendarStyles.label(cal.id), from = from, partner = CalendarStyles.isPartner(cal.id), open = open)
             if (styling == cal.id) WatchColour(cal.id)
         }
         WatchRow(CalendarStyles.TASKS, tr("งานที่มีเวลาใน Omni", "Omni tasks with a time"), on = CalendarStyles.tasksOnWatch(kept), open = open)
@@ -83,7 +86,7 @@ fun WatchFaceSetting(choices: CalendarChoices) {
 }
 
 @Composable
-private fun WatchRow(id: Long, name: String, on: Boolean, note: String? = null, partner: Boolean = false, open: (Long) -> Unit) {
+private fun WatchRow(id: Long, name: String, on: Boolean, note: String? = null, from: String = "", partner: Boolean = false, open: (Long) -> Unit) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) {
@@ -91,10 +94,11 @@ private fun WatchRow(id: Long, name: String, on: Boolean, note: String? = null, 
         }.padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CalendarDot(id) { open(id) }
+        CalendarDot(id, usual = if (id == CalendarStyles.TASKS) Color(WatchDial.TASK) else null) { open(id) }
         Box(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, color = C.text, fontSize = TS.body)
+            if (from.isNotEmpty()) Text(from, color = C.muted, fontSize = TS.caption)
             if (partner) Text(tr("ปฏิทินของแฟน", "My partner's calendar"), color = C.freeTime.both, fontSize = TS.caption)
             else if (note != null) Text(tr("ป้าย: $note", "Label: $note"), color = C.muted, fontSize = TS.caption)
         }
@@ -133,39 +137,69 @@ internal fun sentWords(at: Long?, now: LocalDateTime, zone: ZoneId = ZoneId.syst
     return tr("ส่งถึงนาฬิกาล่าสุด $day$time", "Last sent to the watch $day$time")
 }
 
-/** A thing on the small dial: from and to in minutes from now, a task's being the same. */
-internal data class DialPiece(val from: Float, val to: Float, val color: Color)
+/** A thing on the small dial: from and to in minutes from now, a task's being the same. [lane]: 0 the outer half and 1 the inner, where two are at once. */
+internal data class DialPiece(val from: Float, val to: Float, val color: Color, val lane: Int? = null)
 
 /** What of [plan] is on the dial at [now]: from two hours back to ten ahead, as on the watch. */
-internal fun pieces(plan: WatchDial.Plan, now: Long): List<DialPiece> = plan.timed.mapNotNull {
-    val from = (it.start - now) / 60_000f
-    val to = (it.end - now) / 60_000f
-    if (to < -BACK || from >= AHEAD) return@mapNotNull null
-    // The watch's own colours for a task and for an event without one.
-    DialPiece(from.coerceAtLeast(-BACK), to.coerceAtMost(AHEAD), it.color?.let(::Color) ?: if (it.task) Color(0xFF1EA7EE) else Color(0xFF8A8A8A))
+internal fun pieces(plan: WatchDial.Plan, now: Long): List<DialPiece> {
+    val seen = plan.timed.mapNotNull {
+        val from = (it.start - now) / 60_000f
+        val to = (it.end - now) / 60_000f
+        if (to < -BACK || from >= AHEAD) return@mapNotNull null
+        // As on the watch: a slice is dark enough for white words, a line is not touched.
+        val color = if (it.task) it.color ?: WatchDial.TASK else WatchDial.tone(it.color ?: WatchDial.UNKNOWN)
+        DialPiece(from.coerceAtLeast(-BACK), to.coerceAtMost(AHEAD), Color(color))
+    }
+    val ends = floatArrayOf(-BACK, -BACK)
+    return seen.map { p ->
+        if (p.isLine || seen.none { it !== p && !it.isLine && it.from < p.to && it.to > p.from }) return@map p
+        val lane = ends.indexOfFirst { it <= p.from }.coerceAtLeast(0)
+        ends[lane] = maxOf(ends[lane], p.to)
+        p.copy(lane = lane)
+    }
 }
+
+/** Shorter than this is a line on the watch, not a slice. */
+private val DialPiece.isLine get() = to - from < 16f
 
 private const val BACK = 120f
 private const val AHEAD = 600f
 
-/** A small dial with the real schedule, in the colours as set. It stays as it was when the calendar cannot be read. */
+/** A small dial with the real schedule, in the colours as set. While it cannot be read it says so: an empty dial would say "free". */
 @Composable
 private fun DialPreview(kept: Map<Long, CalendarStyles.Style>, choices: CalendarChoices, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
-    var shown by remember { mutableStateOf(emptyList<DialPiece>()) }
+    var shown by remember { mutableStateOf<List<DialPiece>?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(kept, choices.hidden, choices.calendars) {
-        try {
-            val at = LocalDateTime.now()
-            shown = withContext(Dispatchers.IO) { pieces(DialToWatch.plan(context), System.currentTimeMillis()) }
-            now = at
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("WatchFaceSetting", "the small dial could not be drawn", e)
+        while (true) {
+            try {
+                shown = withContext(Dispatchers.IO) { pieces(DialToWatch.plan(context), System.currentTimeMillis()) }
+                now = LocalDateTime.now()
+                failed = false
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("WatchFaceSetting", "the small dial could not be drawn", e)
+                shown = null
+                failed = true
+                delay(10_000)
+            }
         }
     }
-    SmallDial(shown, now, modifier)
+    val pieces = shown
+    if (pieces == null) {
+        Box(modifier.height(170.dp), contentAlignment = Alignment.Center) {
+            Text(
+                if (failed) tr("อ่านตารางไม่ได้ กำลังลองใหม่", "The schedule could not be read. Trying again.") else tr("กำลังอ่านตาราง", "Reading the schedule"),
+                color = if (failed) C.amber else C.muted, fontSize = TS.caption,
+            )
+        }
+        return
+    }
+    SmallDial(pieces, now, modifier)
 }
 
 @Composable
@@ -187,25 +221,22 @@ private fun DrawScope.dial(pieces: List<DialPiece>, minute: Int) {
     drawCircle(Color.Black, r)
     repeat(12) { line(.88f, .94f, it * 30f, Color.White, .02f) }
     fun ring(radius: Float) = Rect(center, radius * r)
-    // The longest first, so that a short one is never under it.
-    pieces.filter { it.to - it.from >= SHORT }.sortedByDescending { it.to - it.from }.forEach {
+    pieces.filter { !it.isLine }.forEach {
         val start = degrees(it.from)
         val sweep = (it.to - it.from) * .5f
         val slice = Path().apply {
-            arcTo(ring(.86f), start, sweep, true)
-            arcTo(ring(.33f), start + sweep, -sweep, false)
+            arcTo(ring(if (it.lane == 1) .59f else .86f), start, sweep, true)
+            arcTo(ring(if (it.lane == 0) .6f else .33f), start + sweep, -sweep, false)
             close()
         }
         drawPath(slice, it.color)
         drawPath(slice, Color.Black, style = Stroke(.02f * r))
     }
-    pieces.filter { it.to - it.from < SHORT }.forEach { line(.33f, .86f, degrees((it.from + it.to) / 2), it.color, .03f) }
+    pieces.filter { it.isLine }.forEach { line(.33f, .86f, degrees((it.from + it.to) / 2), it.color, .03f) }
     drawCircle(Color.Black, .27f * r)
     drawCircle(Color.White, .27f * r, style = Stroke(.04f * r))
     line(.33f, .62f, minute * .5f - 90, HAND, .05f)
     line(.33f, .8f, minute * 6f - 90, HAND, .025f)
 }
 
-/** Shorter than this is a line on the watch, not a slice. */
-private const val SHORT = 16f
 private val HAND = Color(0xFFFF1F4B)

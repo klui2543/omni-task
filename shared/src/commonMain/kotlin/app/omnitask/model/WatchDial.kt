@@ -2,6 +2,9 @@ package app.omnitask.model
 
 import app.omnitask.notify.CalendarEvent
 import app.omnitask.time.*
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -22,6 +25,36 @@ object WatchDial {
     /** The days sent, counted from today: enough to turn the dial a week back and a month ahead. */
     const val DAYS_BACK = 7
     const val DAYS_AHEAD = 31
+
+    /** An Omni task's blue until another colour is picked, and an event whose colour is not known. */
+    const val TASK = 0xFF1EA7EE.toInt()
+    const val UNKNOWN = 0xFF12A59A.toInt()
+
+    /**
+     * [color] as a slice has it: itself where white words show on it, or the same hue just dark enough. Google's yellow
+     * is the usual one that is not. Here so that the phone's small dial has the watch's colours.
+     */
+    fun tone(color: Int): Int {
+        val rgb = List(3) { (color shr (16 - 8 * it) and 0xFF) / 255.0 }
+        val top = rgb.max()
+        val low = rgb.min()
+        val light = (top + low) / 2
+        val spread = top - low
+        val sat = if (spread == 0.0) 0.0 else spread / (1 - abs(2 * light - 1))
+        // Where each channel sits between the darkest (0) and the brightest (1): the hue, which stays.
+        val place = rgb.map { if (spread == 0.0) 0.0 else (it - low) / spread }
+        var l = light
+        var out = rgb
+        while (1.05 / (luminance(out) + .05) < 2.9 && l > .05) {
+            l -= .01
+            val c = (1 - abs(2 * l - 1)) * sat
+            out = place.map { l - c / 2 + it * c }
+        }
+        return out.fold(0xFF) { all, v -> (all shl 8) or (v * 255).roundToInt().coerceIn(0, 255) }
+    }
+
+    private fun luminance(rgb: List<Double>): Double =
+        rgb.map { if (it < .04045) it / 12.92 else ((it + .055) / 1.055).pow(2.4) }.let { (r, g, b) -> .2126 * r + .7152 * g + .0722 * b }
 
     /** Longer than one line on the watch; an address pasted whole would only fill the message. */
     private const val PLACE = 60

@@ -47,6 +47,18 @@ class WatchDialTest {
         assertEquals(listOf(WatchDial.Timed("อาบน้ำ", ms(at(26, 22)), ms(at(26, 22)), task = true)), p.timed)
     }
 
+    @Test fun aLightColourIsDarkenedInItsOwnHueAndADarkOneIsLeft() {
+        assertEquals(0xFF112233.toInt(), WatchDial.tone(0xFF112233.toInt()))
+        // The palette's blue and pink, as Android's own colour tools gave them on the watch before.
+        assertEquals(0xFF7A99C3.toInt(), WatchDial.tone(0xFF9DB4D3.toInt()))
+        assertEquals(0xFFC9819A.toInt(), WatchDial.tone(0xFFD49AAE.toInt()))
+    }
+
+    @Test fun aPickedTaskColourGoesAlong() {
+        val p = WatchDial.plan(emptyList(), listOf(task("กินยา", 26, LocalTime(9, 0))), from, until, ::ms, taskColor = 7) { null }
+        assertEquals(7, p.timed.single().color)
+    }
+
     @Test fun whatIsSentIsReadBack() {
         val p = plan(listOf(CalendarEvent(1, "ประชุม \"ใหญ่\"\nชั้น 2 🎉", at(26, 9), at(26, 10), calendarId = 5), CalendarEvent(3, "หยุด", at(28, 0), at(29, 0), allDay = true)), listOf(task("ยา", 26, LocalTime(8, 0))))
         assertEquals(p, WatchDial.parse(p.render()))

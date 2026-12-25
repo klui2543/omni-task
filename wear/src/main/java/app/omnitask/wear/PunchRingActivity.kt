@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -217,7 +218,7 @@ class PunchRingActivity : ComponentActivity() {
     private fun Picker(current: Int, onPick: (Int) -> Unit, onCancel: () -> Unit) {
         BackHandler(onBack = onCancel)
         Column(
-            Modifier.fillMaxSize().background(Color.Black),
+            Modifier.fillMaxSize().swipeBack(onCancel).background(Color.Black),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -347,7 +348,7 @@ class PunchRingActivity : ComponentActivity() {
             stopped = null
         }
         Column(
-            Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().swipeBack { stopped = null }.background(Color.Black).padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -401,4 +402,10 @@ private suspend fun AwaitPointerEventScope.waitForHeldUp(): PointerInputChange? 
         if (change.isOutOfBounds(size, extendedTouchPadding)) return null
         change.consume()
     }
+}
+
+/** A swipe to the right goes back, on the screens over the reminder: its theme has the system's swipe off, so that the reminder itself is not lost. */
+private fun Modifier.swipeBack(onBack: () -> Unit): Modifier = pointerInput(Unit) {
+    var gone = 0f
+    detectHorizontalDragGestures(onDragStart = { gone = 0f }, onDragEnd = { if (gone > size.width * .25f) onBack() }) { _, by -> gone += by }
 }

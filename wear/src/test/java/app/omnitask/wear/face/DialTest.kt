@@ -346,6 +346,11 @@ class DialTest {
         val turned = view.contentDescription
         swipe(view, 67f, 225f, 10f, -90f)
         assertNotEquals(turned, view.contentDescription)
+        // Level at first, then up along the ring: no swipe after all.
+        send(view, MotionEvent.ACTION_DOWN, 40f, 225f)
+        send(view, MotionEvent.ACTION_MOVE, 80f, 225f)
+        send(view, MotionEvent.ACTION_MOVE, 180f, 80f)
+        send(view, MotionEvent.ACTION_UP, 225f, 60f)
         assertEquals(0, left)
     }
 

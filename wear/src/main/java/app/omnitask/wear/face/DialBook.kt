@@ -1,7 +1,5 @@
 package app.omnitask.wear.face
 
-import android.graphics.Color
-import androidx.core.graphics.ColorUtils
 import app.omnitask.model.WatchDial
 import java.time.Instant
 import java.time.LocalDateTime
@@ -10,7 +8,7 @@ import java.time.ZoneId
 /** One thing on the dial. Times are minutes since 1970 on the watch's own clock, so days join up without a gap. */
 data class Event(val title: String, val start: Long, val end: Long, val color: Int, val task: Boolean = false, val place: String = "") {
     /** [color] as it is drawn: dark enough for white words on it. */
-    val tone: Int by lazy { readable(color) }
+    val tone: Int by lazy { WatchDial.tone(color) }
 
     /** Too short for a slice: drawn as a line at its time. */
     val isLine: Boolean get() = end - start < SHORT
@@ -22,19 +20,7 @@ data class Event(val title: String, val start: Long, val end: Long, val color: I
 
 /** An all-day event, from its [first] day to its [last], both included, as days since 1970. */
 data class WholeDay(val title: String, val first: Long, val last: Long, val color: Int) {
-    val tone: Int by lazy { readable(color) }
-}
-
-/** The colour itself where white words show on it, or the same hue just dark enough. Google's yellow is the usual one that is not. */
-private fun readable(color: Int): Int {
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(color, hsl)
-    var out = color or 0xFF000000.toInt()
-    while (ColorUtils.calculateContrast(Color.WHITE, out) < 2.9 && hsl[2] > .05f) {
-        hsl[2] -= .01f
-        out = ColorUtils.HSLToColor(hsl)
-    }
-    return out
+    val tone: Int by lazy { WatchDial.tone(color) }
 }
 
 /**
@@ -59,7 +45,6 @@ class DialBook(val from: Long, val until: Long, events: List<Event>, val wholeDa
 
     companion object {
         const val DAY = 1440L
-        private const val UNKNOWN = 0xFF12A59A.toInt()
         private val ORDER = compareBy<Event>({ it.start }, { it.end }, { it.title })
 
         fun minuteOf(time: LocalDateTime): Long = time.toLocalDate().toEpochDay() * DAY + time.hour * 60 + time.minute
@@ -68,8 +53,8 @@ class DialBook(val from: Long, val until: Long, events: List<Event>, val wholeDa
             fun minute(ms: Long) = minuteOf(LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), zone))
             return DialBook(
                 plan.from * DAY, plan.until * DAY,
-                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), it.color ?: if (it.task) Dial.TASK else UNKNOWN, it.task, it.place) },
-                plan.allDay.map { WholeDay(it.title, it.first.toLong(), it.last.toLong(), it.color ?: UNKNOWN) },
+                plan.timed.map { Event(it.title, minute(it.start), minute(it.end), it.color ?: if (it.task) Dial.TASK else WatchDial.UNKNOWN, it.task, it.place) },
+                plan.allDay.map { WholeDay(it.title, it.first.toLong(), it.last.toLong(), it.color ?: WatchDial.UNKNOWN) },
             )
         }
     }

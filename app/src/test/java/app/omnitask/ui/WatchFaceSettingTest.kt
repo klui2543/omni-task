@@ -76,6 +76,8 @@ class WatchFaceSettingTest {
         row("Job").assertIsOff()
         row("งานที่มีเวลาใน Omni").assertIsOn()
         rule.onNode(hasText("Family")).assertDoesNotExist()
+        // No calendar permission here: it must not look like a free day.
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("อ่านตารางไม่ได้ กำลังลองใหม่")).fetchSemanticsNodes().isNotEmpty() }
         keep("group")
 
         row("Job").performClick()
@@ -100,9 +102,16 @@ class WatchFaceSettingTest {
             WatchDial.Timed("งาน", 90 * m, 90 * m, task = true), WatchDial.Timed("ยาว", 500 * m, 900 * m), WatchDial.Timed("พรุ่งนี้", 1000 * m, 1100 * m),
         ))
         assertEquals(
-            listOf(DialPiece(-120f, 60f, Color(0xFF112233)), DialPiece(90f, 90f, Color(0xFF1EA7EE)), DialPiece(500f, 600f, Color(0xFF8A8A8A))),
+            listOf(DialPiece(-120f, 60f, Color(0xFF112233)), DialPiece(90f, 90f, Color(0xFF1EA7EE)), DialPiece(500f, 600f, Color(WatchDial.tone(WatchDial.UNKNOWN)))),
             pieces(plan, 0),
         )
+    }
+
+    @Test
+    fun twoAtTheSameTimeAreSideBySide() {
+        val m = 60_000L
+        val plan = WatchDial.Plan(0, 9, listOf(WatchDial.Timed("ก", 0, 120 * m), WatchDial.Timed("ข", 0, 120 * m), WatchDial.Timed("ค", 200 * m, 260 * m)))
+        assertEquals(listOf(0, 1, null), pieces(plan, 0).map { it.lane })
     }
 
     @Test
@@ -110,7 +119,7 @@ class WatchFaceSettingTest {
         val now = LocalDateTime.of(2026, 12, 25, 22, 29)
         rule.setContent {
             view = LocalView.current
-            SmallDial(listOf(DialPiece(-120f, 60f, CalendarStyles.PALETTE[0]), DialPiece(120f, 300f, CalendarStyles.PALETTE[2]), DialPiece(400f, 400f, Color(0xFF1EA7EE))), now)
+            SmallDial(listOf(DialPiece(-120f, 60f, CalendarStyles.PALETTE[0]), DialPiece(120f, 300f, CalendarStyles.PALETTE[2], lane = 0), DialPiece(180f, 300f, CalendarStyles.PALETTE[3], lane = 1), DialPiece(400f, 400f, Color(0xFF1EA7EE))), now)
         }
         rule.waitForIdle()
         keep("dial")

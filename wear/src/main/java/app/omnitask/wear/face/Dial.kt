@@ -37,7 +37,7 @@ object Dial {
     const val BACK_R = 42f
 
     /** A reminder's blue, an Omni task with a time, until another colour is picked on the phone. */
-    const val TASK = 0xFF1EA7EE.toInt()
+    const val TASK = app.omnitask.model.WatchDial.TASK
 
     private const val C = SIZE / 2
     private const val OUT = 214f

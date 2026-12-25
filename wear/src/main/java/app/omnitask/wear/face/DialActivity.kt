@@ -288,8 +288,8 @@ class DialView(
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
             MotionEvent.ACTION_UP -> when {
                 !moved -> tap(e)
-                // As in the system: a short one is taken back.
-                swiping && e.x - downX > width * SWIPE -> performClick()
+                // As in the system: a short one is taken back. One that bent up or down was no swipe.
+                swiping && e.x - downX > width * SWIPE && abs(e.y - downY) <= (e.x - downX) * LEVEL -> performClick()
             }
         }
         return true
