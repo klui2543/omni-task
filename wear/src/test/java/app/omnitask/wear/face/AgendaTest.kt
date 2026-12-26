@@ -79,8 +79,14 @@ class AgendaTest {
 
     private fun <T : Activity> ActivityController<T>.kept() = also { opened += it }
 
-    /** Closed also after a test that failed, so that it does not take the next one down with it. */
-    @After fun close() = opened.forEach { it.pause().stop().destroy() }
+    /**
+     * Closed also after a test that failed, and what Compose still has to do on closing is let run: left waiting, it is
+     * thrown away with the test, and Compose then draws nothing new for all the tests after it.
+     */
+    @After fun close() {
+        opened.forEach { it.pause().stop().destroy() }
+        later(100)
+    }
 
     private fun later(ms: Long) {
         // What a test changed from outside is told to the screen here, as Compose's own test rule does it.
