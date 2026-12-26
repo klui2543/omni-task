@@ -16,17 +16,19 @@ object PartnerAnswers {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? Boolean)?.let { k to it } }.toMap()
 
     /**
-     * Keeps the answer for [title] that was given at [at]; null takes it back, so it is asked again. One given on the watch
-     * out of reach can come after a later one given here, which then stays.
+     * Keeps the answer for [title]; null takes it back, so it is asked again. [at]: when it was given on the watch, whose
+     * answer can come after a later one given here, which then stays; null for one given here now.
      */
     @Synchronized
-    fun set(context: Context, title: String, busy: Boolean?, at: Long = System.currentTimeMillis()) {
+    fun set(context: Context, title: String, busy: Boolean?, at: Long? = null) {
         val kept = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = FreeTime.askKey(title)
         // Beside the answers, which [all] tells apart by their kind.
         val time = "$TIME$key"
-        if (at < kept.getLong(time, 0)) return
-        val prefs = kept.edit().putLong(time, at)
+        val last = kept.getLong(time, 0)
+        if (at != null && at < last) return
+        // Later than the one before it, also when the watch's clock is ahead.
+        val prefs = kept.edit().putLong(time, at ?: maxOf(System.currentTimeMillis(), last + 1))
         if (busy == null) prefs.remove(key) else prefs.putBoolean(key, busy)
         prefs.apply()
     }

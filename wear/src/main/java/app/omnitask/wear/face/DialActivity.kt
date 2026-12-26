@@ -290,6 +290,8 @@ class DialView(
                 rewind?.cancel()
                 // Another touch than a second one in the middle is what the owner wants now, not the list.
                 if (fromCentre(e) > Dial.HUB * Dial.scale(shown, book)) forget()
+                // A second one counts from when the finger lands, however slowly it lifts.
+                else removeCallbacks(list)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!moved && hypot(e.x - downX, e.y - downY) < slop) return true
@@ -321,6 +323,7 @@ class DialView(
                 angle = angleOf(e)
             }
             MotionEvent.ACTION_POINTER_UP -> angle = angleOf(e, if (e.actionIndex == 0) 1 else 0)
+            MotionEvent.ACTION_CANCEL -> forget()
             MotionEvent.ACTION_UP -> when {
                 !moved -> tap(e)
                 // As in the system: a short one is taken back.
@@ -385,6 +388,7 @@ class DialView(
         val clicks = bezel.toInt()
         bezel -= clicks
         if (clicks == 0) return true
+        forget()
         onTurn()
         rewind?.cancel()
         turn(clicks * MINUTES_PER_CLICK)

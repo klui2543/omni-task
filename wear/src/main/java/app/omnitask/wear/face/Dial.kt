@@ -382,7 +382,7 @@ object Dial {
         val scene = Scene(book, shown)
         val minute = scene.from + Math.floorMod((deg * 2).roundToLong() - scene.from, 720L)
         if (minute < now || listOf(book.both, book.maybe, book.busy).none { all -> all.any { minute >= it.from && minute < it.to } }) return null
-        if (scene.slices.any { minute >= it.from && minute < it.to }) return null
+        if (scene.slices.any { it.covers(PARTNER) && minute >= it.from && minute < it.to }) return null
         return if (distance / scene.scale <= PARTNER_ROOM || at(deg, distance, shown, book) == null) Math.floorDiv(minute, 1440L) else null
     }
 

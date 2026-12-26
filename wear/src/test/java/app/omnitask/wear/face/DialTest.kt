@@ -170,8 +170,13 @@ class DialTest {
         assertNull("over", day(735, 92f, at(0, 800)))
         assertNull(Dial.partner(735 * .5, 92f, now, week, now))
         // An event that takes none of the owner's time covers the line, and is what a finger on it means.
-        val covered = DialBook(known.from, known.until, known.events + event(0, "ไม่นับเวลา", 1230, 1290, pink), emptyList(), known.free, known.both, known.maybe, known.busy)
-        assertNull(Dial.partner(1260 * .5, 92f, now, covered, now))
+        val covered = DialBook(known.from, known.until, known.events + event(0, "ไม่นับเวลา", 1180, 1290, pink), emptyList(), known.free, known.both, known.maybe, known.busy)
+        assertEquals(friday, Dial.partner(1200 * .5, 92f, now, known, now))
+        assertNull(Dial.partner(1200 * .5, 92f, now, covered, now))
+        // Two of them side by side leave the inner half to one; the outer one alone is not over the line.
+        val halves = DialBook(known.from, known.until, known.events + listOf(event(0, "นอก", 1120, 1200, pink), event(0, "ใน", 1180, 1290, teal)), emptyList(), known.free, known.both, known.maybe, known.busy)
+        assertEquals(friday, Dial.partner(1150 * .5, 92f, now, halves, now))
+        assertNull(Dial.partner(1210 * .5, 92f, now, halves, now))
         val days = ArrayList<Long>()
         val view = DialView(host(), { now }, { known }, onPartner = { days += it }, onOpen = { touched += it.title }, back = {}).apply { layout(0, 0, 450, 450) }
         val a = Math.toRadians(1020 * .5 - 90)
@@ -326,6 +331,21 @@ class DialTest {
         later(1000)
         assertEquals(1 to 0, left to lists)
         assertEquals(emptyList<Any>(), switches)
+        centre(view)
+        scroll(view, -1f)
+        later(1000)
+        assertEquals(0, lists)
+    }
+
+    @Test fun aSecondTapMayLiftSlowly() {
+        val view = screen()
+        centre(view)
+        later(200)
+        send(view, MotionEvent.ACTION_DOWN, 225f, 225f)
+        later(400)
+        send(view, MotionEvent.ACTION_UP, 225f, 225f)
+        later(1000)
+        assertEquals(listOf(true to false) to 0, switches to lists)
     }
 
     @Test fun aTapRightAfterOpeningIsTheSecondOfTwoOnTheFace() {
