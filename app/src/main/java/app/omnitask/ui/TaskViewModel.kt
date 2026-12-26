@@ -511,12 +511,12 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }.orEmpty(),
         proposedProjects = prefs.getString(KEY_PROPOSED_PROJECTS, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
         // The project logic reads the choice too, so it is applied wherever the settings are.
-        projectTags = prefs.getStringSet(KEY_PROJECT_TAGS, null)?.toSet().also { Projects.chosen = it },
+        projectTags = prefs.getStringSet(Scheduler.KEY_PROJECT_TAGS, null)?.toSet().also { Projects.chosen = it },
         countdowns = Countdown.parseAll(prefs.getStringSet(KEY_COUNTDOWNS, null)?.toList() ?: listOfNotNull(prefs.getString(KEY_COUNTDOWN, null))),
         foldedGroups = prefs.getStringSet(KEY_FOLDED_GROUPS, emptySet()).orEmpty().toSet(),
         branchStates = Branches.parse(prefs.getStringSet(KEY_BRANCHES, emptySet()).orEmpty()),
         foldedColumns = prefs.getStringSet(KEY_FOLDED_COLUMNS, emptySet()).orEmpty().toSet(),
-        customKinds = CustomKind.parse(prefs.getStringSet(KEY_CUSTOM_KINDS, emptySet()).orEmpty()),
+        customKinds = CustomKind.parse(prefs.getStringSet(Scheduler.KEY_CUSTOM_KINDS, emptySet()).orEmpty()),
         hiddenKinds = prefs.getStringSet(KEY_HIDDEN_KINDS, emptySet()).orEmpty().mapNotNull { n -> TaskKind.entries.firstOrNull { it.name == n } }.toSet(),
         tonightBed = nightPref(KEY_TONIGHT_BED),
         tonightWake = nightPref(KEY_TONIGHT_WAKE),
@@ -926,6 +926,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         PartnerAnswers.set(context, title, busy)
         loadFreeTime()
         viewModelScope.launch(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { FreeTimeWidget.refresh(context) }
+        app.omnitask.notify.DialToWatch.soon(context)
     }
 
     /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */
@@ -1913,7 +1914,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
             val profile = withContext(Dispatchers.IO) { runCatching { Profile.parse(repo.readPath(vault, Profile.PATH) ?: repo.readPath(vault, Profile.LEGACY_PATH)) }.getOrDefault(_state.value.profile) }
             // The punch clock reminders plan in the background, where the vault is not read: they use these words.
             PunchStore.keepShiftWords(app, profile.shiftWords)
-            fresh?.lists?.let { ls -> ignoreTags(ls, _state.value.customKinds) }
+            fresh?.lists?.let { ls -> Scheduler.ignoreTags(ls, _state.value.customKinds) }
             // Never chosen: the projects every first tag named so far are kept as the choice, so none disappears.
             if (_state.value.projectTags == null) {
                 fresh?.tasks?.filter { it.list == null }?.let { saveProjectTags(Projects.seed(it)) }
@@ -2504,10 +2505,10 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     fun removeCustomKind(kind: CustomKind) = saveKinds(_state.value.customKinds - kind)
 
     private fun saveKinds(kinds: List<CustomKind>) {
-        prefs.edit().putStringSet(KEY_CUSTOM_KINDS, CustomKind.encode(kinds)).apply()
+        prefs.edit().putStringSet(Scheduler.KEY_CUSTOM_KINDS, CustomKind.encode(kinds)).apply()
         val sorted = kinds.sortedBy { it.name.lowercase() }
         _state.update { it.copy(customKinds = sorted) }
-        ignoreTags(_state.value.lists, sorted)
+        Scheduler.ignoreTags(_state.value.lists, sorted)
     }
 
     /** Hides a built-in kind from the choices (and its card on Focus), or brings it back. */
@@ -2515,11 +2516,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val next = _state.value.hiddenKinds.let { if (kind in it) it - kind else it + kind }
         prefs.edit().putStringSet(KEY_HIDDEN_KINDS, next.map { it.name }.toSet()).apply()
         _state.update { it.copy(hiddenKinds = next) }
-    }
-
-    private fun ignoreTags(lists: List<OmniList>, kinds: List<CustomKind>) {
-        Projects.ignoredTags = (lists.flatMap { l -> listOf(l.tag) + l.categories } + kinds.map { it.tag }).toSet()
-        Projects.listRoots = lists.map { it.tag }.toSet()
     }
 
     /** Restarts the review clock for a task without a deadline. */
@@ -2577,8 +2573,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val freed = _state.value.dayFill.freeEvents != m.freeEvents
         fillPrefs.edit().putString(FILL_MEMORY, DayFill.encode(m)).apply()
         _state.update { it.copy(dayFill = m) }
-        // An event marked free gives its time back on the free time widget too, not only in the panel.
-        if (freed) viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
+        // An event marked free gives its time back on the free time widget and the watch too, not only in the panel.
+        if (freed) {
+            viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
+            app.omnitask.notify.DialToWatch.soon(getApplication())
+        }
     }
 
     /**
@@ -3440,7 +3439,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveProjectTags(tags0: Set<String>) {
         // One project per name whatever its case (owner, 2026-10-28): siriraj added beside Siriraj stays Siriraj.
         val tags = Projects.oneSpelling(tags0)
-        prefs.edit().putStringSet(KEY_PROJECT_TAGS, tags).apply()
+        prefs.edit().putStringSet(Scheduler.KEY_PROJECT_TAGS, tags).apply()
         Projects.chosen = tags
         _state.update { it.copy(projectTags = tags) }
     }
@@ -5451,7 +5450,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         /** Kept out of omni-settings.json: SettingsSync.LOCAL names the same key. */
         const val KEY_FREQUENT_KEPT = "frequentKept"
         const val KEY_PROPOSED_PROJECTS = "proposedProjects"
-        const val KEY_PROJECT_TAGS = "projectTags"
         /** Kept among the stars when the owner has unpinned every project; no tag can hold a tab. */
         const val NO_PIN = "\t"
         const val KEY_PROJECT_TASKS = "projectTaskOrder"
@@ -5466,7 +5464,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_FOLDED_GROUPS = "foldedGroups"
         const val KEY_BRANCHES = "branchStates"
         const val KEY_FOLDED_COLUMNS = "foldedColumns"
-        const val KEY_CUSTOM_KINDS = "customKinds"
         const val KEY_HIDDEN_KINDS = "hiddenKinds"
         const val KEY_TONIGHT_BED = "sleep.tonight"
         // WatchListener writes these too, when a wake time is set on the watch.
