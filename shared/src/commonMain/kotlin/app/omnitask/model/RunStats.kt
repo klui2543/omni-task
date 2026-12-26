@@ -50,8 +50,8 @@ object RunStats {
     /** [good]: true when more of it goes with faster runs, false with slower, null when nothing is said. [unsure]: something else moved with it. */
     data class Link(val title: String, val why: String, val dots: List<Dot>, val more: Side? = null, val less: Side? = null, val good: Boolean? = null, val unsure: Boolean = false)
 
-    /** Everything known, from any number of months. [unread]: months ("2026-12") whose note is there but could not be read. */
-    class Data(runs: List<RunLog.Run>, days: List<RunLog.Day>, val unread: Set<String> = emptySet()) {
+    /** Everything known, from any number of months. [unread]: months ("2026-12") whose note is there but could not be read. [lost]: not even the folder could. */
+    class Data(runs: List<RunLog.Run>, days: List<RunLog.Day>, val unread: Set<String> = emptySet(), val lost: Boolean = false) {
         val runs = runs.sortedBy { it.start }
         val days = days.sortedBy { it.date }
         /** The first day anything is known of. */
@@ -63,6 +63,12 @@ object RunStats {
         /** Months not read that have a day between [from] and [to]. */
         internal fun unreadIn(from: LocalDate, to: LocalDate) =
             unread.filter { m -> m >= RunLog.month(from) && m <= RunLog.month(to) }.sorted()
+
+        /** Why the days from [from] to [to] cannot be weighed, null when all their notes were read. */
+        internal fun gap(from: LocalDate, to: LocalDate): String? = when {
+            lost -> tr("อ่านโน้ตการวิ่งไม่ได้ จึงยังเทียบไม่ได้", "The run notes could not be read, so there is nothing to compare")
+            else -> unreadIn(from, to).takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { tr("อ่านโน้ตของเดือน $it ไม่ได้ จึงยังเทียบไม่ได้", "The notes of $it could not be read, so there is nothing to compare") }
+        }
 
         /** Whether the watch told anything at all between [from] and [to]: with nothing, "no run" is not known either. */
         internal fun told(from: LocalDate, to: LocalDate) = this.runs.any { it.start.date in from..to } || this.days.any { it.date in from..to }
@@ -92,10 +98,7 @@ object RunStats {
         val first = cut.minusDays(BEFORE_DAYS)
         fun late(day: LocalDate) = day > cut && day <= today
         fun early(day: LocalDate) = day > first && day <= cut
-        val unread = d.unreadIn(first.plusDays(1), today)
-        if (unread.isNotEmpty()) return Verdict(
-            Kind.UNKNOWN, unread.joinToString(", ").let { tr("อ่านโน้ตของเดือน $it ไม่ได้ จึงยังเทียบไม่ได้", "The notes of $it could not be read, so there is nothing to compare") },
-        )
+        d.gap(first.plusDays(1), today)?.let { return Verdict(Kind.UNKNOWN, it) }
         val now = d.easy.filter { late(it.first.start.date) }
         val before = d.easy.filter { early(it.first.start.date) }
         if (now.size < SIDE || before.size < SIDE) return Verdict(
@@ -140,8 +143,8 @@ object RunStats {
         val days = d.days.filter { it.date in week..end }
         return when (topic) {
             Topic.SPEED -> mean(d.easy.filter { it.first.start.date in week..end }) { it.second }
-            // A week without a run is 0 km only when the watch told something else in it; the week just begun may lean on the one before.
-            Topic.DISTANCE -> if (d.told(if (week == weeks(today).last()) week.minusDays(7) else week, end)) d.km(week, end) else null
+            // A week without a run is 0 km only when the watch told something else in it; on its first two days the week just begun may lean on the one before.
+            Topic.DISTANCE -> if (d.told(if (today in week..week.plusDays(1)) week.minusDays(7) else week, end)) d.km(week, end) else null
             Topic.SLEEP -> mean(runs) { it.slept?.toDouble() }
             Topic.RESTING -> mean(days) { it.restingHr?.toDouble() }
             Topic.WEIGHT -> mean(days) { it.weight }
@@ -160,6 +163,7 @@ object RunStats {
             Factor.WEIGHT -> d.weightAt(r.start.date)
         }
         val dots = easy.mapNotNull { (r, p) -> x(r, f)?.let { Dot(r.start.date, it, p) } }
+        d.gap(from.plusDays(1), today)?.let { return Link(tr("ยังสรุปไม่ได้", "Nothing to say yet"), it, dots) }
         if (dots.size < LINK_RUNS) return Link(
             tr("รออีก ${LINK_RUNS - dots.size} ครั้ง", "${LINK_RUNS - dots.size} more runs to go"),
             tr("ต้องมีวิ่งเบาที่มีข้อมูลนี้ครบ $LINK_RUNS ครั้งก่อนจึงสรุป", "Needs $LINK_RUNS easy runs with this known before it says anything"), dots,
@@ -179,9 +183,10 @@ object RunStats {
             dots,
         )
         val spread = sorted.last().x - sorted.first().x
-        if (f == Factor.WEIGHT && (spread < 0.5 || low == high)) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("น้ำหนักแทบไม่เปลี่ยนในช่วงนี้", "Weight hardly changed in this time"), dots)
-        if (f == Factor.TRAINING && (spread < 2 || low == high)) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("ระยะซ้อมแทบไม่เปลี่ยนในช่วงนี้", "Training distance hardly changed in this time"), dots)
+        if (f == Factor.WEIGHT && spread < 0.5) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("น้ำหนักแทบไม่เปลี่ยนในช่วงนี้", "Weight hardly changed in this time"), dots)
+        if (f == Factor.TRAINING && spread < 2) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("ระยะซ้อมแทบไม่เปลี่ยนในช่วงนี้", "Training distance hardly changed in this time"), dots)
 
+        if (f != Factor.SLEEP && low == high) return Link(tr("ยังเทียบไม่ได้", "Not enough to compare"), tr("ค่าส่วนใหญ่เท่ากัน จึงแบ่งเป็นสองฝั่งไม่ได้", "Most values are the same, so there are no two sides to compare"), dots)
         val a = Side(sideName(f, true), more.size, more.map { it.pace }.average())
         val b = Side(sideName(f, false), less.size, less.map { it.pace }.average())
         if (abs(a.pace - b.pace) / b.pace < SAME) return Link(tr("ยังไม่เห็นว่าเกี่ยวกัน", "No link seen so far"), tr("ต่างกันไม่ถึง 2%", "Less than 2% apart"), dots, a, b)

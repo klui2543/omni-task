@@ -30,19 +30,19 @@ object RunResults {
     fun load(context: Context, now: LocalDateTime): Read {
         RunLogSync.load(context)
         if (!RunLogSync.on) return Read.Off
-        val none = RunStats.Data(emptyList(), emptyList())
         // Without a vault the switch's own status says so.
-        val vault = Scheduler.prefs(context).getString("vault", null)?.let(Uri::parse) ?: return Read.Ok(none, emptyMap())
+        val vault = Scheduler.prefs(context).getString("vault", null)?.let(Uri::parse) ?: return Read.Ok(RunStats.Data(emptyList(), emptyList()), emptyMap())
         val repo = VaultRepository(context)
         val runs = ArrayList<RunLog.Run>()
         val days = ArrayList<RunLog.Day>()
         val unread = ArrayList<String>()
+        val lost = RunStats.Data(emptyList(), emptyList(), lost = true)
         val names = runCatching { repo.namesIn(vault, RunLog.DIR) }.getOrElse {
             Log.w(TAG, "the run folder was not listed", it)
-            return Read.Ok(none, emptyMap(), tr("อ่านโฟลเดอร์ ${RunLog.DIR} ไม่ได้", "${RunLog.DIR} could not be read"))
+            return Read.Ok(lost, emptyMap(), tr("อ่านโฟลเดอร์ ${RunLog.DIR} ไม่ได้", "${RunLog.DIR} could not be read"))
         }
         // The folder's listing comes back empty when it is gone or not reachable; once the watch's data was written there, that is no "no runs".
-        if (names.isEmpty() && RunLogSync.doneAt(context) != null) return Read.Ok(none, emptyMap(), tr("ไม่พบโฟลเดอร์ ${RunLog.DIR} หรืออ่านไม่ได้", "${RunLog.DIR} is missing or could not be read"))
+        if (names.isEmpty() && RunLogSync.doneAt(context) != null) return Read.Ok(lost, emptyMap(), tr("ไม่พบโฟลเดอร์ ${RunLog.DIR} หรืออ่านไม่ได้", "${RunLog.DIR} is missing or could not be read"))
         for (month in names.mapNotNull(RunLog::monthOf).distinct().sorted()) {
             val read = runCatching { repo.readPath(vault, RunLog.path(month))?.let { RunLog.read(it, month) } }
                 .onFailure { Log.w(TAG, "$month was not read", it) }.getOrNull()

@@ -210,10 +210,10 @@ private fun title(t: Topic) = when (t) {
     Topic.FAT -> tr("ไขมันจากนาฬิกา", "Body fat by the watch")
 }
 
-/** [ran]: this week has a bar. */
-private fun hint(t: Topic, empty: Boolean, ran: Boolean) = when (t) {
+/** [now]: this week's value. */
+private fun hint(t: Topic, empty: Boolean, now: Double?) = when (t) {
     Topic.SPEED -> if (empty) tr("ยังไม่มีวิ่งเบาที่มีทั้งระยะและชีพจร (เฉลี่ยไม่เกิน ${RunStats.EASY_HR}) และยาว 1 กม. ขึ้นไป", "No easy run yet with both distance and heart rate (average up to ${RunStats.EASY_HR}), 1 km or longer") else tr("เส้นขึ้น = เร็วขึ้นที่ชีพจรเท่าเดิม", "Line up = faster at the same heart rate")
-    Topic.DISTANCE -> if (!ran) tr("สัปดาห์นี้ยังไม่มีระยะ", "No distance yet this week") else tr("แท่งสีอ่อนกว่าคือสัปดาห์นี้ ยังไม่จบ", "The fainter bar is this week, not over yet")
+    Topic.DISTANCE -> if (now == null) tr("ระยะของสัปดาห์นี้ยังไม่รู้ เพราะข้อมูลไม่ครบ", "This week's distance is not known: something is missing") else if (now == 0.0) tr("สัปดาห์นี้ยังไม่ได้วิ่ง", "No run yet this week") else tr("แท่งสีอ่อนกว่าคือสัปดาห์นี้ ยังไม่จบ", "The fainter bar is this week, not over yet")
     Topic.SLEEP -> tr("รวม 24 ชม. ก่อนวิ่ง นับงีบหลังเวรดึกด้วย", "The 24 h before a run, naps after a night shift counted")
     Topic.RESTING -> if (empty) tr("ยังไม่มีค่านี้ Samsung อาจไม่ส่งให้แอปอื่น", "None so far: Samsung may not hand it to other apps") else tr("ค่าเฉลี่ยรายสัปดาห์ ยิ่งต่ำมักยิ่งฟื้นตัวดี", "Weekly average: lower is mostly better rested")
     Topic.WEIGHT -> tr("ใช้ค่าเฉลี่ยรายสัปดาห์ เพราะแต่ละวันแกว่ง", "Weekly averages, since single days swing")
@@ -251,7 +251,7 @@ private fun Weeks(read: RunResults.Read.Ok, today: LocalDate) {
             }
             WeekChart(topic, weeks, values, at) { picked = it }
         }
-        Text(hint(topic, at < 0, (values.last() ?: 0.0) > 0), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
+        Text(hint(topic, at < 0, values.last()), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
     }
 }
 

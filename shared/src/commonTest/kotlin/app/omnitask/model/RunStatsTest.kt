@@ -102,6 +102,7 @@ class RunStatsTest {
         for (f in listOf(Factor.TRAINING, Factor.WEIGHT)) {
             val l = RunStats.link(data(runs, days), f, today)
             assertEquals("ยังแยกไม่ออก", l.title)
+            assertContains(l.why, "สวนทางกัน")
             assertTrue(l.unsure)
         }
         // Weight that never moved: training is said, weight is not.
@@ -206,8 +207,11 @@ class RunStatsTest {
     fun equalWeightsAreNotSplit() {
         // Ten runs at one weight and the last two heavier, faster all along.
         val runs = (0 until 12).map { run(60 - it * 5, 500 - it * 4) }
-        val days = (0 until 12).map { day(60 - it * 5, if (it < 10) 70.0 else 71.0) }
-        assertEquals("ยังดูไม่ได้", RunStats.link(data(runs, days), Factor.WEIGHT, today).title)
+        fun link(of: (Int) -> Double) = RunStats.link(data(runs, (0 until 12).map { day(60 - it * 5, of(it)) }), Factor.WEIGHT, today)
+        assertEquals("ยังเทียบไม่ได้", link { if (it < 10) 70.0 else 71.0 }.title)
+        // Six at the lowest weight are all on the light side, though a third is four.
+        val l = link { if (it < 6) 70.0 else 70.0 + it }
+        assertEquals(6 to 4, l.less!!.runs to l.more!!.runs)
     }
 
     @Test
@@ -232,5 +236,29 @@ class RunStatsTest {
         val facts = RealDay.Facts(shiftCalendars = setOf(7L), othersCalendars = setOf(9L))
         assertEquals(1, RunPlan.nights(listOf(e(1, 7)), Profile(), facts, today))
         assertEquals(0, RunPlan.nights(listOf(e(1, 9)), Profile(), facts, today))
+    }
+
+    @Test
+    fun aWeekHalfInAMonthNotReadIsNotKnown() {
+        // 29 and 30 November were read, the rest of that week is December's.
+        val d = RunStats.Data(listOf(run(27, 480)), emptyList(), setOf("2026-12"))
+        assertNull(RunStats.value(d, Topic.DISTANCE, LocalDate(2026, 11, 29), today))
+        assertContains(RunStats.link(d, Factor.TRAINING, today).why, "2026-12")
+        val lost = RunStats.Data(emptyList(), emptyList(), lost = true)
+        assertContains(RunStats.verdict(lost, today).why, "อ่านโน้ตการวิ่งไม่ได้")
+        assertEquals("ยังสรุปไม่ได้", RunStats.link(lost, Factor.SLEEP, today).title)
+    }
+
+    @Test
+    fun aWeekWithoutTheWatchBeforeARunIsNoTraining() {
+        val d = data(listOf(run(40, 480), run(20, 480), run(18, 480)))
+        assertEquals(listOf(5.0), RunStats.link(d, Factor.TRAINING, today).dots.map { it.x })
+    }
+
+    @Test
+    fun theWeekBegunLeansOnTheLastOneForTwoDaysOnly() {
+        val d = data(listOf(run(2, 480)))
+        assertEquals(0.0, RunStats.value(d, Topic.DISTANCE, today, today.plusDays(1)))
+        assertNull(RunStats.value(d, Topic.DISTANCE, today, today.plusDays(2)))
     }
 }
