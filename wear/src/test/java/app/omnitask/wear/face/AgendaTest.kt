@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -27,6 +28,7 @@ import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,6 +40,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -72,7 +75,18 @@ class AgendaTest {
     private fun view() = DialStore.agenda(context)!!
     private fun done() = view().rows.filter { it.done }.map { it.item.id }
 
-    private fun later(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+    private val opened = ArrayList<ActivityController<*>>()
+
+    private fun <T : Activity> ActivityController<T>.kept() = also { opened += it }
+
+    /** Closed also after a test that failed, so that it does not take the next one down with it. */
+    @After fun close() = opened.forEach { it.pause().stop().destroy() }
+
+    private fun later(ms: Long) {
+        // What a test changed from outside is told to the screen here, as Compose's own test rule does it.
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+    }
 
     // Compose counts a held finger on the real clock, not on the test's.
     private fun rest(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { Thread.sleep(10); later(10) } }
@@ -120,7 +134,7 @@ class AgendaTest {
 
     @Test fun aTickNeedsAHeldFingerAndSoDoesTakingItBack() {
         DialStore.keepAgenda(context, zip(agenda().render()))
-        val activity = Robolectric.buildActivity(TodoActivity::class.java).setup()
+        val activity = Robolectric.buildActivity(TodoActivity::class.java).kept().setup()
         val screen = content(activity.get())
         later(200)
         picture(screen, "list")
@@ -146,12 +160,11 @@ class AgendaTest {
         assertEquals("t0", opened()?.getStringExtra(ItemActivity.ID))
         hold(screen, x, y)
         assertEquals(emptyList<String>(), done())
-        activity.pause().stop().destroy()
     }
 
     @Test fun theDetailsSayAllAndTickOnlyWhenHeld() {
         DialStore.keepAgenda(context, zip(agenda().render()))
-        val activity = Robolectric.buildActivity(ItemActivity::class.java, ItemActivity.of(context, "t0")).setup()
+        val activity = Robolectric.buildActivity(ItemActivity::class.java, ItemActivity.of(context, "t0")).kept().setup()
         val screen = content(activity.get())
         later(200)
         picture(screen, "details")
@@ -161,7 +174,9 @@ class AgendaTest {
         listOf("ส่งใบเบิกค่าอบรม", "ใช้ใบเสร็จตัวจริง 2 ใบ\nส่งที่ห้องธุรการ ชั้น 3 ก่อนเที่ยง", "ก้าวถัดไป", "ถ่ายสำเนาใบเสร็จ", "○ เช็กยอด\n✓ ขอใบเสร็จ").forEach { assertTrue("$it in $said", it in said) }
         // Another one from the widget while this was left open.
         activity.newIntent(ItemActivity.of(context, "t2")); later(200)
-        assertTrue(words(screen).map { it.first }.let { "จองตั๋วรถไฟ" in it && "ส่งใบเบิกค่าอบรม" !in it })
+        picture(screen, "details-other")
+        val other = words(screen).map { it.first }
+        assertTrue("$other", "จองตั๋วรถไฟ" in other && "ส่งใบเบิกค่าอบรม" !in other)
         activity.newIntent(ItemActivity.of(context, "t0")); later(200)
         // To the end, where the button is.
         repeat(6) { move(screen, 225f, 350f, 0f, -250f); send(screen, MotionEvent.ACTION_UP, 225f, 100f); later(1000) }
@@ -176,12 +191,11 @@ class AgendaTest {
         later(300)
         val now = words(screen).map { it.first }
         assertTrue("$now", "เปลี่ยนไปแล้วบนมือถือ" in now && "ส่งใบเบิกค่าอบรม" in now && "กดค้างเพื่อเสร็จ" !in now)
-        activity.pause().stop().destroy()
     }
 
     @Test fun theWeekGoesByDayAndByWeek() {
         DialStore.keepAgenda(context, zip(agenda().render()))
-        val activity = Robolectric.buildActivity(WeekActivity::class.java).setup()
+        val activity = Robolectric.buildActivity(WeekActivity::class.java).kept().setup()
         val screen = content(activity.get())
         later(300)
         picture(screen, "week")
@@ -210,7 +224,6 @@ class AgendaTest {
         assertTrue("20 days on, slowly", has("ส่งบทความ"))
         turn(screen, 200); later(2000)
         assertTrue(has("ว่าง ไม่มีงานหรือนัด"))
-        activity.pause().stop().destroy()
     }
 
     @Test fun aWeekStartsOnSunday() {
@@ -238,7 +251,7 @@ class AgendaTest {
     private fun texts(view: View): List<TextView> = if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) } else listOfNotNull(view as? TextView)
 
     private fun tile(name: String, shown: WatchAgenda.View?): Pair<Activity, FrameLayout> {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val activity = Robolectric.buildActivity(Activity::class.java).kept().setup().get()
         val parent = FrameLayout(activity)
         activity.setContentView(parent)
         val done = TileRenderer(activity, { it.run() }, {}).inflateAsync(Layout.fromLayoutElement(AgendaTile.layout(context.packageName, shown)), Resources.Builder().setVersion("0").build(), parent)
