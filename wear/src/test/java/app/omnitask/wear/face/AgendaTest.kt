@@ -196,7 +196,8 @@ class AgendaTest {
         DialStore.keepAgenda(context, zip(agenda().let { a -> a.copy(items = a.items.drop(1), heard = Long.MAX_VALUE - 9) }.render()))
         later(300)
         val now = words(screen).map { it.first }
-        assertTrue("$now", "เปลี่ยนไปแล้วบนมือถือ" in now && "ส่งใบเบิกค่าอบรม" in now && "กดค้างเพื่อเสร็จ" !in now)
+        assertTrue("$now", "เปลี่ยนไปแล้วบนมือถือ" in now && "สูง" in now && "กดค้างเพื่อเสร็จ" !in now && "รอส่งถึงมือถือ" !in now)
+        picture(screen, "details-gone")
     }
 
     @Test fun theWeekGoesByDayAndByWeek() {
