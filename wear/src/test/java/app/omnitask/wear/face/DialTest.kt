@@ -115,7 +115,7 @@ class DialTest {
             val face = drawn(now, now, known, look)
             val turns = drawn(now, now, known, look.copy(hands = true))
             val without = drawn(now, now, week, look)
-            for ((minute, r) in listOf(960 to 81f, 1020 to 92f, 1200 to 92f, 810 to 92f)) {
+            for ((minute, r) in listOf(960 to 81f, 1116 to 92f, 1020 to 92f, 1200 to 92f)) {
                 val a = Math.toRadians(minute * .5 - 90)
                 // With an all-day event the dial is drawn a little smaller.
                 val x = (225 + r * .957 * cos(a)).toInt()

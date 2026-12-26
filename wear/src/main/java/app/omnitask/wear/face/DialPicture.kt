@@ -120,7 +120,8 @@ abstract class DialPicture(private val copies: Int) : SuspendingTimelineComplica
         internal fun picture(minute: Long, book: DialBook?, look: Dial.Look): ByteArray {
             val bitmap = Bitmap.createBitmap(Dial.SIZE.toInt(), Dial.SIZE.toInt(), Bitmap.Config.ARGB_8888)
             Dial.draw(Canvas(bitmap), minute, minute, book, look)
-            return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 85, it) }.toByteArray()
+            // As small as looks the same as a larger one, for more pictures in an answer.
+            return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) }.toByteArray()
         }
     }
 }
