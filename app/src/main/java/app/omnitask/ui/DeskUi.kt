@@ -98,9 +98,9 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
     val list = rememberLazyListState()
     // The deck of decisions follows the last turn, so a new answer shows with the deck under it.
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex) }
-    // A question asked with the free time panel open: it folds, so the answer is seen.
+    // A question asked with the free time or the running results open: they fold, so the answer is seen.
     val asked = remember { intArrayOf(turns.size) }
-    LaunchedEffect(turns.size) { if (turns.drop(asked[0]).any { it.mine != null }) vm.freeOpen = false; asked[0] = turns.size }
+    LaunchedEffect(turns.size) { if (turns.drop(asked[0]).any { it.mine != null }) { vm.freeOpen = false; vm.runOpen = false }; asked[0] = turns.size }
     // Steps ticked in a split answer, by turn; all ticked to begin with.
     val picks = remember { mutableStateMapOf<Int, Set<String>>() }
     var claudeOpen by remember { mutableStateOf(false) }
@@ -187,7 +187,9 @@ fun DeskScreen(state: UiState, vm: TaskViewModel, onOpen: (Task) -> Unit, onSett
         KeyWarning(vm) { aiSettingsOpen = true }
         // The free time (owner, 2026-12-22: "On the top"): a strip, and opened, the panel in the chat's place.
         FreeTimePanel(state, vm, if (vm.freeOpen) Modifier.weight(1f) else Modifier, foot)
-        if (!vm.freeOpen) LazyColumn(
+        // The running results (Klui, 2026-12-27): a strip under it, that opens in the chat's place the same way.
+        if (!vm.freeOpen) RunResultsPanel(vm, state.today, if (vm.runOpen) Modifier.weight(1f) else Modifier, foot)
+        if (!vm.freeOpen && !vm.runOpen) LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + foot),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -97,18 +97,29 @@ fun BookmarkSendSheet(links: List<Bookmarks.Link>, at: String, onDismiss: () -> 
         }
 
         fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-        fun send(go: (String) -> Unit) = if (chosen.isEmpty()) say(tr("ยังไม่ได้เลือกลิงก์", "No link chosen yet")) else go(Bookmarks.forAi(chosen))
-        val name = "Bookmark ${LocalDate.now()}.md"
-        fun file(text: String, claude: Boolean) {
-            if (!shareFile(context, name, text, claude, tr("ส่งลิงก์เป็น Markdown", "Send the links as Markdown"))) say(tr("แนบไฟล์ไม่ได้ ใช้ปุ่มคัดลอกแทนได้", "Could not attach the file: copy the text instead"))
-        }
         Text(tr("เลือกไว้ ${chosen.size} ลิงก์", "${chosen.size} links chosen"), Modifier.padding(top = 14.dp, bottom = 8.dp), color = C.muted, fontSize = TS.caption)
+        SendToAi("Bookmark ${LocalDate.now()}.md", tr("ส่งลิงก์เป็น Markdown", "Send the links as Markdown")) {
+            if (chosen.isEmpty()) { say(tr("ยังไม่ได้เลือกลิงก์", "No link chosen yet")); null } else Bookmarks.forAi(chosen)
+        }
+    }
+}
+
+/** The four ways out of the app for a text: Claude, Gemini, a Markdown file, the clipboard. [text] is null when there is nothing to send, and says so itself. */
+@Composable
+internal fun SendToAi(name: String, title: String, text: () -> String?) {
+    val context = LocalContext.current
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    fun send(go: (String) -> Unit) { text()?.let(go) }
+    fun file(text: String, claude: Boolean) {
+        if (!shareFile(context, name, text, claude, title)) say(tr("แนบไฟล์ไม่ได้ ใช้ปุ่มคัดลอกแทนได้", "Could not attach the file: copy the text instead"))
+    }
+    Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton(tr("ส่งให้ Claude", "Send to Claude"), { send { file(it, claude = true) } }, Modifier.weight(1f))
             GhostButton(tr("ส่งให้ Gemini", "Send to Gemini"), {
                 send { text ->
                     // Gemini takes no shared text, so it is copied and the app opened to paste it in.
-                    if (copy(context, text)) { say(tr("คัดลอกแล้ว วางในช่องแชตของ Gemini ได้เลย", "Copied: paste it in Gemini's chat")); openGemini(context) }
+                    if (copy(context, name, text)) { say(tr("คัดลอกแล้ว วางในช่องแชตของ Gemini ได้เลย", "Copied: paste it in Gemini's chat")); openGemini(context) }
                     else say(tr("คัดลอกไม่ได้ ลองส่งเป็น Markdown แทน", "Could not copy: send it as Markdown instead"))
                 }
             }, Modifier.weight(1f))
@@ -116,7 +127,7 @@ fun BookmarkSendSheet(links: List<Bookmarks.Link>, at: String, onDismiss: () -> 
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GhostButton(tr("ไฟล์ Markdown", "Markdown file"), { send { file(it, claude = false) } }, Modifier.weight(1f))
             GhostButton(tr("คัดลอก", "Copy"), {
-                send { say(if (copy(context, it)) tr("คัดลอกแล้ว", "Copied") else tr("คัดลอกไม่ได้ ลองส่งเป็น Markdown แทน", "Could not copy: send it as Markdown instead")) }
+                send { say(if (copy(context, name, it)) tr("คัดลอกแล้ว", "Copied") else tr("คัดลอกไม่ได้ ลองส่งเป็น Markdown แทน", "Could not copy: send it as Markdown instead")) }
             }, Modifier.weight(1f))
         }
     }
@@ -136,8 +147,8 @@ private fun PickBox(all: Boolean, some: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun copy(context: Context, text: String): Boolean = runCatching {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Bookmark", text))
+private fun copy(context: Context, name: String, text: String): Boolean = runCatching {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(name, text))
 }.onFailure { android.util.Log.w("BookmarkSend", "not copied", it) }.isSuccess
 
 /** Opens the Gemini app, or its web page when the app is not on the phone. */

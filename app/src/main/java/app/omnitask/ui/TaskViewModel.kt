@@ -905,6 +905,21 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The running results under the free time: open in the chat's place, and what they show (null until the first read). */
+    var runOpen by androidx.compose.runtime.mutableStateOf(false)
+    var runResults by androidx.compose.runtime.mutableStateOf<app.omnitask.data.RunResults.Read?>(null)
+        private set
+    private var runJob: kotlinx.coroutines.Job? = null
+
+    /** Reads the run notes again, off the main thread; a newer ask replaces one still reading. */
+    fun loadRunResults() {
+        runJob?.cancel()
+        runJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { app.omnitask.data.RunResults.load(getApplication(), LocalDateTime.now()) }
+            runResults = read
+        }
+    }
+
     /** The owner's answer about an all-day entry of the partner's (null: ask again); the panel and the widget follow. */
     fun answerPartner(title: String, busy: Boolean?) {
         val context = getApplication<android.app.Application>()

@@ -148,3 +148,8 @@
 หน้าปัดปฏิทิน: ป้ายจำนวนงานที่มีแค่วันที่ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | tab(canvas, scene.tabs.size, todo(scene.left)
 หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก แตะเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
 หน้าปัดปฏิทิน: มือถือติ๊กงานในโน้ตให้ | app/src/main/java/app/omnitask/notify/WatchListener.kt | TicksFromWatch.received(
+# Klui ตอบ "OK" 27 ธ.ค. กับภาพจำลองผลการวิ่งบนหน้าเลขา
+ผลการวิ่ง: แถบบนหน้าเลขา | app/src/main/java/app/omnitask/ui/DeskUi.kt | RunResultsPanel(vm, state.today
+ผลการวิ่ง: อะไรไปด้วยกันกับความเร็ว | app/src/main/java/app/omnitask/ui/RunResultsUi.kt | Links(read.data, today)
+ผลการวิ่ง: ส่งข้อมูลให้ AI | app/src/main/java/app/omnitask/ui/RunResultsUi.kt | RunSendSheet(data, today)
+ผลการวิ่ง: น้ำหนักและไขมันจากนาฬิกา | app/src/main/java/app/omnitask/data/RunLogSync.kt | WeightRecord::class, BodyFatRecord::class,

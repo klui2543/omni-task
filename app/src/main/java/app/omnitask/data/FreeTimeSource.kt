@@ -81,7 +81,7 @@ object FreeTimeSource {
     private const val BACK_DAYS = 3L
 
     /** The profile note; when the vault cannot be read just now, as it was read last, and before that [otherwise]. */
-    private fun profile(context: Context, otherwise: Profile): Profile {
+    internal fun profile(context: Context, otherwise: Profile): Profile {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val text = runCatching { Scheduler.readVaultFile(context, Profile.PATH) ?: Scheduler.readVaultFile(context, Profile.LEGACY_PATH) }
             .onFailure { Log.w(TAG, "profile not read, the last one stays", it) }.getOrNull()
