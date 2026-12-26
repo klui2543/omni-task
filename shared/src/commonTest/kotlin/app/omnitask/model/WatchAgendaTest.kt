@@ -177,6 +177,11 @@ class WatchAgendaTest {
             .let { r -> r.group to r.item.lines.single { it.label == "ครบกำหนด" }.text }
         assertEquals(WatchAgenda.Group.TODAY to "ส. 26 ธ.ค.", ticked(0))
         assertEquals(WatchAgenda.Group.LATE to "ศ. 25 ธ.ค.", ticked(1))
+        // With both dates, and with only the one it is planned for, the details move along too.
+        fun days(before: String) = agenda(after, listOf(WatchTodo.Written("a", "รดน้ำ", day, 0, "n", "n.md", 0, listOf(before), listOf(after), recurring = true))).items.single { it.doneOn != null }.lines
+            .filter { it.label in listOf("ครบกำหนด", "นัดทำ") }.map { it.label to it.text }
+        assertEquals(listOf("ครบกำหนด" to "ส. 26 ธ.ค.", "นัดทำ" to "ศ. 25 ธ.ค."), days("- [ ] รดน้ำ 🔁 every day ⏳ 2026-12-24 📅 2026-12-25"))
+        assertEquals(listOf("นัดทำ" to "ส. 26 ธ.ค."), days("- [ ] รดน้ำ 🔁 every day ⏳ 2026-12-25"))
     }
 
     @Test fun whatThePhoneFoldsAwayIsThereToo() {

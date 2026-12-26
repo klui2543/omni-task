@@ -154,8 +154,10 @@ object WatchAgenda {
             val was = block.firstOrNull()?.let { t -> item(w.id, t, today, block.filter { it.isSubtask }.groupBy { it.parent!! }, block.associateBy { it.key }, tasks, kinds) }
             // Today's round of a repeating task whose earlier one is still open has that one's line, but was due today.
             val stood = was?.takeIf { (it.lateOn(w.day) ?: 0) == w.late } ?: (was ?: Item(w.id, w.title, task = true)).copy(due = w.day - w.late, plan = null, on = was?.on?.let { w.day - w.late })
-            val due = stood.due?.takeIf { it != was?.due }?.let { line(tr("ครบกำหนด", "Due"), Countdown.day(LocalDate.fromEpochDays(it))) }
-            stood.copy(lines = stood.lines.map { if (due != null && it.label == due.label) due else it }, title = w.title.take(TITLE), doneOn = w.day)
+            // Its details move by as many days as it did.
+            val moved = (was?.due ?: was?.plan)?.let { w.day - w.late - it }?.takeIf { stood !== was } ?: 0
+            val days = mapOf(tr("ครบกำหนด", "Due") to was?.due, tr("นัดทำ", "Scheduled") to was?.plan)
+            stood.copy(lines = stood.lines.map { l -> days[l.label]?.let { l.copy(text = Countdown.day(LocalDate.fromEpochDays(it + moved))) } ?: l }, title = w.title.take(TITLE), doneOn = w.day)
         }
         return open + done
     }
