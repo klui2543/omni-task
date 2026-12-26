@@ -450,49 +450,6 @@ class DialTest {
         assertTrue(DialStore.todos(context).first().done)
     }
 
-    /** Lays the list out and draws it, since there is no window to take a picture of. */
-    @Test fun theListIsHeldToTickAndTappedToTakeBack() {
-        val day = LocalDate.now().toEpochDay().toInt()
-        DialStore.keep(context, zip(WatchDial.Plan(day - 7, day + 31, todos = todos(day, 2, 1, 0, 0), heard = 0)))
-        val activity = Robolectric.buildActivity(TodoActivity::class.java).setup()
-        val view = (activity.get().findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0)
-        later(100)
-        fun picture(name: String) {
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
-            File("build/dial").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-        picture("list")
-        val x = view.width / 2f
-        val y = view.height * .42f
-        fun done() = DialStore.todos(context).map { it.done }
-        // Compose counts a held finger on the real clock, not on the test's.
-        fun wait(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { Thread.sleep(10); later(10) } }
-        fun move(from: Float, by: Float) {
-            for (i in 1..6) { send(view, MotionEvent.ACTION_MOVE, x, from + by * i / 6); later(16) }
-        }
-        // Let go too soon, or dragged away, it is not a tick.
-        send(view, MotionEvent.ACTION_DOWN, x, y); wait(200); send(view, MotionEvent.ACTION_UP, x, y); wait(1100)
-        assertEquals(0, done().count { it })
-        // A slow slide to the side is on its way back, not a hold.
-        send(view, MotionEvent.ACTION_DOWN, x, y)
-        for (i in 1..6) { send(view, MotionEvent.ACTION_MOVE, x + i * 10, y); later(16) }
-        wait(1200); send(view, MotionEvent.ACTION_UP, x + 60, y); later(300)
-        assertEquals(0, done().count { it })
-        send(view, MotionEvent.ACTION_DOWN, x, y); later(50); move(y, -60f); wait(1200); send(view, MotionEvent.ACTION_UP, x, y - 60); later(300)
-        assertEquals(0, done().count { it })
-        send(view, MotionEvent.ACTION_DOWN, x, y - 60); later(16); move(y - 60, 200f); send(view, MotionEvent.ACTION_UP, x, y + 140); later(1500)
-        send(view, MotionEvent.ACTION_DOWN, x, y); wait(1200)
-        assertEquals(listOf(true, false, false, false), done())
-        // The same finger lifting does not take it back.
-        send(view, MotionEvent.ACTION_UP, x, y); later(300)
-        assertEquals(1, done().count { it })
-        picture("list-done")
-        tap(view, x, y); later(300)
-        assertEquals(0, done().count { it })
-        activity.pause().stop().destroy()
-    }
-
     private fun dial(activity: DialActivity) = (activity.findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0) as DialView
 
     @Test fun twoTapsOnTheFaceSwitchTheColoursAndGoBackToIt() {

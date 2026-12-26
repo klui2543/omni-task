@@ -334,24 +334,44 @@ object CalendarReader {
         return CalendarEvent.distinct(out)
     }
 
-    /** What the lists do not show of an event: the colour Google Calendar gives it, and where it is. */
-    class Look(val color: Int?, val place: String)
+    /** What the lists do not show of an event: the colour Google Calendar gives it, where it is, its description, and whether it repeats. */
+    class Look(val color: Int?, val place: String, val notes: String, val repeats: Boolean)
 
-    /** The [Look] of each event between [from] and [to], by event id; empty when the phone does not say. */
-    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Look> {
-        if (!hasPermission(context)) return emptyMap()
+    /** The [Look] of each event between [from] and [to], by event id; null when the phone does not say. */
+    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Look>? {
+        if (!hasPermission(context)) return null
         val zone = ZoneId.systemDefault()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, from.atZone(zone).toInstant().toEpochMilli())
             ContentUris.appendId(it, to.atZone(zone).toInstant().toEpochMilli())
         }.build()
-        val out = HashMap<Long, Look>()
-        runCatching {
-            context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.EVENT_LOCATION), null, null, null)?.use { c ->
-                while (c.moveToNext()) out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim())
+        val cols = arrayOf(
+            CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.EVENT_LOCATION,
+            CalendarContract.Instances.DESCRIPTION, CalendarContract.Instances.RRULE,
+        )
+        return runCatching {
+            context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+                val out = HashMap<Long, Look>()
+                while (c.moveToNext()) {
+                    out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim(), c.getString(3).orEmpty(), !c.getString(4).isNullOrBlank())
+                }
+                out
             }
-        }.onFailure { android.util.Log.w("CalendarReader", "event colours and places unreadable", it) }
-        return out
+        }.onFailure { android.util.Log.w("CalendarReader", "event colours and details unreadable", it) }.getOrNull()
+    }
+
+    /** How many minutes before each of the events [ids] it reminds, soonest last. Throws when the phone does not say. */
+    fun reminders(context: Context, ids: Collection<Long>): Map<Long, List<Int>> {
+        val out = HashMap<Long, MutableSet<Int>>()
+        ids.filter { it >= 0 }.distinct().chunked(400).forEach { some ->
+            val cursor = context.contentResolver.query(
+                CalendarContract.Reminders.CONTENT_URI, arrayOf(CalendarContract.Reminders.EVENT_ID, CalendarContract.Reminders.MINUTES),
+                CalendarContract.Reminders.EVENT_ID + " IN (" + some.joinToString(",") + ")", null, null,
+            ) ?: error("the calendar gave no reminders")
+            // Below zero is the calendar's own default, which the phone does not tell.
+            cursor.use { c -> while (c.moveToNext()) if (c.getInt(1) >= 0) out.getOrPut(c.getLong(0)) { HashSet() } += c.getInt(1) }
+        }
+        return out.mapValues { (_, minutes) -> minutes.sortedDescending() }
     }
 
     /**

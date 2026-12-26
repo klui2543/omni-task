@@ -92,6 +92,7 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/plan" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/plan" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/agenda" />
             </intent-filter>
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
@@ -133,14 +134,36 @@
             android:taskAffinity="app.omnitask.dial"
             android:theme="@style/Dial" />
 
-        <!-- Today's tasks, from the count on the dial. A task of its own, so that a swipe goes back to the face and not to an
-             Omni Watch left open. -->
+        <!-- Every task and event, from the count on the dial or the widget. A task of its own, so that a swipe goes back to the
+             face and not to an Omni Watch left open. Exported, as the watch itself opens what a widget points to. -->
         <activity
             android:name=".face.TodoActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity="app.omnitask.todo" />
+
+        <!-- The details of one. From the widget it is a task of its own, so that a swipe goes back there and not to a list left open. -->
+        <activity
+            android:name=".face.ItemActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="app.omnitask.item" />
+
+        <activity android:name=".face.WeekActivity" android:exported="false" android:excludeFromRecents="true" />
+
+        <service
+            android:name=".face.AgendaTile"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_name"
+            android:description="@string/tile_about"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/tile_preview" />
+        </service>
 
         <service
             android:name=".face.BigPicture"

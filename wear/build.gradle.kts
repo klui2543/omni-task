@@ -78,10 +78,15 @@ dependencies {
     // The calendar watch face: its picture (DialPicture), and putting it on the watch (FaceActivity).
     implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
     implementation("androidx.wear.watchfacepush:watchfacepush:1.0.0")
+    // The widget of tasks and events (AgendaTile).
+    implementation("androidx.wear.tiles:tiles:1.4.1")
+    implementation("androidx.wear.protolayout:protolayout:1.2.1")
+    implementation("androidx.concurrent:concurrent-futures:1.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     // The complications library brings one too old for asking a permission the way FaceActivity does.
     implementation("androidx.fragment:fragment:1.8.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.wear.tiles:tiles-renderer:1.4.1")
 }

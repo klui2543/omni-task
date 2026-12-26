@@ -148,3 +148,8 @@
 หน้าปัดปฏิทิน: ป้ายจำนวนงานที่มีแค่วันที่ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | tab(canvas, scene.tabs.size, todo(scene.left)
 หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก แตะเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
 หน้าปัดปฏิทิน: มือถือติ๊กงานในโน้ตให้ | app/src/main/java/app/omnitask/notify/WatchListener.kt | TicksFromWatch.received(
+# Klui 26 ธ.ค. "I want to see all task In list not even today too", "do it to be in widget for me", "sync details ... 1:1" (แบบ 2 แถวใหญ่) และ "switch to weekly to select the date"
+นาฬิกา: มือถือส่งงานและนัดทั้งหมดพร้อมรายละเอียด | app/src/main/java/app/omnitask/notify/DialToWatch.kt | put(context, WatchAgenda.PATH
+นาฬิกา: วิดเจ็ตงานและนัด | wear/src/main/AndroidManifest.xml | android:name=".face.AgendaTile"
+นาฬิกา: หน้ารายละเอียด | wear/src/main/java/app/omnitask/wear/face/ItemActivity.kt | internal fun ItemDetails(
+นาฬิกา: มุมสัปดาห์ | wear/src/main/java/app/omnitask/wear/face/WeekActivity.kt | internal fun Week(

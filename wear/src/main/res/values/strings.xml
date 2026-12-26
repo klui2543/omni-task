@@ -49,4 +49,6 @@
     <string name="face_failed">ไม่สำเร็จ: %1$s</string>
     <string name="punch_sound_on">เสียงทาบบัตร: เปิด</string>
     <string name="punch_sound_off">เสียงทาบบัตร: ปิด</string>
+    <string name="tile_name">งานและนัด</string>
+    <string name="tile_about">งานเลยกำหนด งานวันนี้ และนัดถัดไป</string>
 </resources>

@@ -27,7 +27,7 @@ import kotlin.math.roundToLong
 /**
  * Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day.
  * A tap on an event opens its countdown ([Detail]), where the bezel goes to the event before or after it, and one on the
- * count of tasks their list ([TodoActivity]).
+ * count of tasks the list of them all ([TodoActivity]).
  *
  * Two quick taps switch the colours off or on (owner, 2026-12-26: "to activate monochrome mode double tab the center,
  * 1 tap for the time scrolling"). A watch face cannot tell one tap from two, so the first tap always opens this screen;

@@ -81,7 +81,7 @@ object WatchTodo {
     }
 
     /** Those of [written] whose line is still as it was left. One opened again or put away on the phone since is no longer ours to take back. */
-    private fun standing(written: List<Written>, tasks: List<Task>): List<Written> {
+    internal fun standing(written: List<Written>, tasks: List<Task>): List<Written> {
         val lines = tasks.mapTo(HashSet()) { it.filePath to it.raw }
         return written.filter { (it.filePath to it.after.firstOrNull()) in lines }
     }
@@ -133,9 +133,12 @@ object WatchTodo {
     fun unheard(plan: WatchDial.Plan, ticks: List<Tick>): List<Tick> = ticks.filter { it.at > plan.heard }
 
     /** [ticks] with [row] ticked or taken back at [now]: one word for each row, and always later than the last one, whatever the clock did. */
-    fun ticked(plan: WatchDial.Plan, ticks: List<Tick>, row: Row, done: Boolean, day: Int, now: Long): List<Tick> {
-        val at = maxOf(now, plan.heard + 1, (ticks.maxOfOrNull { it.at } ?: 0) + 1)
-        return unheard(plan, ticks).filter { it.id != row.id } + Tick(row.id, done, at, row.title, day, row.late)
+    fun ticked(plan: WatchDial.Plan, ticks: List<Tick>, row: Row, done: Boolean, day: Int, now: Long): List<Tick> = ticked(listOf(plan.heard), ticks, row, done, day, now)
+
+    /** The same with what each of the phone's two messages ([WatchDial.Plan], [WatchAgenda.Agenda]) has [heard]: a tick stays until both know of it. */
+    fun ticked(heard: List<Long>, ticks: List<Tick>, row: Row, done: Boolean, day: Int, now: Long): List<Tick> {
+        val at = maxOf(now, heard.max() + 1, (ticks.maxOfOrNull { it.at } ?: 0) + 1)
+        return ticks.filter { it.at > heard.min() && it.id != row.id } + Tick(row.id, done, at, row.title, day, row.late)
     }
 
     /**
