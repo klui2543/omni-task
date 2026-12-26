@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +30,7 @@ import app.omnitask.model.WatchAgenda
 import java.time.LocalDateTime
 
 /**
- * What was tapped on the dial: its countdown over the whole screen, and below it all that is written on it on the phone
+ * What was tapped on the dial: its countdown over the whole screen, which a tap leaves (owner, 2026-12-24: "แตะเพื่อกลับ"), and below it all that is written on it on the phone
  * (owner, 2026-12-26: "why not read details when touch the event?", and the pick of the countdown first).
  */
 class EventActivity : AgendaScreen() {
@@ -67,7 +69,7 @@ class EventActivity : AgendaScreen() {
     private fun Show(e: Event, row: WatchAgenda.Row?, gone: Boolean) = key(e) {
         // Read here, so that the countdown goes on with the clock.
         val now = remember(minute) { DialBook.minuteOf(LocalDateTime.now()) }
-        EventDetails(e, DialStore.book(this)?.beside(e, 1), now, DialStore.mono(this), row, gone, onHeld = ::held) {
+        EventDetails(e, DialStore.book(this)?.beside(e, 1), now, DialStore.mono(this), row, gone, onBack = ::finish, onHeld = ::held) {
             startActivity(Intent(this, TodoActivity::class.java)); finish()
         }
     }
@@ -83,13 +85,13 @@ class EventActivity : AgendaScreen() {
 }
 
 @Composable
-internal fun EventDetails(e: Event, after: Event?, now: Long, mono: Boolean, row: WatchAgenda.Row?, gone: Boolean, onHeld: (WatchAgenda.Row) -> Unit, onList: () -> Unit) {
+internal fun EventDetails(e: Event, after: Event?, now: Long, mono: Boolean, row: WatchAgenda.Row?, gone: Boolean, onBack: () -> Unit, onHeld: (WatchAgenda.Row) -> Unit, onList: () -> Unit) {
     // An event with nothing written on it is all said by the countdown.
     val more = row != null && (row.item.task || gone || row.item.lines.isNotEmpty())
     val status = Detail.status(e, now)
     val said = listOf(e.title, Detail.times(e), e.place, "${status.words} ${status.time}").filter(String::isNotEmpty).joinToString(", ")
     Scrolling(Modifier) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = said }) {
+        Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onBack).semantics { contentDescription = said }) {
             scale(size.width / Dial.SIZE, Offset.Zero) { drawIntoCanvas { Detail.draw(it.nativeCanvas, e, after, now, mono, more) } }
         }
         if (more) Column(Modifier.padding(start = 23.dp, end = 23.dp, bottom = 55.dp), horizontalAlignment = Alignment.CenterHorizontally) { ItemBody(row, gone, onHeld, onList) }

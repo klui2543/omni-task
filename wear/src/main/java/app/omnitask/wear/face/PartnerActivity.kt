@@ -71,7 +71,7 @@ class PartnerActivity : AgendaScreen() {
         val known = remember(change, day) { DialStore.partner(this, day) }
         // Read here, so that "today" goes on with the clock.
         val today = remember(minute) { java.time.LocalDate.now().toEpochDay().toInt() }
-        key(day) { PartnerDay(day, today, known?.entries.orEmpty()) { title, busy -> DialStore.answer(this, title, busy) } }
+        key(day) { PartnerDay(day, today, known?.takeIf { it.partnerKnown }?.entries) { title, busy -> DialStore.answer(this, title, busy) } }
     }
 
     companion object {
@@ -81,8 +81,9 @@ class PartnerActivity : AgendaScreen() {
     }
 }
 
+/** [entries]: null while the phone does not say, as its calendar could not be read. */
 @Composable
-internal fun PartnerDay(day: Int, today: Int, entries: List<WatchFree.Entry>, onAnswer: (String, Boolean) -> Unit) {
+internal fun PartnerDay(day: Int, today: Int, entries: List<WatchFree.Entry>?, onAnswer: (String, Boolean) -> Unit) {
     val zone = ZoneId.systemDefault()
     fun spot(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { WatchAgenda.Spot(it.toLocalDate().toEpochDay().toInt(), it.hour * 60 + it.minute) }
     Scrolling(Modifier.padding(start = 17.dp, end = 17.dp, top = 26.dp, bottom = 55.dp)) {
@@ -92,7 +93,7 @@ internal fun PartnerDay(day: Int, today: Int, entries: List<WatchFree.Entry>, on
             else -> Countdown.day(LocalDate.fromEpochDays(day))
         }
         Label(tr("แฟน $name", "Partner, $name"), size = 14, weight = FontWeight.SemiBold)
-        val (asks, rest) = entries.partition { it.ask }
+        val (asks, rest) = entries.orEmpty().partition { it.ask }
         asks.forEach { e ->
             key(e.title) {
                 Label(tr("ทั้งวัน", "All day"), W.muted, 11, modifier = Modifier.padding(top = 4.dp))
@@ -104,10 +105,11 @@ internal fun PartnerDay(day: Int, today: Int, entries: List<WatchFree.Entry>, on
         }
         if (rest.isNotEmpty()) Head(tr("นัดของแฟน", "Partner's events"), W.muted)
         rest.forEach { e ->
-            val takes = when (e.takes) { true -> tr("ไม่ว่าง", "busy"); false -> tr("ยังว่าง", "free"); null -> null }
+            val takes = if (e.shift) tr("ไม่ว่างช่วงเวลางาน", "busy in working hours") else when (e.takes) { true -> tr("ไม่ว่าง", "busy"); false -> tr("ยังว่าง", "free"); null -> null }
             EntryRow(e.title, listOfNotNull(WatchFree.time(e, day, ::spot), takes.takeIf { e.allDay }).joinToString(" "), e.place)
         }
-        if (entries.isEmpty()) Label(tr("ไม่มีนัดในปฏิทินของแฟน", "Nothing in your partner's calendar"), W.muted, 13, modifier = Modifier.padding(top = 24.dp))
+        val nothing = if (entries == null) tr("รอข้อมูลจากมือถือ", "Waiting for the phone") else tr("ไม่มีนัดในปฏิทินของแฟน", "Nothing in your partner's calendar")
+        if (entries.isNullOrEmpty()) Label(nothing, W.muted, 13, modifier = Modifier.padding(top = 24.dp))
     }
 }
 

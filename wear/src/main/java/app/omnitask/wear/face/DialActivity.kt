@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -52,7 +53,7 @@ class DialActivity : Activity() {
     /** In Standby the watch keeps an app on screen without stopping it, so this has to notice the screen going off. */
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) finish() else dial.readClock()
+            if (intent.action != Intent.ACTION_SCREEN_OFF) dial.readClock() else if (isOff(context)) finish()
         }
     }
 
@@ -136,6 +137,12 @@ class DialActivity : Activity() {
 }
 
 /**
+ * Whether the screen is off now. The system holds the word of it back from an app that is out of sight, so it can come
+ * when the owner has just opened that app again.
+ */
+internal fun isOff(context: Context): Boolean = context.getSystemService(PowerManager::class.java)?.isInteractive != true
+
+/**
  * [onMono] is called when two taps switched the colours, with whether they were taps on the face, which wants to go back
  * there. [onTurn]: the dial was touched for longer than a tap. [onOpen]: a tap on an event. [onPartner]: one on a line of the partner's, with its day. [onTodos]: one tap in the middle.
  */
@@ -179,6 +186,11 @@ class DialView(
     }
     private var waiting = false
 
+    private fun forget() {
+        waiting = false
+        removeCallbacks(list)
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             invalidate()
@@ -199,7 +211,7 @@ class DialView(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
-        removeCallbacks(list)
+        forget()
         rewind?.cancel()
         super.onDetachedFromWindow()
     }
@@ -276,10 +288,13 @@ class DialView(
                 swiping = false
                 angle = angleOf(e)
                 rewind?.cancel()
+                // Another touch than a second one in the middle is what the owner wants now, not the list.
+                if (fromCentre(e) > Dial.HUB * Dial.scale(shown, book)) forget()
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!moved && hypot(e.x - downX, e.y - downY) < slop) return true
                 if (!moved) {
+                    forget()
                     onTurn()
                     swiping = swipes(e)
                 }
@@ -345,8 +360,7 @@ class DialView(
             switched && at - openedAt in 0 until SETTLE_MS -> Unit
             at - openedAt in 0 until SECOND_TAP_MS -> secondTap()
             waiting -> {
-                waiting = false
-                removeCallbacks(list)
+                forget()
                 switchMono(andBack = false)
             }
             else -> {
@@ -359,6 +373,7 @@ class DialView(
     /** The way back, which the swipe and the watch's back button take too. */
     override fun performClick(): Boolean {
         super.performClick()
+        forget()
         back()
         return true
     }

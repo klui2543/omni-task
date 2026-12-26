@@ -229,13 +229,17 @@ object FreeTime {
             }
         }
         val allDay = theirs.any { it.takes != false && !it.shift }
-        val taken = on.filter { !it.allDay && it.end > it.begin }.map { Span(DayFill.minutesOf(it.begin, d.date), DayFill.minutesOf(it.end, d.date)) } +
-            if (theirs.any { it.shift }) listOf(Span(THEIR_SHIFT_FROM, THEIR_SHIFT_TO)) else emptyList()
+        val taken = taken(d.date, on, theirs)
         val both = if (allDay) emptyList() else taken.fold(d.free) { left, t ->
             left.flatMap { s -> listOf(Span(s.from, minOf(s.to, t.from)), Span(maxOf(s.from, t.to), s.to)).filter { it.len > 0 } }
         }
         d.copy(both = both.filter { it.len >= MIN_FREE }, theirs = theirs)
     }
+
+    /** What the timed ones of [events] and the all-day shifts among [theirs] take of [date]. */
+    internal fun taken(date: LocalDate, events: List<CalendarEvent>, theirs: List<Theirs>): List<Span> =
+        events.filter { !it.allDay && it.end > it.begin }.map { Span(DayFill.minutesOf(it.begin, date), DayFill.minutesOf(it.end, date)) } +
+            if (theirs.any { it.shift }) listOf(Span(THEIR_SHIFT_FROM, THEIR_SHIFT_TO)) else emptyList()
 
     /** The days with time together, the most first; a day whose shifts are not posted may still fill up, so it is left out. */
     fun togetherDays(days: List<Day>): List<Day> = days.filter { it.posted && it.both.isNotEmpty() }.sortedByDescending { it.bothTotal }

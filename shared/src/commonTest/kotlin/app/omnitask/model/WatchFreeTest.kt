@@ -42,6 +42,18 @@ class WatchFreeTest {
         assertEquals(listOf("กลับบ้าน" to true, "โยคะ" to null), away.entries.map { it.title to it.takes })
     }
 
+    @Test fun onlyWhatTheirEventTakesIsBusy() {
+        // Half an hour before it is too short to be time together, but it is not theirs.
+        val d = sent(listOf(CalendarEvent(1, "โยคะ", time(0, 18, 30), time(0, 20)))).single()
+        assertEquals(listOf(stretch(0, 1110, 1200)), d.busy)
+        assertEquals(listOf(stretch(0, 1200, 1440)), d.both)
+        // A shift with no times takes the hours of a day at work, none of this evening.
+        val shift = sent(listOf(allDay("ซ้อมเวร"))).single()
+        assertEquals(shift.free to emptyList(), shift.both to shift.busy)
+        assertEquals(true, shift.entries.single().shift)
+        assertEquals(true to false, sent(emptyList()).single().partnerKnown to WatchFree.days(listOf(free(0)), null, today, until, millis = ::millis).single().partnerKnown)
+    }
+
     @Test fun anAnswerHereSaysWhatThePhoneWillSay() {
         val events = listOf(yoga, allDay("Ambu กินเลี้ยง"), allDay("จ่าย shopee"))
         val asked = sent(events)

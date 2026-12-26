@@ -373,14 +373,16 @@ object Dial {
     }
 
     /**
-     * The day (since 1970) whose line of the partner's is at [deg] and [distance]. Only the owner's free time has one, so
-     * the finger may land anywhere from the middle out where nothing else is drawn ([at]), and has the line's own width to itself.
+     * The day (since 1970) whose line of the partner's is at [deg] and [distance]. The finger may land anywhere from the
+     * middle out where nothing else is ([at]), and has the line's own width to itself, but for a slice drawn over it: an
+     * event that takes none of the owner's time.
      */
     fun partner(deg: Double, distance: Float, shown: Long, book: DialBook?, now: Long): Long? {
         if (book == null || !book.knows(shown)) return null
         val scene = Scene(book, shown)
         val minute = scene.from + Math.floorMod((deg * 2).roundToLong() - scene.from, 720L)
         if (minute < now || listOf(book.both, book.maybe, book.busy).none { all -> all.any { minute >= it.from && minute < it.to } }) return null
+        if (scene.slices.any { minute >= it.from && minute < it.to }) return null
         return if (distance / scene.scale <= PARTNER_ROOM || at(deg, distance, shown, book) == null) Math.floorDiv(minute, 1440L) else null
     }
 

@@ -169,6 +169,9 @@ class DialTest {
         assertNull(day(1140, 160f))
         assertNull("over", day(735, 92f, at(0, 800)))
         assertNull(Dial.partner(735 * .5, 92f, now, week, now))
+        // An event that takes none of the owner's time covers the line, and is what a finger on it means.
+        val covered = DialBook(known.from, known.until, known.events + event(0, "ไม่นับเวลา", 1230, 1290, pink), emptyList(), known.free, known.both, known.maybe, known.busy)
+        assertNull(Dial.partner(1260 * .5, 92f, now, covered, now))
         val days = ArrayList<Long>()
         val view = DialView(host(), { now }, { known }, onPartner = { days += it }, onOpen = { touched += it.title }, back = {}).apply { layout(0, 0, 450, 450) }
         val a = Math.toRadians(1020 * .5 - 90)
@@ -309,6 +312,20 @@ class DialTest {
         later(1000)
         assertEquals(1, lists)
         assertEquals(0, left)
+    }
+
+    @Test fun anotherTouchTakesBackATapInTheMiddle() {
+        val view = screen()
+        val a = Math.toRadians(660 * .5 - 90)
+        centre(view)
+        tap(view, 225 + 130 * cos(a).toFloat(), 225 + 130 * sin(a).toFloat())
+        later(1000)
+        assertEquals(listOf("งานคลินิก") to 0, touched to lists)
+        centre(view)
+        swipe(view, 225f, 225f, 180f)
+        later(1000)
+        assertEquals(1 to 0, left to lists)
+        assertEquals(emptyList<Any>(), switches)
     }
 
     @Test fun aTapRightAfterOpeningIsTheSecondOfTwoOnTheFace() {

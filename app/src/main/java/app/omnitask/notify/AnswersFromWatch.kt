@@ -19,7 +19,7 @@ object AnswersFromWatch {
     @Synchronized
     internal fun keep(context: Context, text: String?): Boolean {
         val news = WatchFree.parse(text).filter { it.at > heard(context) }.sortedBy { it.at }
-        news.forEach { PartnerAnswers.set(context, it.title, it.busy) }
+        news.forEach { PartnerAnswers.set(context, it.title, it.busy, it.at) }
         if (news.isNotEmpty()) prefs(context).edit().putLong(HEARD, news.last().at).commit()
         return news.isNotEmpty()
     }

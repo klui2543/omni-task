@@ -279,6 +279,8 @@ class AgendaTest {
         activity.newIntent(EventActivity.of(context, event.copy(title = "ว่างเปล่า", place = ""))); later(200)
         picture(screen, "event-bare")
         assertTrue("${words(screen)}", words(screen).single().first.startsWith("ว่างเปล่า, 12:00 - 13:00, "))
+        tap(screen, 225f, 225f)
+        assertTrue("a tap goes back to the dial", activity.get().isFinishing)
     }
 
     @Test fun thePartnersDayAsksAndTellsAndAnAnswerIsATap() {
@@ -298,7 +300,7 @@ class AgendaTest {
         assertTrue("$said", "ใช่ ไม่ว่าง" !in said && "ทั้งวัน ไม่ว่าง" in said && "12:00 ถึง 13:30" in said && "สาขาท่าพระ" in said)
         // A day the phone told nothing of.
         activity.newIntent(PartnerActivity.of(context, today + 1L)); later(200)
-        assertNotNull(at("ไม่มีนัดในปฏิทินของแฟน"))
+        assertNotNull(at("รอข้อมูลจากมือถือ"))
     }
 
     private fun texts(view: View): List<TextView> = if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) } else listOfNotNull(view as? TextView)

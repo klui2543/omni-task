@@ -28,10 +28,11 @@ object WatchFree {
 
     /**
      * An event of the partner's, from [start] to [end] in epoch milliseconds; both are 0 for an all-day one. [takes]:
-     * whether an all-day one takes the day, null when that is not known, and [ask] when the owner is asked.
+     * whether an all-day one takes the day, null when that is not known, and [ask] when the owner is asked. A
+     * [shift] takes the hours of a day at work only.
      */
     @Serializable
-    data class Entry(val title: String, val start: Long = 0, val end: Long = 0, val place: String = "", val takes: Boolean? = null, val ask: Boolean = false) {
+    data class Entry(val title: String, val start: Long = 0, val end: Long = 0, val place: String = "", val takes: Boolean? = null, val ask: Boolean = false, val shift: Boolean = false) {
         val allDay: Boolean get() = end == 0L
     }
 
@@ -43,7 +44,10 @@ object WatchFree {
     data class Day(
         val day: Int, val free: List<Stretch> = emptyList(), val both: List<Stretch> = emptyList(), val maybe: List<Stretch> = emptyList(), val busy: List<Stretch> = emptyList(),
         val entries: List<Entry> = emptyList(),
-    )
+    ) {
+        /** The phone could read the partner's calendar: any free time is then theirs too, perhaps theirs, or taken. */
+        val partnerKnown: Boolean get() = entries.isNotEmpty() || both.isNotEmpty() || maybe.isNotEmpty() || busy.isNotEmpty()
+    }
 
     /** What was said on the watch at [at]: [busy] is true when [title] takes the partner's day. */
     @Serializable
@@ -66,12 +70,15 @@ object WatchFree {
             if (theirs == null) return@map day
             // As it would be if every entry still to be asked about took nothing.
             val maybe = if (d.unsure) FreeTime.withPartner(listOf(d), theirs, d.theirs.filter { it.asked }.associate { FreeTime.askKey(it.title) to (it.takes ?: false) }).single().both else emptyList()
-            val open = if (d.unsure) maybe else d.both
-            val busy = open.fold(d.free) { left, o -> left.flatMap { s -> listOf(FreeTime.Span(s.from, minOf(s.to, o.from)), FreeTime.Span(maxOf(s.from, o.to), s.to)).filter { it.to > it.from } } }
             val on = theirs.filter { it.begin < d.date.plusDays(1).atStartOfDay() && it.end > d.date.atStartOfDay() }
+            // Only what an event of theirs takes: a gap too short to be time together is not theirs either.
+            val busy = if (d.theirs.any { it.takes == true && !it.shift }) d.free else FreeTime.taken(d.date, on, d.theirs).flatMap { t ->
+                d.free.map { FreeTime.Span(maxOf(it.from, t.from), minOf(it.to, t.to)) }.filter { it.to > it.from }
+            }
             val whole = on.filter { it.allDay }.distinctBy { it.title.trim() }.map { e ->
                 val known = d.theirs.firstOrNull { it.title == e.title.trim() }
-                Entry(e.title.trim().take(TITLE), place = place(e).take(PLACE), takes = known?.takes, ask = d.unsure && known?.asked == true && known.takes == null)
+                // The whole name, as the answer comes back under it.
+                Entry(e.title.trim(), place = place(e).take(PLACE), takes = known?.takes, ask = d.unsure && known?.asked == true && known.takes == null, shift = known?.shift == true)
             }
             val timed = on.filter { !it.allDay }.sortedBy { it.begin }.map { Entry(it.title.trim().take(TITLE), millis(it.begin), maxOf(millis(it.begin), millis(it.end)), place(it).take(PLACE)) }
             day.copy(both = stretches(d.both), maybe = stretches(maybe), busy = stretches(busy), entries = whole + timed)

@@ -84,7 +84,7 @@ abstract class AgendaScreen : SubScreen() {
     /** As the dial: in Standby the watch keeps an app on screen, and the face should show instead. */
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) finish() else minute++
+            if (intent.action != Intent.ACTION_SCREEN_OFF) minute++ else if (isOff(context)) finish()
         }
     }
 
@@ -181,7 +181,7 @@ internal fun Head(text: String, color: Color) =
 
 @Composable
 internal fun PillButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, back: Color = Blue, ink: Color = W.text) = Box(
-    modifier.padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(50)).background(back).clickable(onClick = onTap).heightIn(min = 44.dp).padding(horizontal = 18.dp),
+    modifier.padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(50)).background(back).clickable(onClick = onTap).heightIn(min = 40.dp).padding(horizontal = 18.dp),
     contentAlignment = Alignment.Center,
 ) { Label(text, ink, 13) }
 
