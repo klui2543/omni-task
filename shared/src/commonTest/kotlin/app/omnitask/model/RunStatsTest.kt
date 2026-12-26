@@ -65,19 +65,20 @@ class RunStatsTest {
     }
 
     @Test
-    fun weeksStartOnSundayAndAQuietWeekIsZero() {
+    fun weeksStartOnSunday() {
         assertEquals(LocalDate(2026, 12, 27), RunPlan.weekOf(today))
         assertEquals(LocalDate(2026, 12, 20), RunPlan.weekOf(LocalDate(2026, 12, 26)))
         val weeks = RunStats.weeks(today)
         assertEquals(LocalDate(2026, 11, 22), weeks.first())
         val d = data(listOf(run(1, 480, km = 4.0), run(3, 480, km = 3.5), run(20, 480)), listOf(day(2, 74.0, 16.0, 52), day(4, 75.0)))
-        assertEquals(7.5, RunStats.value(d, Topic.DISTANCE, weeks[4]))
-        assertEquals(0.0, RunStats.value(d, Topic.DISTANCE, weeks[5]))
-        assertEquals(0.0, RunStats.value(d, Topic.DISTANCE, weeks[3]))
-        assertNull(RunStats.value(d, Topic.DISTANCE, weeks[1]))
-        assertEquals(74.5, RunStats.value(d, Topic.WEIGHT, weeks[4]))
-        assertEquals(52.0, RunStats.value(d, Topic.RESTING, weeks[4]))
-        assertNull(RunStats.value(d, Topic.SPEED, weeks[3]))
+        assertEquals(7.5, RunStats.value(d, Topic.DISTANCE, weeks[4], today))
+        assertEquals(0.0, RunStats.value(d, Topic.DISTANCE, weeks[5], today))
+        assertNull(RunStats.value(d, Topic.DISTANCE, weeks[3], today))
+        assertEquals(5.0, RunStats.value(d, Topic.DISTANCE, weeks[2], today))
+        assertNull(RunStats.value(d, Topic.DISTANCE, weeks[1], today))
+        assertEquals(74.5, RunStats.value(d, Topic.WEIGHT, weeks[4], today))
+        assertEquals(52.0, RunStats.value(d, Topic.RESTING, weeks[4], today))
+        assertNull(RunStats.value(d, Topic.SPEED, weeks[3], today))
     }
 
     @Test
@@ -159,9 +160,77 @@ class RunStatsTest {
     fun theMarkdownHasTheRangeAskedFor() {
         val d = data(listOf(run(2, 480), run(50, 500)), listOf(day(3, 74.0)))
         val four = RunStats.markdown(d, today, all = false)
-        assertContains(four, "| 2026-12-25 05:30 | 5.0 | 8:00 | 130 | ไม่มีข้อมูล | 74.0 |")
+        assertContains(four, "| 2026-12-25 05:30 | 5.00 | 8:00 | 130 | ไม่มีข้อมูล | 74.0 |")
         assertFalse("2026-11-07" in four)
         assertContains(RunStats.markdown(d, today, all = true), "2026-11-07")
         assertContains(four, "สัปดาห์หน้าควรปรับอะไร 1 อย่าง")
+    }
+
+    @Test
+    fun aWeekIsZeroOnlyWhenTheWatchToldSomething() {
+        val weeks = RunStats.weeks(today)
+        val worn = data(listOf(run(30, 480)), listOf(day(10, slept = 400)))
+        assertEquals(0.0, RunStats.value(worn, Topic.DISTANCE, weeks[3], today))
+        assertNull(RunStats.value(worn, Topic.DISTANCE, weeks[4], today))
+        assertNull(RunStats.value(worn, Topic.DISTANCE, weeks[5], today))
+        // A run without its distance makes the sum unknown.
+        assertNull(RunStats.value(data(listOf(run(2, 480), run(3, 480).copy(km = null))), Topic.DISTANCE, weeks[4], today))
+    }
+
+    @Test
+    fun aMonthNotReadIsNeverZero() {
+        val d = RunStats.Data((30..41).map { run(it, 480) }, emptyList(), setOf("2026-12"))
+        for (w in RunStats.weeks(today).drop(1)) assertNull(RunStats.value(d, Topic.DISTANCE, w, today))
+        val v = RunStats.verdict(d, today)
+        assertEquals(Kind.UNKNOWN, v.kind)
+        assertContains(v.why, "2026-12")
+        assertContains(RunStats.markdown(d, today, true, "อ่านไม่ได้"), "ข้อควรระวัง: อ่านไม่ได้")
+        // An older one that is not compared changes nothing.
+        val ok = listOf(1, 5, 9).map { run(it, 450) } + listOf(15, 22, 30).map { run(it, 480) }
+        assertEquals(Kind.BETTER, RunStats.verdict(RunStats.Data(ok, emptyList(), setOf("2026-09")), today).kind)
+    }
+
+    @Test
+    fun twoPercentIsTheLine() {
+        assertEquals(Kind.SAME, kind(491, 500))
+        assertEquals(Kind.BETTER, kind(489, 500))
+    }
+
+    @Test
+    fun shortRunsAreNotWeighed() {
+        val runs = listOf(1, 5, 9).map { run(it, 450, km = 0.9) } + listOf(15, 22, 30).map { run(it, 480) }
+        assertEquals(Kind.UNKNOWN, RunStats.verdict(data(runs), today).kind)
+    }
+
+    @Test
+    fun equalWeightsAreNotSplit() {
+        // Ten runs at one weight and the last two heavier, faster all along.
+        val runs = (0 until 12).map { run(60 - it * 5, 500 - it * 4) }
+        val days = (0 until 12).map { day(60 - it * 5, if (it < 10) 70.0 else 71.0) }
+        assertEquals("ยังดูไม่ได้", RunStats.link(data(runs, days), Factor.WEIGHT, today).title)
+    }
+
+    @Test
+    fun whatIsNotCheckedIsSaid() {
+        val runs = (0 until 14).map { run(80 - it * 5, 500 - it * 5, km = 3.0 + it * 0.5) }
+        val l = RunStats.link(data(runs), Factor.TRAINING, today)
+        assertEquals(true, l.good)
+        assertContains(l.why, "ยังไม่รู้ว่าน้ำหนักเปลี่ยน")
+    }
+
+    @Test
+    fun onlyTheLastTwelveWeeksAreLinkedAndAWeighingLastsSevenDays() {
+        val runs = listOf(83, 84, 90).map { run(it, 480, slept = 400) }
+        assertEquals(1, RunStats.link(data(runs), Factor.SLEEP, today).dots.size)
+        val weighed = data(listOf(run(3, 480), run(2, 480)), listOf(day(10, 74.0)))
+        assertEquals(1, RunStats.link(weighed, Factor.WEIGHT, today).dots.size)
+    }
+
+    @Test
+    fun thePartnersNightsAndAllDayNamesInNights() {
+        fun e(id: Long, calendar: Long) = CalendarEvent(id, "เวรดึก", LocalDateTime.parse("2026-12-28T00:00"), LocalDateTime.parse("2026-12-29T00:00"), allDay = true, calendarId = calendar)
+        val facts = RealDay.Facts(shiftCalendars = setOf(7L), othersCalendars = setOf(9L))
+        assertEquals(1, RunPlan.nights(listOf(e(1, 7)), Profile(), facts, today))
+        assertEquals(0, RunPlan.nights(listOf(e(1, 9)), Profile(), facts, today))
     }
 }

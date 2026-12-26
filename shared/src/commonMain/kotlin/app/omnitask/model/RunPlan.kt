@@ -43,9 +43,9 @@ object RunPlan {
     fun km(week: LocalDate, plan: Map<LocalDate, Double>, nights: Int?): Double? =
         if (week < BY_NIGHTS_FROM || (nights != null && nights <= NIGHTS)) plan[week] else null
 
-    /** How many mornings of the [week] have a night shift running into them. */
+    /** How many mornings of the [week] have a night shift of the owner's running into them; the partner's are not counted. */
     fun nights(events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, week: LocalDate): Int {
-        val shifts = events.filter { RealDay.isNight(it, profile, facts) }
+        val shifts = events.filter { !facts.isOthers(it) && RealDay.isNight(it, profile, facts) }
         return (0L..6L).map { week.plusDays(it) }.count { day ->
             shifts.any { e -> if (e.allDay) e.begin.date == day else e.begin < day.atTime(RealDay.NIGHT_END) && e.end > day.atStartOfDay() }
         }

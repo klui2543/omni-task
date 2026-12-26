@@ -109,7 +109,7 @@ class RunResultsShotsTest {
         rule.onNodeWithText("ข้อมูลไม่พอ").assertIsDisplayed()
         shot("new-dark")
         rule.runOnIdle { read.value = RunResultsSample.empty() }
-        rule.onNodeWithText("อ่านโน้ตของเดือน", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("ผลจึงยังไม่ครบ", substring = true).assertIsDisplayed()
         shot("empty-dark")
         rule.runOnIdle { read.value = RunResults.Read.Off }
         shot("off-dark")

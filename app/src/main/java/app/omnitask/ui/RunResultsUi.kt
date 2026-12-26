@@ -80,9 +80,11 @@ import kotlin.math.hypot
 fun RunResultsPanel(vm: TaskViewModel, today: LocalDate, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     val app = LocalContext.current.applicationContext
     val control = rememberRunLogControl(app)
+    // When it comes in sight and back from another app; again with a new day, the switch, and each time the watch's data came in.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.loadRunResults() }
-    // Again with a new day, the switch, and each time the watch's data came in.
-    LaunchedEffect(today, RunLogSync.on, RunLogSync.ended) { vm.loadRunResults() }
+    val cause = Triple(today, RunLogSync.on, RunLogSync.ended)
+    var read by remember { mutableStateOf(cause) }
+    LaunchedEffect(cause) { if (cause != read) { read = cause; vm.loadRunResults() } }
     RunResultsCards(vm.runResults, today, vm.runOpen, { vm.runOpen = it }, modifier, foot, { control.set(true) }) {
         RunLogState(app, control.ask, troubles = true)
     }
@@ -110,7 +112,7 @@ fun RunResultsCards(
                         state()
                         read.problem?.let { Text(it, color = C.amber, fontSize = TS.body) }
                     }
-                    verdict?.let { VerdictCard(read.data, it, today) }
+                    verdict?.let { VerdictCard(read, it, today) }
                     Weeks(read, today)
                     Links(read.data, today)
                 }
@@ -142,7 +144,7 @@ private fun Strip(read: RunResults.Read?, verdict: RunStats.Verdict?, today: Loc
             }
             if (!open && !typing && read is RunResults.Read.Ok) {
                 val week = RunStats.weeks(today).last()
-                RunStats.value(read.data, Topic.DISTANCE, week)?.let { km ->
+                RunStats.value(read.data, Topic.DISTANCE, week, today)?.let { km ->
                     val plan = read.plan[week]
                     Text(
                         if (plan == null) tr("สัปดาห์นี้ ${RunStats.km(km)} กม.", "This week ${RunStats.km(km)} km")
@@ -167,9 +169,9 @@ private fun TurnOn(onTurnOn: () -> Unit) = Column(Modifier.card().padding(14.dp)
 }
 
 @Composable
-private fun VerdictCard(data: RunStats.Data, v: RunStats.Verdict, today: LocalDate) {
+private fun VerdictCard(read: RunResults.Read.Ok, v: RunStats.Verdict, today: LocalDate) {
     var sending by rememberSaveable { mutableStateOf(false) }
-    if (sending) RunSendSheet(data, today) { sending = false }
+    if (sending) RunSendSheet(read, today) { sending = false }
     Column(Modifier.card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(mark(v.kind), color = color(v.kind), fontSize = TS.stat, fontWeight = FontWeight.SemiBold)
@@ -178,7 +180,7 @@ private fun VerdictCard(data: RunStats.Data, v: RunStats.Verdict, today: LocalDa
         Text(v.why, color = C.text, fontSize = TS.body)
         v.note?.let { Text(it, color = C.muted, fontSize = TS.caption) }
         if (v.kind != Kind.UNKNOWN) Text(tr("2 สัปดาห์ล่าสุด เทียบ 4 สัปดาห์ก่อนหน้า", "The last 2 weeks with the 4 before"), color = C.muted, fontSize = TS.caption)
-        if (!data.isEmpty) GhostButton(tr("ส่งข้อมูลให้ AI", "Send to an AI"), { sending = true }, Modifier.fillMaxWidth().padding(top = 10.dp))
+        if (!read.data.isEmpty) GhostButton(tr("ส่งข้อมูลให้ AI", "Send to an AI"), { sending = true }, Modifier.fillMaxWidth().padding(top = 10.dp))
     }
 }
 
@@ -208,11 +210,12 @@ private fun title(t: Topic) = when (t) {
     Topic.FAT -> tr("ไขมันจากนาฬิกา", "Body fat by the watch")
 }
 
-private fun hint(t: Topic, empty: Boolean) = when (t) {
-    Topic.SPEED -> if (empty) tr("ยังไม่มีวิ่งเบาที่มีทั้งระยะและชีพจร (เฉลี่ยไม่เกิน ${RunStats.EASY_HR})", "No easy run yet with both distance and heart rate (average up to ${RunStats.EASY_HR})") else tr("เส้นขึ้น = เร็วขึ้นที่ชีพจรเท่าเดิม", "Line up = faster at the same heart rate")
-    Topic.DISTANCE -> tr("แท่งสีอ่อนกว่าคือสัปดาห์นี้ ยังไม่จบ", "The fainter bar is this week, not over yet")
+/** [ran]: this week has a bar. */
+private fun hint(t: Topic, empty: Boolean, ran: Boolean) = when (t) {
+    Topic.SPEED -> if (empty) tr("ยังไม่มีวิ่งเบาที่มีทั้งระยะและชีพจร (เฉลี่ยไม่เกิน ${RunStats.EASY_HR}) และยาว 1 กม. ขึ้นไป", "No easy run yet with both distance and heart rate (average up to ${RunStats.EASY_HR}), 1 km or longer") else tr("เส้นขึ้น = เร็วขึ้นที่ชีพจรเท่าเดิม", "Line up = faster at the same heart rate")
+    Topic.DISTANCE -> if (!ran) tr("สัปดาห์นี้ยังไม่มีระยะ", "No distance yet this week") else tr("แท่งสีอ่อนกว่าคือสัปดาห์นี้ ยังไม่จบ", "The fainter bar is this week, not over yet")
     Topic.SLEEP -> tr("รวม 24 ชม. ก่อนวิ่ง นับงีบหลังเวรดึกด้วย", "The 24 h before a run, naps after a night shift counted")
-    Topic.RESTING -> if (empty) tr("นาฬิกาไม่ได้ส่งค่านี้มา Samsung อาจไม่ส่งให้แอปอื่น", "The watch sent none: Samsung may not hand it to other apps") else tr("ค่าเฉลี่ยรายสัปดาห์ ยิ่งต่ำมักยิ่งฟื้นตัวดี", "Weekly average: lower is mostly better rested")
+    Topic.RESTING -> if (empty) tr("ยังไม่มีค่านี้ Samsung อาจไม่ส่งให้แอปอื่น", "None so far: Samsung may not hand it to other apps") else tr("ค่าเฉลี่ยรายสัปดาห์ ยิ่งต่ำมักยิ่งฟื้นตัวดี", "Weekly average: lower is mostly better rested")
     Topic.WEIGHT -> tr("ใช้ค่าเฉลี่ยรายสัปดาห์ เพราะแต่ละวันแกว่ง", "Weekly averages, since single days swing")
     Topic.FAT -> tr("ดูแนวโน้มเท่านั้น อย่าเทียบกับเครื่องที่โรงพยาบาล", "Only for the trend: not to compare with the hospital's machine")
 }
@@ -231,7 +234,7 @@ private fun Weeks(read: RunResults.Read.Ok, today: LocalDate) {
     var topic by rememberSaveable { mutableStateOf(Topic.SPEED) }
     var picked by rememberSaveable(topic) { mutableStateOf<Int?>(null) }
     val weeks = remember(today) { RunStats.weeks(today) }
-    val values = remember(read, topic, weeks) { weeks.map { RunStats.value(read.data, topic, it) } }
+    val values = remember(read, topic, today) { weeks.map { RunStats.value(read.data, topic, it, today) } }
     val last = values.indexOfLast { it != null }
     val at = picked?.takeIf { values.getOrNull(it) != null } ?: last
     Chips(Topic.entries, topic, RunStats::name) { topic = it }
@@ -248,7 +251,7 @@ private fun Weeks(read: RunResults.Read.Ok, today: LocalDate) {
             }
             WeekChart(topic, weeks, values, at) { picked = it }
         }
-        Text(hint(topic, at < 0), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
+        Text(hint(topic, at < 0, (values.last() ?: 0.0) > 0), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
     }
 }
 
@@ -337,10 +340,11 @@ private fun Links(data: RunStats.Data, today: LocalDate) {
             val dot = picked?.let { link.dots.getOrNull(it) }
             Text(
                 if (dot == null) tr("1 จุด = วิ่งเบา 1 ครั้งใน ${RunStats.LINK_WEEKS} สัปดาห์ล่าสุด แตะดูได้", "A dot is one easy run of the last ${RunStats.LINK_WEEKS} weeks: tap one")
-                else "${FreeTime.dateName(dot.day)}: ${RunStats.name(factor)} ${RunStats.say(factor, dot.x)} " + tr("วิ่งได้ ", "pace ") + RunStats.say(Topic.SPEED, dot.pace),
+                else "${FreeTime.dateName(dot.day)}: ${RunStats.name(factor)} ${RunStats.say(factor, dot.x)} " + tr("เทียบที่ชีพจร 130 ได้ ", "at a heart rate of 130, ") + RunStats.say(Topic.SPEED, dot.pace),
                 Modifier.padding(top = 4.dp), color = C.muted, fontSize = TS.caption,
             )
         }
+        if (link.more != null) Text(tr("ความเร็วเฉลี่ยต่อกม. ที่ชีพจร 130", "Average pace a km at a heart rate of 130"), Modifier.padding(top = 10.dp), color = C.muted, fontSize = TS.caption)
         listOfNotNull(link.more, link.less).forEach { s ->
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(s.name + tr(" (${s.runs} ครั้ง)", " (${s.runs} runs)"), Modifier.weight(1f), color = C.text, fontSize = TS.body)
@@ -402,9 +406,9 @@ private fun Scatter(factor: Factor, dots: List<RunStats.Dot>, picked: Int?, onPi
 // ---- to an AI
 
 @Composable
-private fun RunSendSheet(data: RunStats.Data, today: LocalDate, onDismiss: () -> Unit) {
+private fun RunSendSheet(read: RunResults.Read.Ok, today: LocalDate, onDismiss: () -> Unit) {
     var all by rememberSaveable { mutableStateOf(false) }
-    val text = remember(data, today, all) { RunStats.markdown(data, today, all) }
+    val text = remember(read, today, all) { RunStats.markdown(read.data, today, all, read.problem) }
     SheetFrame(onDismiss) {
         Text(tr("ส่งข้อมูลการวิ่ง", "Send the running data"), color = C.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold)
         Column(Modifier.padding(vertical = 10.dp)) { Chips(listOf(false, true), all, { if (it) tr("ทั้งหมด", "All") else tr("4 สัปดาห์", "4 weeks") }) { all = it } }

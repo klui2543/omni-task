@@ -150,7 +150,7 @@
 # Klui ตอบ "OK" 27 ธ.ค. กับภาพจำลองผลการวิ่งบนหน้าเลขา
 ผลการวิ่ง: แถบบนหน้าเลขา | app/src/main/java/app/omnitask/ui/DeskUi.kt | RunResultsPanel(vm, state.today
 ผลการวิ่ง: อะไรไปด้วยกันกับความเร็ว | app/src/main/java/app/omnitask/ui/RunResultsUi.kt | Links(read.data, today)
-ผลการวิ่ง: ส่งข้อมูลให้ AI | app/src/main/java/app/omnitask/ui/RunResultsUi.kt | RunSendSheet(data, today)
+ผลการวิ่ง: ส่งข้อมูลให้ AI | app/src/main/java/app/omnitask/ui/RunResultsUi.kt | RunSendSheet(read, today)
 ผลการวิ่ง: น้ำหนักและไขมันจากนาฬิกา | app/src/main/java/app/omnitask/data/RunLogSync.kt | WeightRecord::class, BodyFatRecord::class,
 # Klui 26 ธ.ค. "I want to see all task In list not even today too", "do it to be in widget for me", "sync details ... 1:1" (แบบ 2 แถวใหญ่) และ "switch to weekly to select the date"
 นาฬิกา: มือถือส่งงานและนัดทั้งหมดพร้อมรายละเอียด | app/src/main/java/app/omnitask/notify/DialToWatch.kt | put(context, WatchAgenda.PATH

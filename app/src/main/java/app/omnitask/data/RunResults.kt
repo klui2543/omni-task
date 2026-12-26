@@ -41,13 +41,15 @@ object RunResults {
             Log.w(TAG, "the run folder was not listed", it)
             return Read.Ok(none, emptyMap(), tr("อ่านโฟลเดอร์ ${RunLog.DIR} ไม่ได้", "${RunLog.DIR} could not be read"))
         }
+        // The folder's listing comes back empty when it is gone or not reachable; once the watch's data was written there, that is no "no runs".
+        if (names.isEmpty() && RunLogSync.doneAt(context) != null) return Read.Ok(none, emptyMap(), tr("ไม่พบโฟลเดอร์ ${RunLog.DIR} หรืออ่านไม่ได้", "${RunLog.DIR} is missing or could not be read"))
         for (month in names.mapNotNull(RunLog::monthOf).distinct().sorted()) {
             val read = runCatching { repo.readPath(vault, RunLog.path(month))?.let { RunLog.read(it, month) } }
                 .onFailure { Log.w(TAG, "$month was not read", it) }.getOrNull()
             if (read == null) unread += month else { runs += read.runs; days += read.days }
         }
         val problem = if (unread.isEmpty()) null else unread.joinToString(", ").let { tr("อ่านโน้ตของเดือน $it ไม่ได้ ผลจึงยังไม่ครบ", "The notes of $it could not be read, so the results are not whole") }
-        return Read.Ok(RunStats.Data(runs, days), plan(context, now), problem)
+        return Read.Ok(RunStats.Data(runs, days, unread.toSet()), plan(context, now), problem)
     }
 
     /** A plan or a calendar that cannot be read shows no target, rather than a wrong one. */

@@ -35,5 +35,5 @@ object RunResultsSample {
     /** The first week of use. */
     fun new() = RunResults.Read.Ok(data(better.takeLast(3)), emptyMap())
 
-    fun empty() = RunResults.Read.Ok(data(emptyList()), emptyMap(), "อ่านโน้ตของเดือน 2026-12 ไม่ได้ ผลจึงยังไม่ครบ")
+    fun empty() = RunResults.Read.Ok(RunStats.Data(emptyList(), emptyList(), setOf("2026-12")), emptyMap(), "อ่านโน้ตของเดือน 2026-12 ไม่ได้ ผลจึงยังไม่ครบ")
 }

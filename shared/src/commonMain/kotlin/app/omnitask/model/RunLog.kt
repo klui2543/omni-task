@@ -217,7 +217,8 @@ object RunLog {
         rows.entries.sortedBy { it.key }.forEach { (k, c) -> append("| ").append((listOf(k) + c + List(maxOf(0, head.size - 1 - c.size)) { NONE }).joinToString(" | ")).append(" |\n") }
     }
 
-    private fun two(x: Double): String {
+    /** 8.02 */
+    internal fun two(x: Double): String {
         val n = (x * 100).roundToInt()
         return "${n / 100}.${pad2(n % 100)}"
     }
