@@ -65,7 +65,7 @@ object RunStats {
             unread.filter { m -> m >= RunLog.month(from) && m <= RunLog.month(to) }.sorted()
 
         /** Why the days from [from] to [to] cannot be weighed, null when all their notes were read. */
-        internal fun gap(from: LocalDate, to: LocalDate): String? = when {
+        fun gap(from: LocalDate, to: LocalDate): String? = when {
             lost -> tr("อ่านโน้ตการวิ่งไม่ได้ จึงยังเทียบไม่ได้", "The run notes could not be read, so there is nothing to compare")
             else -> unreadIn(from, to).takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { tr("อ่านโน้ตของเดือน $it ไม่ได้ จึงยังเทียบไม่ได้", "The notes of $it could not be read, so there is nothing to compare") }
         }
@@ -186,7 +186,7 @@ object RunStats {
         if (f == Factor.WEIGHT && spread < 0.5) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("น้ำหนักแทบไม่เปลี่ยนในช่วงนี้", "Weight hardly changed in this time"), dots)
         if (f == Factor.TRAINING && spread < 2) return Link(tr("ยังดูไม่ได้", "Nothing to see yet"), tr("ระยะซ้อมแทบไม่เปลี่ยนในช่วงนี้", "Training distance hardly changed in this time"), dots)
 
-        if (f != Factor.SLEEP && low == high) return Link(tr("ยังเทียบไม่ได้", "Not enough to compare"), tr("ค่าส่วนใหญ่เท่ากัน จึงแบ่งเป็นสองฝั่งไม่ได้", "Most values are the same, so there are no two sides to compare"), dots)
+        if (f != Factor.SLEEP && low == high) return Link(tr("ยังเทียบไม่ได้", "Not enough to compare"), tr("หลายครั้งมีค่าเท่ากัน จึงแบ่งเป็นสองฝั่งไม่ได้", "Too many runs have the same value to split them into two sides"), dots)
         val a = Side(sideName(f, true), more.size, more.map { it.pace }.average())
         val b = Side(sideName(f, false), less.size, less.map { it.pace }.average())
         if (abs(a.pace - b.pace) / b.pace < SAME) return Link(tr("ยังไม่เห็นว่าเกี่ยวกัน", "No link seen so far"), tr("ต่างกันไม่ถึง 2%", "Less than 2% apart"), dots, a, b)

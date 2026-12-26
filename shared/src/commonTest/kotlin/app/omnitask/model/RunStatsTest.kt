@@ -105,6 +105,9 @@ class RunStatsTest {
             assertContains(l.why, "สวนทางกัน")
             assertTrue(l.unsure)
         }
+        // Both up together.
+        val up = data(runs, days.mapIndexed { i, d -> d.copy(weight = 70.0 + i * 0.15) })
+        assertContains(RunStats.link(up, Factor.WEIGHT, today).why, "ขึ้นลงพร้อมกัน")
         // Weight that never moved: training is said, weight is not.
         val still = data(runs, days.map { it.copy(weight = 75.0) })
         assertEquals("ยังดูไม่ได้", RunStats.link(still, Factor.WEIGHT, today).title)

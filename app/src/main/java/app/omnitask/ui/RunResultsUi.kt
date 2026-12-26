@@ -251,7 +251,9 @@ private fun Weeks(read: RunResults.Read.Ok, today: LocalDate) {
             }
             WeekChart(topic, weeks, values, at) { picked = it }
         }
-        Text(hint(topic, at < 0, values.last()), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
+        // With notes that could not be read, that is the reason, not the runs or the watch.
+        val gap = if (at < 0) read.data.gap(weeks.first(), today) else null
+        Text(gap ?: hint(topic, at < 0, values.last()), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
     }
 }
 
