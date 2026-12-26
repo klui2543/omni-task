@@ -46,6 +46,8 @@ object WatchTodo {
         val id: String, val title: String, val day: Int, val late: Int,
         val fileUri: String, val filePath: String, val index: Int, val before: List<String>, val after: List<String>,
         val recurring: Boolean = false, val event: String? = null,
+        /** The day it was written, later than [day] when the tick came late. */
+        val writtenOn: Int = day,
     )
 
     /** What the phone keeps: the last tick it [heard], what it wrote lately, and the ticks of the last batch it could not write, which are news only on the day [refusedOn]. */
@@ -54,7 +56,7 @@ object WatchTodo {
         fun render(): String = json.encodeToString(this)
 
         /** Without what was written before the day before [today]; a tick taken back late in the evening may come after midnight. */
-        fun since(today: Int): Kept = copy(written = written.filter { it.day >= today - 1 }, refused = if (refusedOn == today) refused else emptyList())
+        fun since(today: Int): Kept = copy(written = written.filter { it.writtenOn >= today - 1 }, refused = if (refusedOn == today) refused else emptyList())
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -66,13 +68,16 @@ object WatchTodo {
 
     /**
      * Each of [tasks] by a name that lasts while its line does. The line itself is what a tick must find again, so a line
-     * edited since has another name. One of several alike, those [written] counted, goes by its place in the note as well: were
-     * another of them ticked on the phone meanwhile, a tick must find none rather than the wrong one.
+     * edited since has another name. One of several alike, those [written] counted, goes by its place in the note and by where
+     * all of them are: once any has moved or was ticked on the phone, a tick must find none rather than the wrong one.
      */
     fun named(tasks: List<Task>, written: List<Written>): Map<String, Task> {
         val names = tasks.map { hash("${it.filePath}\n${it.raw}\n${it.todayCopy}") }
-        val alike = (names + written.map { it.id.substringBefore('@') }).groupingBy { it }.eachCount()
-        return names.zip(tasks).associate { (name, t) -> (if (alike.getValue(name) > 1) "$name@${t.lineIndex}" else name) to t }
+        val alike = (names.zip(tasks.map { it.lineIndex }) + written.map { it.id.substringBefore('@') to it.index }).groupBy({ it.first }, { it.second })
+        return names.zip(tasks).associate { (name, t) ->
+            val places = alike.getValue(name)
+            (if (places.size > 1) "$name@${t.lineIndex}." + hash(places.sorted().joinToString(",")) else name) to t
+        }
     }
 
     /** Those of [written] whose line is still as it was left. One opened again or put away on the phone since is no longer ours to take back. */

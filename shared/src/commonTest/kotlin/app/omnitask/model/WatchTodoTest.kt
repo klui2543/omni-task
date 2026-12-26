@@ -131,12 +131,33 @@ class WatchTodoTest {
 
     @Test fun aTickNeverGoesToATwin() {
         val n = Note("ก", "ข", "ก")
-        val ticks = WatchTodo.ticked(n.plan(), emptyList(), WatchTodo.rows(n.plan(), emptyList(), day).first { it.id.endsWith("@0") }, true, day, 100)
+        val ticks = WatchTodo.ticked(n.plan(), emptyList(), WatchTodo.rows(n.plan(), emptyList(), day).first { "@0." in it.id }, true, day, 100)
         // The same one, ticked on the phone before that.
         n.lines[0] = "- [x] ก"
         n.hear(ticks)
         assertEquals(listOf("- [x] ก", "- [ ] ข", "- [ ] ก"), n.lines)
         assertEquals(1, n.kept.refused.size)
+    }
+
+    @Test fun twinsThatMovedAreNotMixedUp() {
+        val n = Note("ก", "ข", "ก")
+        val ticks = WatchTodo.ticked(n.plan(), emptyList(), WatchTodo.rows(n.plan(), emptyList(), day).first { "@2." in it.id }, true, day, 100)
+        n.lines.addAll(0, listOf("- [ ] ค", "- [ ] ง"))
+        n.hear(ticks)
+        // Where the second was is the first now.
+        assertTrue(n.lines.all { it.startsWith("- [ ]") })
+        assertEquals(1, n.kept.refused.size)
+    }
+
+    @Test fun aTwinMovedToWhereATickedOneWasCanStillBeTicked() {
+        val n = Note("ก", "ข", "ก")
+        n.hear(WatchTodo.ticked(n.plan(), emptyList(), WatchTodo.rows(n.plan(), emptyList(), day).first { "@2." in it.id }, true, day, 100))
+        n.lines.addAll(0, listOf("- [ ] ค", "- [ ] ง"))
+        val rows = WatchTodo.rows(n.plan(), emptyList(), day)
+        assertEquals(rows.size, rows.distinctBy { it.id }.size)
+        n.hear(WatchTodo.ticked(n.plan(), emptyList(), rows.first { it.title == "ก" && !it.done }, true, day, 200))
+        assertEquals(2, n.lines.count { it == "- [x] ก" })
+        assertEquals(emptyList(), n.kept.refused)
     }
 
     @Test fun twoTwinsTickedAwayFromThePhoneAreBothWritten() {

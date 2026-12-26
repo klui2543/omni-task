@@ -45,7 +45,7 @@ object TicksFromWatch {
 
     /** Does what the watch sent and was not done yet. */
     @Synchronized
-    fun work(context: Context, read: () -> List<Task> = { Scheduler.readVaultTasks(context) }) {
+    fun work(context: Context, read: () -> List<Task> = { Scheduler.readVaultTasks(context) }, redraw: () -> Unit = { redraw(context) }) {
         val ticks = WatchTodo.parse(prefs(context).getString(INBOX, null))
         val kept = kept(context)
         if (ticks.none { it.at > kept.heard }) return
@@ -61,6 +61,10 @@ object TicksFromWatch {
         }.onFailure { Log.w(TAG, "the notes could not be read; the ticks wait", it) }
         // Nothing done, nothing to redraw; the redrawing sends a schedule, which would come straight back here.
         if (kept(context).heard == kept.heard) return
+        redraw()
+    }
+
+    private fun redraw(context: Context) {
         runCatching { Scheduler.reschedule(context, Scheduler.loadVaultTasks(context)) }.onFailure { Log.w(TAG, "the alarms were not set again", it) }
         runBlocking { runCatching { OmniWidgets.refresh(context) }.onFailure { Log.w(TAG, "the widgets were not redrawn", it) } }
     }
@@ -80,7 +84,7 @@ object TicksFromWatch {
         BehaviorLog.record(context, event)
         return WatchTodo.Written(
             tick.id, task.title, day.toEpochDays(), tick.late, done.fileUri, done.filePath, done.index, done.before, done.after,
-            recurring = task.recurrence != null, event = event.id,
+            recurring = task.recurrence != null, event = event.id, writtenOn = now.date.toEpochDays(),
         )
     }
 

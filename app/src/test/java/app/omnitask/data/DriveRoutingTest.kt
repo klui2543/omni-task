@@ -137,7 +137,7 @@ class DriveRoutingTest {
         val waiting = app.omnitask.notify.TicksFromWatch.kept(context).heard
         app.omnitask.notify.TicksFromWatch.keep(context, app.omnitask.model.WatchTodo.render(listOf(app.omnitask.model.WatchTodo.Tick("x", true, waiting + 9, "x", day.toEpochDays(), 0))))
         var reads = 0
-        app.omnitask.notify.TicksFromWatch.work(context) { reads++; error("no notes") }
+        app.omnitask.notify.TicksFromWatch.work(context, { reads++; error("no notes") }) { error("redrawn") }
         check(reads == 1 && app.omnitask.notify.TicksFromWatch.kept(context).heard == waiting)
         app.omnitask.notify.TicksFromWatch.keep(context, null)
     }
