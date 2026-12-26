@@ -93,4 +93,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.wear.tiles:tiles-renderer:1.4.1")
+    // A test finds a library's own styles only when the debug app has them; the released app goes without.
+    debugRuntimeOnly("androidx.wear.tiles:tiles-renderer:1.4.1")
 }

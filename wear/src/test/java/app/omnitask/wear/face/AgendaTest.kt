@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The list, the details, the week and the widget, touched like the owner does. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w227dp-h227dp-round-watch-xhdpi")
+@Config(sdk = [35], qualifiers = "th-w227dp-h227dp-round-watch-xhdpi")
 class AgendaTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val today = LocalDate.now().toEpochDay().toInt()
