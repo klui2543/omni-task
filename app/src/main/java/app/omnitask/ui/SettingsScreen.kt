@@ -117,7 +117,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     // Without onBack it is the Settings tab of the bottom bar, inside the app's frame; with it, a page of its own.
     val tab = onBack == null
-    // The new look: five pages instead of one long list. Home lists them; a page shows only its own groups.
+    // The new look: seven pages instead of one long list. Home lists them; a page shows only its own groups.
     val newLook = NewLook.on
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     fun show(p: String) = !newLook || page == p
@@ -177,54 +177,16 @@ fun SettingsScreen(
         if (newLook && page == null) item {
             Card {
                 val off = calendars?.calendars?.count { it.visible && !it.sync && it.source != null } ?: 0
-                NavRow(PAGES[0].second, tr("Gemini, ข้อความที่ส่งให้ Claude, เลขาบันทึกล่าสุด", "Gemini, what is sent to Claude, when the secretary last logged"), null) { page = PAGES[0].first }
-                Divider(start = 16.dp)
-                NavRow(PAGES[1].second, tr("งานด่วน, การนอน, งานที่เสร็จแล้ว", "Urgent work, sleep, finished tasks"), null) { page = PAGES[1].first }
-                Divider(start = 16.dp)
-                NavRow(PAGES[2].second, tr("จัดกลุ่มตามบัญชี เลือกปฏิทินที่แสดง", "By account, pick what shows"), if (off > 0) tr("ปิดซิงก์ $off", "$off not syncing") else null) { page = PAGES[2].first }
-                Divider(start = 16.dp)
-                NavRow(PAGES[3].second, tr("ธีม ฟอนต์ ขนาดตัวอักษร ภาษา ลองหน้าตาใหม่", "Theme, font, text size, language, the new look"), null) { page = PAGES[3].first }
-                Divider(start = 16.dp)
-                NavRow(PAGES[4].second, tr("Google Drive, แจ้งเตือน, โหลดใหม่", "Google Drive, notifications, reload"), null) { page = PAGES[4].first }
-            }
-        }
-        if (newLook && page == "tasks") urgent?.let { item { it() } }
-        if (newLook && page == "system") notifyLink?.let { item { it() } }
-        if (newLook && page == "ai") claudeRows?.let { item { it() } }
-        if (show("tasks")) timeWords?.let { item { it() } }
-        if (ai != null && show("ai")) item { AiKeyGroup(ai) }
-        if (show("look")) item {
-            SettingsGroup(tr("ภาษา", "Language")) {
-                // Each language is named in itself, so it can be found whichever one is showing.
-                Segmented(
-                    listOf(false to "ไทย", true to "English"),
-                    Lang.english,
-                    { english ->
-                        if (english != Lang.english) {
-                            Lang.set(context, english)
-                            onLanguageChange()
-                        }
-                    },
-                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
-                )
-            }
-        }
-        if (drive != null && show("system")) {
-            item { DriveGroup(drive) }
-        }
-        if (profile != null && show("tasks")) {
-            item {
-                // The usual night; tonight alone can be moved from the Focus screen.
-                SettingsGroup(tr("การนอน", "Sleep")) {
-                    TimeRow(tr("เวลานอนประจำ", "Usual bedtime"), profile.sleep) { pickSystemTime(context, profile.sleep) { onSleepTimes(it, profile.wake) } }
-                    TimeRow(tr("เวลาตื่นประจำ", "Usual wake time"), profile.wake) { pickSystemTime(context, profile.wake) { onSleepTimes(profile.sleep, it) } }
-                    Text(
-                        tr("หลัง 6 โมงเย็น หน้าโฟกัสบอกเวลาก่อนนอนและชั่วโมงที่ได้นอน แตะที่บรรทัดนั้นเพื่อเปลี่ยนเฉพาะคืนนี้", "After 6 pm Focus shows the time until bed and the hours of sleep. Tap that line to change tonight only."),
-                        Modifier.padding(top = 4.dp, bottom = 12.dp), color = C.muted, fontSize = TS.caption,
-                    )
+                PAGES.forEachIndexed { i, p ->
+                    if (i > 0) Divider(start = 16.dp)
+                    NavRow(p.second, pageSub(p.first), if (p.first == "cal" && off > 0) tr("ปิดซิงก์ $off", "$off not syncing") else null) { page = p.first }
                 }
             }
         }
+        // The groups follow the pages' order (owner's pick "ตามเรื่อง", 2026-12-23), so the old look's one list reads the same way.
+        if (newLook && page == "notify") notifyLink?.let { item { it() } }
+        if (show("notify")) item { LockSetting(context) }
+        if (newLook && page == "tasks") urgent?.let { item { it() } }
         if (archive != null && show("tasks")) {
             item {
                 SettingsGroup(tr("งานที่เสร็จแล้ว", "Finished tasks")) {
@@ -251,6 +213,25 @@ fun SettingsScreen(
                 }
             }
         }
+        if (show("tasks")) timeWords?.let { item { it() } }
+        if (show("tasks")) item { ReviewSetting(context) }
+        if (show("ai")) item { DayFillSetting(context) }
+        if (newLook && page == "ai") claudeRows?.let { item { it() } }
+        if (ai != null && show("ai")) item { AiKeyGroup(ai) }
+        if (profile != null && show("sleep")) {
+            item {
+                // The usual night; tonight alone can be moved from the Focus screen.
+                SettingsGroup(tr("การนอน", "Sleep")) {
+                    TimeRow(tr("เวลานอนประจำ", "Usual bedtime"), profile.sleep) { pickSystemTime(context, profile.sleep) { onSleepTimes(it, profile.wake) } }
+                    TimeRow(tr("เวลาตื่นประจำ", "Usual wake time"), profile.wake) { pickSystemTime(context, profile.wake) { onSleepTimes(profile.sleep, it) } }
+                    Text(
+                        tr("หลัง 6 โมงเย็น หน้าโฟกัสบอกเวลาก่อนนอนและชั่วโมงที่ได้นอน แตะที่บรรทัดนั้นเพื่อเปลี่ยนเฉพาะคืนนี้", "After 6 pm Focus shows the time until bed and the hours of sleep. Tap that line to change tonight only."),
+                        Modifier.padding(top = 4.dp, bottom = 12.dp), color = C.muted, fontSize = TS.caption,
+                    )
+                }
+            }
+        }
+        if (show("sleep")) item { WatchSetting(context) }
         if (calendars != null && show("cal")) {
             item {
                 SettingsGroup(tr("ปฏิทินที่แสดง", "Calendars shown")) {
@@ -278,11 +259,24 @@ fun SettingsScreen(
                 }
             }
         }
+        if (calendars != null && show("cal") && permissionTick >= 0 && app.omnitask.data.CalendarReader.hasPermission(context)) item { WatchFaceSetting(calendars) }
         if (calendars != null && show("cal")) item { GoogleReadSetting(context, calendars.onPermissionChanged) }
-        if (show("look")) item { SlimSetting(context) }
-        if (show("look")) item { NewLookSetting(context) }
-        if (show("look")) item { ReviewSetting(context) }
-        if (show("look")) item { DayFillSetting(context) }
+        if (show("look")) item {
+            SettingsGroup(tr("ภาษา", "Language")) {
+                // Each language is named in itself, so it can be found whichever one is showing.
+                Segmented(
+                    listOf(false to "ไทย", true to "English"),
+                    Lang.english,
+                    { english ->
+                        if (english != Lang.english) {
+                            Lang.set(context, english)
+                            onLanguageChange()
+                        }
+                    },
+                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                )
+            }
+        }
         if (show("look")) item {
             SettingsGroup(tr("ธีม", "Theme")) {
                 Segmented(
@@ -319,18 +313,57 @@ fun SettingsScreen(
                 SizePreview(Modifier.padding(top = 10.dp, bottom = 12.dp))
             }
         }
+        if (show("look")) item { SlimSetting(context) }
+        if (show("look")) item { NewLookSetting(context) }
+        if (drive != null && show("system")) {
+            item { DriveGroup(drive) }
+        }
+        if (show("system")) item { InstallRow() }
         if (show("system")) tail?.let { item { it() } }
     }
 }
 
-/** The new look's settings pages: their keys and names. */
+/** The new look's settings pages: their keys and names, one page a subject. */
 private val PAGES get() = listOf(
+    "notify" to tr("การแจ้งเตือน", "Notifications"),
+    "tasks" to tr("งาน", "Tasks"),
     "ai" to tr("เลขาและ AI", "Secretary and AI"),
-    "tasks" to tr("งานของฉัน", "My tasks"),
+    "sleep" to tr("การนอนและการวิ่ง", "Sleep and running"),
     "cal" to tr("ปฏิทิน", "Calendars"),
     "look" to tr("หน้าตา", "Look"),
     "system" to tr("เชื่อมต่อและระบบ", "Connections and system"),
 )
+
+/** The line under a page's name: what is inside it. */
+private fun pageSub(page: String) = when (page) {
+    "notify" -> tr("เตือนงาน สรุปงาน ทาบบัตร นัด การ์ดหน้าล็อก", "Tasks, summaries, punch clock, events, lock screen card")
+    "tasks" -> tr("งานด่วน งานที่เสร็จแล้ว คำบอกเวลา ทบทวน", "Urgent work, finished tasks, time words, review")
+    "ai" -> tr("จัดตารางวันนี้, Claude, Gemini", "Today's plan, Claude, Gemini")
+    "sleep" -> tr("เวลานอนประจำ และข้อมูลจากนาฬิกา", "Usual night and what the watch records")
+    "cal" -> tr("เลือกปฏิทินที่แสดง อ่านจาก Google ตรง", "Pick what shows, read straight from Google")
+    "look" -> tr("ภาษา ธีม ฟอนต์ ขนาด โหมดเรียบ หน้าตาใหม่", "Language, theme, font, size, slim mode, the new look")
+    else -> tr("Google Drive ลง APK และการโหลดข้อมูล", "Google Drive, new APK, reloading")
+}
+
+/** Picks a downloaded APK and hands it to [app.omnitask.install.InstallActivity]. */
+@Composable
+private fun InstallRow() {
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.startActivity(
+                android.content.Intent(context, app.omnitask.install.InstallActivity::class.java)
+                    .setData(uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
+    }
+    Card {
+        // Downloads often have no APK type of their own, so any binary file can be picked; only Omni's APK is installed.
+        NavRow(tr("ลง APK รุ่นใหม่", "Install a new APK"), tr("เลือกไฟล์ที่โหลดมา สิทธิ์ที่เปิดไว้ไม่หาย", "Pick the downloaded file; permissions stay on")) {
+            pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+        }
+    }
+}
 
 /** Connecting the Omni folder on Google Drive, and how it is going once connected. */
 @Composable

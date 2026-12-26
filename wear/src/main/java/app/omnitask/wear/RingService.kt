@@ -9,16 +9,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +28,6 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class RingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var vibrator: Vibrator? = null
     private var player: MediaPlayer? = null
     private var wake: PowerManager.WakeLock? = null
     private var test = false
@@ -53,8 +47,10 @@ class RingService : Service() {
         if (already) return START_NOT_STICKY
         test = intent?.getBooleanExtra(EXTRA_TEST, false) == true
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "omni:ring").apply { acquire(RING_MS + 60_000L) }
-        buzz()
-        sound()
+        Buzz.start(this, this)
+        // One alarm sound at a time: a punch reminder ringing now gets it back when this ends.
+        PunchSound.stop()
+        player = alarmSound(this)
         handler.postDelayed({
             if (!test) {
                 if (WakeAlarm.snoozes(this) < WakeAlarm.AUTO_SNOOZES) WakeAlarm.snooze(this, 5, auto = true) else WakeAlarm.set(this, null)
@@ -62,30 +58,6 @@ class RingService : Service() {
             end()
         }, RING_MS)
         return START_NOT_STICKY
-    }
-
-    private fun buzz() {
-        val v = getSystemService(VibratorManager::class.java).defaultVibrator
-        vibrator = v
-        @Suppress("DEPRECATION")
-        v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 900, 400), 0), ALARM)
-    }
-
-    /** The watch's own alarm sound, looping; a watch without a speaker or sound just buzzes. */
-    private fun sound() {
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: return
-        player = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(ALARM)
-                setDataSource(this@RingService, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
-        }.getOrNull()
     }
 
     private fun notification(): Notification {
@@ -120,8 +92,7 @@ class RingService : Service() {
 
     private fun quiet() {
         handler.removeCallbacksAndMessages(null)
-        vibrator?.cancel()
-        vibrator = null
+        Buzz.stop(this, this)
         player?.runCatching { stop(); release() }
         player = null
         wake?.takeIf { it.isHeld }?.release()
@@ -131,6 +102,7 @@ class RingService : Service() {
     private fun end() {
         quiet()
         state.value = false
+        if (PunchService.ringing.value.isNotEmpty()) PunchSound.start(applicationContext)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -148,10 +120,6 @@ class RingService : Service() {
         private const val CHANNEL = "wake"
         private const val NOTIFICATION = 1
         private const val RING_MS = 10 * 60_000L
-        private val ALARM: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
 
         private val state = MutableStateFlow(false)
 

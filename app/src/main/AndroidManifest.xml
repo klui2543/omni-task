@@ -11,12 +11,23 @@
     <!-- The punch clock reminder: full screen over the lock screen, vibrating until it is tapped (see PunchActivity). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Omni installs its own new version, so the full screen permission stays (see SelfInstall). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- To find a newer Omni APK in Download. The app is not on Play Store. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- The month widget's reload runs in a short foreground service (see MonthTapService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Sleep only, from Health Connect, for the day plan's wake and bed times (Settings switch, off at first). -->
+    <!-- Sleep, from Health Connect, for the day plan's wake and bed times (Settings switch, off at first). -->
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <!-- Runs and what helps running, for the run note (its own Settings switch, off at first). Cadence is under READ_STEPS. -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
     <!-- Lets the app find ColorOS's auto-start screen on OPPO phones. -->
     <queries>
@@ -84,6 +95,23 @@
             android:launchMode="singleTop"
             android:taskAffinity="app.omnitask.punch" />
 
+        <!-- "Open with" on an APK file: Omni installs its own update. -->
+        <activity
+            android:name=".install.InstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="app.omnitask.install"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".install.InstallReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".notify.AlarmReceiver"
             android:exported="false">
@@ -97,11 +125,20 @@
             </intent-filter>
         </receiver>
 
-        <!-- A wake time set on Omni on the watch comes back through here. -->
+        <!-- A try of the punch reminder also sets these two, to tell which kind of alarm comes with the screen locked (see PunchProbe). -->
+        <receiver android:name=".notify.PunchProbeReceiver" android:exported="false" />
+        <service
+            android:name=".notify.PunchProbeService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <!-- A wake time set on Omni on the watch, taps on its punch clock reminder and tasks ticked there come back through here. -->
         <service android:name=".notify.WatchListener" android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake/watch" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/taps" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/ticks" />
             </intent-filter>
         </service>
 
@@ -184,6 +221,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_overdue" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.FreeTimeWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_free">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_free" />
         </receiver>
 
         <receiver

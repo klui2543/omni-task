@@ -12,7 +12,8 @@ import app.omnitask.time.*
  * 16:30 when it runs ([RealDay.jobOn] skips public holidays and days away), and every shift, even on a holiday.
  * Work that touches or overlaps is one round: punch in at its first start, out at its last end. A shift with no hours
  * (all day) starts at 08:30 and its end is asked on the punch-in screen; until the owner picks, it ends at 16:30.
- * Punch in rings [NotifySettings.punchLeadMinutes] before the start, punch out at the end, and each rings again after
+ * Punch in rings [NotifySettings.punchLeadMinutes] before the start (a night round its own lead, [leadFor]), punch out
+ * [NotifySettings.punchOutDelayMinutes] after the end, and each rings again after
  * a snooze until the owner taps that it is logged. What was logged, shown and snoozed is kept on the phone ([State]).
  */
 object PunchClock {
@@ -22,6 +23,8 @@ object PunchClock {
     /** The lead chips in the settings (minutes); any other lead can be typed. */
     val LEAD_PRESETS = listOf(30, 45, 60, 90, 120)
     val SNOOZE_PRESETS = listOf(5, 10, 15, 30)
+    /** The punch out delay chips (minutes after the end, 0 is on time); any other delay can be typed. */
+    val OUT_DELAY_PRESETS = listOf(0, 10, 15, 30, 60)
     /** The longest lead or snooze that can be typed, as in the settings field. */
     const val MAX_MINUTES = 600
 
@@ -84,16 +87,66 @@ object PunchClock {
         val id: String get() = block.id(kind)
     }
 
+    /** A day of the job said to be off ([off]), or taken back, at [at], held on the reminder [id]. */
+    data class Off(val off: Boolean, val at: LocalDateTime, val id: String? = null) {
+        fun render(day: LocalDate): String = "${if (off) "off" else "on"} $day $at" + (id?.let { " $it" } ?: "")
+    }
+
+    /**
+     * The day of the job that "วันนี้หยุด" on the reminder of [block] means at [now]: today when the round has the job
+     * today, else its next day of the job (a night shift's reminder the evening before), else its last (a punch out
+     * tapped after midnight). Null for a round of shifts only, which has no such button. [known]: the days the round's
+     * job pieces are on, where the calendars were read; without them every weekday the round covers, holidays included.
+     */
+    fun offDay(block: Block, now: LocalDateTime, known: List<LocalDate> = emptyList(), job: RealDay.Job = RealDay.Job.WEEKDAYS): LocalDate? {
+        if (!block.hasJob) return null
+        val days = known.sorted().ifEmpty {
+            generateSequence(block.start.date) { it.plusDays(1) }.takeWhile { it <= block.end.date }
+                .filter { it.dayOfWeek in job.days && it.atTime(job.from) < block.end && it.atTime(job.to) > block.start }.toList()
+        }
+        return days.firstOrNull { it >= now.date } ?: days.lastOrNull()
+    }
+
+    /**
+     * Whether [block] is more than the day job, so a shift of it still rings with the job off: it does not run the
+     * job's own hours, or a shift ends it or has its end asked.
+     */
+    fun shiftStays(block: Block, job: RealDay.Job = RealDay.Job.WEEKDAYS): Boolean =
+        block.askDay != null || block.endsWithShift || block.start.time != job.from || block.end != block.start.date.atTime(job.to)
+
+    fun offLabel(): String = tr("กดค้าง วันนี้หยุด", "Hold: day off")
+    fun offDone(): String = tr("หยุดงานประจำแล้ว", "Day job off")
+    fun offShiftStays(): String = tr("เวรยังเตือน", "Shifts still ring")
+    fun offUndo(): String = tr("กดผิด เอาเตือนคืน", "Undo, remind me")
+
     /** What the phone keeps: alarms logged, when each last showed, pending snoozes, and the ends picked for all-day shifts. */
     data class State(
         val done: Set<String> = emptySet(),
         val shown: Map<String, LocalDateTime> = emptyMap(),
         val snoozed: Map<String, LocalDateTime> = emptyMap(),
         val ends: Map<LocalDate, LocalTime> = emptyMap(),
+        /** Punch ins said to be logged well before work, asked about again when their snooze ends ([punched]). */
+        val claimed: Set<String> = emptySet(),
+        /** "วันนี้หยุด" held, or taken back, for a day of the job; the later tap holds. */
+        val off: Map<LocalDate, Off> = emptyMap(),
     ) {
-        fun logged(id: String) = copy(done = done + id, snoozed = snoozed - id)
+        fun offDays(): Set<LocalDate> = off.filterValues { it.off }.keys
+
+        /** "วันนี้หยุด" ([isOff]) or its undo for [day], tapped at [at]; one older than what is kept changes nothing. */
+        fun dayOff(day: LocalDate, isOff: Boolean, at: LocalDateTime, id: String? = null): State =
+            if (off[day]?.let { it.at >= at } == true) this else copy(off = off + (day to Off(isOff, at, id)))
+
+        /** Alarm [id] as never shown or snoozed, so it rings as soon as it is due. */
+        fun anew(id: String) = copy(shown = shown - id, snoozed = snoozed - id)
+
+        fun logged(id: String) = copy(done = done + id, snoozed = snoozed - id, claimed = claimed - id)
+
+        /** "ลงเวลาแล้ว" at [at]: logged for good, or for a punch in still to be asked about ([askAt]), quiet until then. */
+        fun punched(id: String, at: LocalDateTime): State = askAt(id, at)?.let { claim(id, it) } ?: logged(id)
+
+        fun claim(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until), claimed = claimed + id)
         fun showedAt(id: String, at: LocalDateTime) = copy(shown = shown + (id to at))
-        fun snooze(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until))
+        fun snooze(id: String, until: LocalDateTime) = copy(snoozed = snoozed + (id to until), claimed = claimed - id)
         fun endOn(day: LocalDate, time: LocalTime) = copy(ends = ends + (day to time))
 
         /**
@@ -111,15 +164,17 @@ object PunchClock {
                 return now < round.end.plusHours(LATE_OUT_HOURS)
             }
             fun keepEnd(d: LocalDate) = d >= cut.date || rounds.any { d >= it.start.date && d <= it.end.date }
-            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys(::keepEnd))
+            return State(done.filter(::keep).toSet(), shown.filterKeys(::keep), snoozed.filterKeys(::keep), ends.filterKeys(::keepEnd), claimed.filter(::keep).toSet(), off.filterKeys { it >= cut.date })
         }
 
-        /** One entry a line: "done ID", "shown ID TIME", "snooze ID TIME", "end DAY HH:MM". */
+        /** One entry a line: "done ID", "shown ID TIME", "snooze ID TIME", "end DAY HH:MM", "claim ID". */
         fun render(): String = buildList {
             done.sorted().forEach { add("done $it") }
             shown.forEach { (id, at) -> add("shown $id $at") }
             snoozed.forEach { (id, at) -> add("snooze $id $at") }
             ends.forEach { (d, t) -> add("end $d ${hhmm(t.hour, t.minute)}") }
+            claimed.sorted().forEach { add("claim $it") }
+            off.forEach { (d, o) -> add(o.render(d)) }
         }.joinToString("\n")
 
         companion object {
@@ -131,6 +186,8 @@ object PunchClock {
                     runCatching {
                         when {
                             f.size == 2 && f[0] == "done" -> s = s.copy(done = s.done + f[1])
+                            f.size == 2 && f[0] == "claim" -> s = s.copy(claimed = s.claimed + f[1])
+                            (f.size == 3 || f.size == 4) && (f[0] == "off" || f[0] == "on") -> s = s.dayOff(LocalDate.parse(f[1]), f[0] == "off", LocalDateTime.parse(f[2]), f.getOrNull(3))
                             f.size == 3 && f[0] == "shown" -> s = s.showedAt(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "snooze" -> s = s.snooze(f[1], LocalDateTime.parse(f[2]))
                             f.size == 3 && f[0] == "end" -> s = s.endOn(LocalDate.parse(f[1]), LocalTime.parse(f[2]))
@@ -147,6 +204,25 @@ object PunchClock {
         Kind.entries.firstNotNullOfOrNull { k -> id.removePrefix("punch-${k.name.lowercase()}-").takeIf { it != id } }
             ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
+    /** A punch in said to be logged is asked about again this many minutes before the round starts (owner, 2026-12-22, "Both"). */
+    val ASK_AGAIN_MINUTES = listOf(30L, 10L)
+
+    /** When to ask again about alarm [id], tapped as logged at [at]; null for a punch out, a try, or one tapped close to the start. */
+    fun askAt(id: String, at: LocalDateTime): LocalDateTime? {
+        if (!id.startsWith("punch-in-")) return null
+        val start = startOf(id) ?: return null
+        return ASK_AGAIN_MINUTES.map { start.minusMinutes(it) }.firstOrNull { it > at.plusMinutes(1) }
+    }
+
+    /**
+     * When alarm [id], shown at [shown] and not tapped, rings again: [snoozeMinutes] later, or for one [claimed] at its
+     * next [askAt] if that is sooner.
+     */
+    fun againAt(id: String, shown: LocalDateTime, claimed: Boolean, snoozeMinutes: Int): LocalDateTime {
+        val again = shown.plusMinutes(snoozeMinutes.toLong())
+        return if (claimed) minOf(again, askAt(id, shown) ?: again) else again
+    }
+
     /**
      * Whether alarm [kind] of round [b] counts as logged in [state]: its own id, or for a punch in, the logged punch in
      * of a smaller round whose start lies inside [b] (a shift synced late and the round grew around it). The owner
@@ -156,13 +232,43 @@ object PunchClock {
         if (b.id(kind) in state.done) return true
         if (kind == Kind.OUT) return false
         val prefix = "punch-${Kind.IN.name.lowercase()}-"
-        return state.done.any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it < b.end } == true }
+        return (state.done + (state.claimed - b.id(kind))).any { id -> id.startsWith(prefix) && startOf(id)?.let { it >= b.start && it < b.end } == true }
     }
 
     /** A lead or snooze the owner set: one from 1 to [MAX_MINUTES], or [default] for anything else (0, below 0, blank). */
     fun minutes(value: Int?, default: Int): Int = value?.takeIf { it in 1..MAX_MINUTES } ?: default
 
     fun lead(settings: NotifySettings): Int = minutes(settings.punchLeadMinutes, DEFAULT_LEAD)
+
+    fun nightLead(settings: NotifySettings): Int = minutes(settings.punchNightLeadMinutes, DEFAULT_LEAD)
+
+    /**
+     * Whether a round starting at [time] is a night one (owner, 2026-12-24, "Let me set": the owner sets the span). The
+     * start alone decides, so an evening shift that ends after midnight is not. A span whose two ends are the same
+     * is no night at all, so a span half set never moves the day job's reminder.
+     */
+    fun isNightStart(time: LocalTime, settings: NotifySettings): Boolean {
+        val from = settings.punchNightFrom
+        val to = settings.punchNightTo
+        return when {
+            from == to -> false
+            from < to -> time >= from && time < to
+            else -> time >= from || time < to
+        }
+    }
+
+    /** The lead of a round that starts at [start]: the night one when that is on and the round starts in the night. */
+    fun leadFor(start: LocalDateTime, settings: NotifySettings): Int =
+        if (settings.punchNightOn && isNightStart(start.time, settings)) nightLead(settings) else lead(settings)
+
+    /** When the punch in of a round that starts at [start] rings. */
+    private fun inAt(start: LocalDateTime, settings: NotifySettings): LocalDateTime = start.minusMinutes(leadFor(start, settings).toLong())
+
+    /** How long after a round's end its punch out rings: 0 to [MAX_MINUTES], on time for anything else. */
+    fun outDelay(settings: NotifySettings): Int = settings.punchOutDelayMinutes.takeIf { it in 0..MAX_MINUTES } ?: 0
+
+    /** When the punch out of [b] first rings: its end plus the delay the owner set (2026-12-23, ก). */
+    private fun outAt(b: Block, settings: NotifySettings): LocalDateTime = b.end.plusMinutes(outDelay(settings).toLong())
 
     /** One piece of work: a day of the job ([event] null) or a shift from [event]. */
     private class Piece(val start: LocalDateTime, val end: LocalDateTime, val shift: Boolean, val askDay: LocalDate?, val event: CalendarEvent? = null)
@@ -257,7 +363,7 @@ object PunchClock {
 
     /**
      * The punch alarms to set at [now]: none when the switch is off. Each round's punch in rings the lead before its
-     * start and its punch out at its end; one that was logged is left out, one that is snoozed rings at the snooze,
+     * start and its punch out the delay after its end; one that was logged is left out, one that is snoozed rings at the snooze,
      * and one whose time has passed without being shown (the phone was off) rings now. One that was shown and not
      * tapped since rings again [snoozeMinutes] after it showed, and every [snoozeMinutes] after that, so it never goes
      * quiet for good before "ลงเวลาแล้ว" or "เลื่อน" (the shade opened, the notification taken down by an update,
@@ -268,8 +374,7 @@ object PunchClock {
         snoozeMinutes: Int = DEFAULT_SNOOZE,
     ): List<Alarm> {
         if (!settings.punchOn) return emptyList()
-        val lead = lead(settings).toLong()
-        val again = minutes(snoozeMinutes, DEFAULT_SNOOZE).toLong()
+        val again = minutes(snoozeMinutes, DEFAULT_SNOOZE)
         val horizon = now.plusHours(HORIZON_HOURS)
         return rounds(settings, events, profile, facts, state, now).flatMap { b ->
             Kind.entries.mapNotNull { kind ->
@@ -277,9 +382,9 @@ object PunchClock {
                 if (isLogged(b, kind, state)) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
-                val set = state.snoozed[id] ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
+                val set = state.snoozed[id] ?: if (kind == Kind.IN) inAt(b.start, settings) else outAt(b, settings)
                 // Shown for this time and not tapped since: it rings again a snooze length after it showed.
-                val due = state.shown[id]?.takeIf { it >= set }?.plusMinutes(again) ?: set
+                val due = state.shown[id]?.takeIf { it >= set }?.let { againAt(id, it, id in state.claimed, again) } ?: set
                 val at = if (due > now) due else now
                 if (at > horizon || at >= stale) null else Alarm(kind, b, at)
             }
@@ -289,7 +394,7 @@ object PunchClock {
     /**
      * The card in the notification shade (owner's pick ก, 2026-12-21): the next punch not logged, with the time to count
      * down to ([target]: the round's start for a punch in, its end for a punch out) and when its alarm rings ([ringAt]:
-     * the snooze if there is one, else the lead before the start, or the end). One whose round is over ([plan]'s
+     * the snooze if there is one, else the lead before the start, or the delay after the end). One whose round is over ([plan]'s
      * stale rule) is left out, and so is a punch out whose end is still to be asked on the punch-in screen (no time to
      * count to). The earliest target first, so a round whose punch in is not logged shows that, then its punch out.
      * Null when the switch is off or nothing is ahead.
@@ -307,15 +412,16 @@ object PunchClock {
 
     /** Every punch of [blocks] still to be logged and with a time to count to, the earliest first. */
     private fun ahead(settings: NotifySettings, blocks: List<Block>, state: State, now: LocalDateTime): List<Next> {
-        val lead = lead(settings).toLong()
         return blocks.flatMap { b ->
             Kind.entries.mapNotNull { kind ->
                 if (isLogged(b, kind, state)) return@mapNotNull null
+                // Said to be logged, and not asked about yet: the card goes on to the next punch.
+                if (b.id(kind) in state.claimed && state.snoozed[b.id(kind)]?.let { it > now } == true) return@mapNotNull null
                 if (kind == Kind.OUT && b.askDay != null && b.askDay !in state.ends) return@mapNotNull null
                 val stale = if (kind == Kind.IN) b.end else b.end.plusHours(LATE_OUT_HOURS)
                 if (now >= stale) return@mapNotNull null
                 val target = if (kind == Kind.IN) b.start else b.end
-                val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) b.start.minusMinutes(lead) else b.end
+                val ringAt = state.snoozed[b.id(kind)]?.takeIf { it > now } ?: if (kind == Kind.IN) inAt(b.start, settings) else outAt(b, settings)
                 Next(kind, b, target, ringAt)
             }
         }.sortedBy { it.target }
@@ -358,10 +464,10 @@ object PunchClock {
 
     /**
      * The rounds [plan] looks at, at [now]: from yesterday, for a round still running or a punch out still due, and far
-     * enough ahead for the lead. [State.pruned] keeps what these need.
+     * enough ahead for the longest lead. [State.pruned] keeps what these need.
      */
     fun rounds(settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime): List<Block> =
-        blocks(now.date.minusDays(1), now.plusHours(HORIZON_HOURS).plusMinutes(lead(settings).toLong()).date, events, profile, facts, state.ends)
+        blocks(now.date.minusDays(1), now.plusHours(HORIZON_HOURS).plusMinutes(maxOf(lead(settings), if (settings.punchNightOn) nightLead(settings) else 0).toLong()).date, events, profile, facts, state.ends)
 
     /**
      * The switch was turned on at [onAt] and the calendars are read at [now]: the punch in of a round that had already
@@ -372,7 +478,7 @@ object PunchClock {
         settings: NotifySettings, events: List<CalendarEvent>, profile: Profile, facts: RealDay.Facts, state: State, now: LocalDateTime,
         onAt: LocalDateTime = now,
     ): State = plan(settings, events, profile, facts, state, now)
-        .filter { if (it.kind == Kind.IN) it.block.start <= onAt else it.block.end < onAt }
+        .filter { if (it.kind == Kind.IN) it.block.start <= onAt else outAt(it.block, settings) < onAt }
         .fold(state) { s, a -> s.logged(a.id) }
 
     /**
@@ -448,14 +554,13 @@ object PunchClock {
         val names = facts.shiftCalendars.mapNotNull { facts.calendarNames[it] }.distinct().sorted()
         val shifts = events.count { it.calendarId in facts.shiftCalendars && RealDay.isShift(it, profile, facts) && !facts.isOthers(it) && it.end > now && it.begin < end.atStartOfDay() }
         if (!settings.punchOn) return Preview(names, shifts, emptyList())
-        val lead = lead(settings).toLong()
         val rows = roundsFrom(now.date.minusDays(1), end.plusDays(1), events, profile, facts, state.ends).mapNotNull { r ->
             val b = r.block
-            val inAt = b.start.minusMinutes(lead)
+            val inAt = inAt(b.start, settings)
             if (inAt.date >= end) return@mapNotNull null
-            fun ahead(kind: Kind) = !isLogged(b, kind, state) && (if (kind == Kind.IN) inAt else b.end) > now
+            fun ahead(kind: Kind) = !isLogged(b, kind, state) && (if (kind == Kind.IN) inAt else outAt(b, settings)) > now
             if (Kind.entries.none(::ahead)) return@mapNotNull null
-            val out = if (b.askDay != null && b.askDay !in state.ends) null else b.end
+            val out = if (b.askDay != null && b.askDay !in state.ends) null else outAt(b, settings)
             PreviewRow(b, inAt, out, r.pieces.map { source(it, profile, facts) })
         }
         return Preview(names, shifts, rows)
@@ -492,7 +597,8 @@ object PunchClock {
     }
 
     /** On the right: "02:30 ถึง 08:30". */
-    fun workHours(s: Source): String = "${hm(s.start)} " + tr("ถึง", "to") + " ${hm(s.end)}"
+    fun workHours(s: Source): String = workHours(s.start, s.end)
+    fun workHours(start: LocalDateTime, end: LocalDateTime): String = "${hm(start)} " + tr("ถึง", "to") + " ${hm(end)}"
 
     /** The small line under a shift: "เวรจาก SiRxShift"; none for the day job or a calendar the phone has no name for. */
     fun workFrom(s: Source): String? =
@@ -514,9 +620,8 @@ object PunchClock {
             return Alarm(kind, r.block, now)
         }
         val job = facts.job ?: RealDay.Job.WEEKDAYS
-        val lead = lead(settings).toLong()
         val days = generateSequence(now.date) { it.plusDays(1) }.take(31).toList()
-        val day = days.firstOrNull { RealDay.jobOn(it, events, facts.copy(job = job)) && it.atTime(job.from).minusMinutes(lead) > now }
+        val day = days.firstOrNull { RealDay.jobOn(it, events, facts.copy(job = job)) && inAt(it.atTime(job.from), settings) > now }
             ?: days.firstOrNull { it > now.date && it.dayOfWeek in job.days }
             ?: now.date.plusDays(1)
         return Alarm(Kind.IN, Block(day.atTime(job.from), day.atTime(job.to), hasJob = true), now)
@@ -548,8 +653,17 @@ object PunchClock {
         return tr("ออก ${hm(out)}$day", "Out ${hm(out)}$day")
     }
 
-    /** "งานประจำ + เวร 16:30 ถึง 20:30 จาก SiRxShift": the pieces of the round, in order. */
-    fun rowSources(r: PreviewRow): String = r.sources.map(::sourceText).distinct().joinToString(" + ")
+    /** Whether [r]'s punch out rings later than work ends, by the delay the owner set. */
+    fun delayed(r: PreviewRow): Boolean = r.outAt != null && r.outAt != r.block.end
+
+    /**
+     * "งานประจำ + เวร 16:30 ถึง 20:30 จาก SiRxShift": the pieces of the round, in order. With a delayed punch out,
+     * "เลิก 16:30" follows, so the later time in the row does not read as the end of work (owner's mock ก).
+     */
+    fun rowSources(r: PreviewRow): String {
+        val pieces = r.sources.map(::sourceText).distinct().joinToString(" + ")
+        return if (delayed(r)) pieces + tr(" เลิก ${hm(r.block.end)}", ", ends ${hm(r.block.end)}") else pieces
+    }
 
     private fun sourceText(s: Source): String {
         val from = s.calendar?.let { tr(" จาก $it", " from $it") }.orEmpty()
@@ -565,6 +679,18 @@ object PunchClock {
     // What the full-screen reminder says (the owner's mock, version 5).
 
     fun title(kind: Kind): String = if (kind == Kind.IN) tr("ทาบบัตรเข้างาน", "Punch in") else tr("ทาบบัตรออก", "Punch out")
+
+    /** The reminder's title and its two buttons, which [ask] whether a punch in said to be logged really was. */
+    fun title(kind: Kind, ask: Boolean): String = if (ask) tr("ทาบบัตรแล้วใช่ไหม", "Did you punch in?") else title(kind)
+    fun doneLabel(ask: Boolean): String = if (ask) tr("ทาบแล้ว", "Yes, punched") else tr("ลงเวลาแล้ว", "Logged")
+    fun laterLabel(ask: Boolean, minutes: Int): String = if (ask) tr("ยังไม่ได้ทาบ", "Not yet") else snoozeLabel(minutes)
+
+    /** The orange button counts only after being held this long, so a sleepy tap does not. */
+    const val HOLD_MS = 3000L
+    fun holdHint(): String = tr("กดค้าง 3 วิ", "Hold 3 s")
+
+    /** When the reminder of a round is over whatever happens: a punch in with the round, a punch out some hours after. */
+    fun overAt(kind: Kind, block: Block): LocalDateTime = if (kind == Kind.IN) block.end else block.end.plusHours(LATE_OUT_HOURS)
 
     /** The orange line: "เริ่ม 08:30 อีก 60 นาที" (just "เริ่ม 08:30" once it has started), or "เลิกงานแล้ว" / "เลิกเวรแล้ว". */
     fun mainLine(kind: Kind, block: Block, now: LocalDateTime): String {
@@ -589,6 +715,8 @@ object PunchClock {
     }
 
     fun snoozeLabel(minutes: Int): String = tr("เลื่อน $minutes นาที", "Snooze $minutes min")
+
+    fun outDelayLabel(minutes: Int): String = if (minutes == 0) tr("ตรงเวลา", "On time") else leadLabel(minutes)
 
     /** A lead chip in the settings: "60 นาที", and "2 ชม." for two hours, as in the mock. */
     fun leadLabel(minutes: Int): String = if (minutes == 120) tr("2 ชม.", "2 hr") else tr("$minutes นาที", "$minutes min")

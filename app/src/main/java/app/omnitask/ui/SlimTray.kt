@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.omnitask.model.tr
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -63,6 +64,8 @@ class TrayHooks {
     /** Whether search is open, so its button shows as pressed. */
     var searchOn by mutableStateOf(false)
     var pencil by mutableStateOf<(() -> Unit)?>(null)
+    /** What stands at the bottom of the page in front, above the system bar, that the ball rests above: the secretary's buttons and chat box. */
+    var foot by mutableStateOf(0.dp)
 }
 
 /** Set only in slim mode on the phone's layout; null everywhere else, where the pages keep their own buttons. */
@@ -70,6 +73,9 @@ val LocalTrayHooks = staticCompositionLocalOf<TrayHooks?> { null }
 
 /** Room the lists leave at the bottom for the tray's round button (56 dp and its margin): the ball starts 72 dp above the bottom; since 2026-12-02 it can be dragged elsewhere, and then this room stays empty. */
 val SLIM_TRAY_CLEARANCE = 130.dp
+
+/** Room at the end of a page that scrolls under the ball, so its last lines can be read. */
+val TRAY_BALL_ROOM = 72.dp
 
 /**
  * Slim mode's ⋯ ball (owner's picks, 2026-12-01): one round button that opens a row of round buttons: search, the pencil
@@ -80,7 +86,7 @@ val SLIM_TRAY_CLEARANCE = 130.dp
  * are not seen yet ([unseen]).
  */
 @Composable
-fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, onBookmarks: () -> Unit, unseen: Int, modifier: Modifier = Modifier) {
+fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, onBookmarks: () -> Unit, unseen: Int, modifier: Modifier = Modifier, keepClear: Dp = 0.dp) {
     var open by rememberSaveable { mutableStateOf(false) }
     // The tray steps aside while the keyboard is up, so it never covers the field being typed in; but while search is
     // open it stays, riding above the keyboard, so search can still be closed from it.
@@ -102,14 +108,17 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, onBookmar
         val gap = with(density) { 10.dp.toPx() }
         var spot by remember { mutableStateOf<TrayPlace.Spot?>(null) }
         // First the saved place (a share of the room), else the corner it always had: 14 dp from the right, 72 dp up.
+        // What the page has at its bottom that the ball must not sit on; the saved place itself is left as it is.
+        val lowest = areaH - with(density) { keepClear.toPx() }
         val here = TrayPlace.clamp(
             spot ?: TrayBallStore.read(context)?.let { TrayPlace.fromShare(it, areaW, areaH, ballPx, margin) }
                 ?: TrayPlace.default(areaW, areaH, ballPx, with(density) { 14.dp.toPx() }, with(density) { 72.dp.toPx() }),
-            areaW, areaH, ballPx, margin,
+            areaW, lowest, ballPx, margin,
         )
         // The drag handler outlives this pass; it reads the place as it is now, not as it was when it was made.
         val hereNow by rememberUpdatedState(here)
         val room by rememberUpdatedState(TrayPlace.Spot(areaW, areaH))
+        val low by rememberUpdatedState(lowest)
         val toLeft = TrayPlace.trayToLeft(here, areaW, ballPx)
         var trayW by remember { mutableStateOf(0) }
         var trayH by remember { mutableStateOf(0) }
@@ -167,7 +176,7 @@ fun SlimTray(hooks: TrayHooks, onAdd: () -> Unit, onVoice: () -> Unit, onBookmar
                     ) { change, drag ->
                         change.consume()
                         val from = spot ?: hereNow
-                        spot = TrayPlace.clamp(TrayPlace.Spot(from.x + drag.x, from.y + drag.y), room.x, room.y, ballPx, margin)
+                        spot = TrayPlace.clamp(TrayPlace.Spot(from.x + drag.x, from.y + drag.y), room.x, low, ballPx, margin)
                     }
                 }
                 .combinedClickable(onClick = { open = !open }),

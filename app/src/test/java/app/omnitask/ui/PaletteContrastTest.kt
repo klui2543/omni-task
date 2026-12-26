@@ -40,7 +40,23 @@ class PaletteContrastTest {
         atLeast(4.0, "lime on card", p.lime, p.card)
         atLeast(4.5, "onAccent on accent", p.onAccent, p.accent)
         atLeast(4.5, "accentText on accentSoft", p.accentText, p.accentSoft)
+        free(name, p)
     }
+
+    /** The free time view: the words inside its bars, on its boxes and on the month's days. */
+    private fun free(name: String, p: Palette) {
+        val f = p.freeTime
+        fun atLeast(what: String, fg: Color, bg: Color) = contrast(fg, bg).let { assertTrue("$name free time $what is $it, wants 4.5", it >= 4.5) }
+        for ((what, bg) in listOf("job" to f.job, "shift" to f.shift, "event" to f.event, "sleep" to f.nap, "rest" to f.rest)) atLeast("word on $what", f.on, bg)
+        atLeast("word on free", f.onFree, f.free)
+        for ((what, bg) in listOf("card" to p.card, "box" to f.box)) atLeast("headline on $what", f.text, bg)
+                atLeast("rest on box", f.calm, f.box)
+        atLeast("with the partner on box", f.both, f.box)
+        for ((what, bg) in listOf("some" to f.some, "half" to f.half, "none" to f.none)) atLeast("text on $what", p.text, bg)
+    }
+
+    @Test
+    fun midnightsFreeTimeIsReadable() = free("midnight", Palettes.midnight)
 
     @Test
     fun graphiteDarkIsReadable() = check("graphite dark", Palettes.graphiteDark)

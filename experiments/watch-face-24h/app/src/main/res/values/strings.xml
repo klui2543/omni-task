@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ลองหน้าปัด 12 ชม.</string>
+    <string name="face_package" translatable="false">app.omnitask.facetest.watchfacepush.dial24</string>
+    <string name="big_picture">วงตาราง รูปใหญ่</string>
+    <string name="small_picture">วงตาราง รูปเล็ก</string>
+    <string name="set_face">ใช้หน้าปัดนี้</string>
+</resources>

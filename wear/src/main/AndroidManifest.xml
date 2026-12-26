@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.type.watch" />
 
@@ -12,7 +13,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- To light the screen when the full-screen notification left it dark (PunchService.lightUp). -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The calendar watch face, which this app carries and puts on the watch itself (FaceActivity). -->
+    <uses-permission android:name="com.google.wear.permission.PUSH_WATCH_FACES" />
+    <uses-permission android:name="com.google.wear.permission.SET_PUSHED_WATCH_FACE_AS_ACTIVE" />
+    <!-- Only used on Wear OS 6 (Android 16) and later, which FaceActivity checks. -->
+    <uses-sdk tools:overrideLibrary="androidx.wear.watchfacepush" />
 
     <application
         android:allowBackup="false"
@@ -32,6 +41,11 @@
             </intent-filter>
         </activity>
 
+        <!-- A screen each, so a swipe goes back one (MainActivity.kt). -->
+        <activity android:name=".WakeEditActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".PunchListActivity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".PunchEditActivity" android:exported="false" android:launchMode="singleTop" />
+
         <activity
             android:name=".RingActivity"
             android:theme="@style/Ring"
@@ -41,7 +55,27 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".PunchRingActivity"
+            android:theme="@style/Ring"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
         <receiver android:name=".RingReceiver" android:exported="false" />
+
+        <receiver android:name=".PunchReceiver" android:exported="false" />
+
+        <service
+            android:name=".PunchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Rings the punch clock reminder the user set until they log or snooze it" />
+        </service>
 
         <service
             android:name=".RingService"
@@ -56,11 +90,90 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/plan" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/plan" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/ringing" />
             </intent-filter>
         </service>
 
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The calendar watch face. Its own icon in the app list puts it on the watch. -->
+        <activity
+            android:name=".face.FaceActivity"
+            android:exported="true"
+            android:label="@string/face_app"
+            android:taskAffinity="app.omnitask.face">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The watch installs assets/default_watchface.apk by itself when this app is installed. -->
+        <meta-data
+            android:name="com.google.android.wearable.marketplace.DEFAULT_WATCHFACE_VALIDATION_TOKEN"
+            android:value="@string/face_token" />
+
+        <!-- A drag round the dial must not count as the swipe that closes an app (the theme), and the second of two quick
+             taps on the face must reach the screen the first one opened (the launch mode). -->
+        <activity
+            android:name=".face.DialActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="app.omnitask.dial"
+            android:theme="@style/Dial" />
+
+        <!-- Today's tasks, from the count on the dial. A task of its own, so that a swipe goes back to the face and not to an
+             Omni Watch left open. -->
+        <activity
+            android:name=".face.TodoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.omnitask.todo" />
+
+        <service
+            android:name=".face.BigPicture"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/face_big"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="LARGE_IMAGE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="600" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
+        </service>
+
+        <service
+            android:name=".face.SmallPicture"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/face_small"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="600" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="@string/face_package" />
+        </service>
+
+        <receiver android:name=".face.ClockReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

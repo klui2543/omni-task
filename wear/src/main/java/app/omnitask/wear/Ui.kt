@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -32,11 +33,12 @@ object W {
     val lime = Color(0xFFA6D96A)
     val red = Color(0xFFE06C6C)
     val raised = Color(0xFF2F2F33)
+    val blue = Color(0xFF8FB8FF)
 }
 
 @Composable
-fun Label(text: String, color: Color = W.text, size: Int = 14, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight, textAlign = TextAlign.Center))
+fun Label(text: String, color: Color = W.text, size: Int = 14, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    BasicText(text, modifier, style = TextStyle(color = color, fontSize = size.sp, fontWeight = weight, textAlign = TextAlign.Center), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
 }
 
 @Composable

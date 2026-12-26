@@ -19,6 +19,7 @@
 เตือนทาบบัตร: ปุ่มลองเตือนตอนนี้ | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | ลองเตือนตอนนี้
 เตือนทาบบัตร: ฟังก์ชันลองเตือน | app/src/main/java/app/omnitask/notify/Scheduler.kt | fun punchTest(
 เตือนทาบบัตร: ตั้งเวลาเตือนจริง | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | fun testId(
+เตือนทาบบัตร: ตั้งนาทีเตือนจากนาฬิกา | wear/src/main/java/app/omnitask/wear/MainActivity.kt | fun PunchEditor(
 เตือนทาบบัตร: ตรรกะรอบเวรในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | PunchClock
 
 # วิดเจ็ต (ตัวรับในแมนิเฟสต์ ถ้าหายแปลว่าวิดเจ็ตนั้นเพิ่มลงหน้าจอไม่ได้)
@@ -77,3 +78,73 @@
 บุ๊กมาร์ก: หน้าเลือกลิงก์ส่งให้ AI | app/src/main/java/app/omnitask/ui/BookmarksUi.kt | BookmarkSendSheet(links
 บุ๊กมาร์ก: ข้อความที่ส่งให้ AI | shared/src/commonMain/kotlin/app/omnitask/model/Bookmarks.kt | fun forAi(
 แถบบอกให้อัปเดตจาก Obsidian | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | ObsidianStrip(state.obsidianStrip
+
+# เวลาว่าง (Klui 22 ธ.ค.): วิดเจ็ตหน้าโฮม และแผงบนสุดของหน้าเลขา (วัน สัปดาห์ เดือน)
+วิดเจ็ตเวลาว่าง | app/src/main/AndroidManifest.xml | android:name=".widget.FreeTimeWidgetReceiver"
+แผงเวลาว่างบนหน้าเลขา | app/src/main/java/app/omnitask/ui/DeskUi.kt | FreeTimePanel(state, vm
+แผงเวลาว่าง: วัน สัปดาห์ เดือน | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | View.DAY to tr("วัน", "Day"), View.WEEK to tr("สัปดาห์", "Week"), View.MONTH to tr("เดือน", "Month")
+เวลาว่าง: ตัวคำนวณในตัวร่วม | shared/src/commonMain/kotlin/app/omnitask/model/FreeTime.kt | object FreeTime
+แผงเวลาว่าง: เส้นชมพูช่วงที่แฟนว่างด้วย | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | private fun TogetherMark(
+# Klui เลือก 22 ธ.ค. "automation without me In the loop, one time setup" (บันทึกวิ่งจากนาฬิกาลงโน้ตเอง)
+บันทึกวิ่ง: สวิตช์ในตั้งค่า | app/src/main/java/app/omnitask/ui/DayFillUi.kt | RunLogSetting(context)
+บันทึกวิ่ง: อ่านเองตอนไม่ได้เปิดแอป | app/src/main/java/app/omnitask/notify/AlarmReceiver.kt | RunLogSync.sync(context, background = true)
+# Klui เลือก 22 ธ.ค. "ส่งเวลาล่วงหน้า นาฬิกาตั้งปลุกเอง" หน้าตา A: เตือนทาบบัตรบนนาฬิกา
+นาฬิกา: มือถือส่งเตือนทาบบัตรล่วงหน้า | app/src/main/java/app/omnitask/notify/Scheduler.kt | PunchToWatch.plan(context, alarms
+# Klui เลือก 24 ธ.ค. "ปลุกจอเอง มือถือช่วยสำรอง" และ "it not show the details of shift ID/work"
+นาฬิกา: จอไม่ขึ้นก็ปลุกจอเอง | wear/src/main/java/app/omnitask/wear/PunchService.kt | ACQUIRE_CAUSES_WAKEUP
+นาฬิกา: มือถือเงียบเมื่อจอนาฬิกาขึ้นจริงเท่านั้น | wear/src/main/java/app/omnitask/wear/WakeListener.kt | PunchService.shows(this, id)
+นาฬิกา: จอเตือนบอกชื่องานหรือเวร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | item.now
+นาฬิกา: ปิดที่มือถือแล้วนาฬิกาปิด | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | tellWatch(context, id)
+นาฬิกา: ปิดที่นาฬิกาแล้วมือถือปิด | app/src/main/java/app/omnitask/notify/WatchListener.kt | PunchToWatch.taps(this
+นาฬิกา: จอเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | PunchService.ACTION_DONE
+# Klui เลือก 22 ธ.ค. "Both" แล้ว "A": กดค้าง 3 วินาทีถึงนับว่าลงเวลาแล้ว และถามซ้ำก่อนเริ่มงาน
+เตือนทาบบัตร: กดค้างลงเวลาบนมือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(PunchClock.doneLabel(ask)
+# Klui เลือก 24 ธ.ค. "กดค้างทุกทาง" (มือถือ)
+เตือนทาบบัตร: มือถือกดค้างเลื่อน | app/src/main/java/app/omnitask/PunchActivity.kt | HoldPill(later, onHold
+เตือนทาบบัตร: ปัดแถบทิ้งแล้วเด้งกลับ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | .setDeleteIntent(swiped)
+# Klui 23 ธ.ค. "Hold just on watch but phone keeps it", สลับ 24 ธ.ค. "hold to snooze, and a touch to change time" (เฉพาะนาฬิกา)
+เตือนทาบบัตร: นาฬิกากดค้างเลื่อน แตะเปลี่ยนนาที | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | SnoozeButton(later, onTap = { picking = true }, onHeld = snooze)
+เตือนทาบบัตร: กดค้างลงเวลาบนนาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | HoldButton(PunchClock.doneLabel(ask))
+เตือนทาบบัตร: ถามซ้ำก่อนเริ่มงาน | shared/src/commonMain/kotlin/app/omnitask/model/PunchClock.kt | fun askAt(
+# Klui 22 ธ.ค.: "if connect to the watch phone stay Still, if not phone do the work instead"
+เตือนทาบบัตร: มือถือเงียบตอนนาฬิกาสั่นอยู่ | app/src/main/java/app/omnitask/notify/PunchAlarm.kt | PunchToWatch.rings(context, id)
+เตือนทาบบัตรออก: ตั้งนาทีหลังเลิกก่อนเตือน | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | เตือนออกหลังเลิก
+ปัดเลขากับปฏิทิน: หน้าจริงสองหน้าเลื่อนคู่กัน (Klui 23 ธ.ค.) | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | SidePages(
+ตั้งค่า: สวิตช์การ์ดหน้าล็อกในหมวดการแจ้งเตือน | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | LockSetting(context)
+ตั้งค่า: หมวดการนอนและการวิ่ง สวิตช์จากนาฬิกา | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchSetting(context)
+ลง APK เอง: ปุ่มในตั้งค่า | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | InstallRow()
+ลง APK เอง: เปิดไฟล์ APK ด้วย Omni และคงสิทธิ์เต็มจอ | app/src/main/java/app/omnitask/install/SelfInstall.kt | setPermissionState
+วิดเจ็ตเวลาว่าง: เส้นชมพูช่วงที่แฟนว่าง | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | BothLine(rest.both
+หน้าเลขาในโหมดเรียบ: กล่องพิมพ์ลงสุดจอ ปุ่มลอยอยู่เหนือ | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | keepClear = trayHooks.foot
+ตั้งค่า: สวิตช์ ปฏิทินของแฟน ในช่องแก้ของแต่ละปฏิทิน | app/src/main/java/app/omnitask/ui/CalendarStyles.kt | toggleable(partner, role = Role.Switch)
+แผงเวลาว่าง: ถามใช่หรือไม่ใช่เรื่องรายการทั้งวันของแฟน (Klui 23 ธ.ค.) | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | if (asks.isNotEmpty()) Asks(asks, asksOpen, onAsks, onAnswer)
+วิดเจ็ตเวลาว่าง: บรรทัดถามเรื่องแฟน | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | AskLine(context, waiting)
+วิดเจ็ตเวลาว่าง: งานที่เหลือของวันนี้ ติ๊กได้ (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | Tasks(context, tasks, left)
+แถบมีรุ่นใหม่: หา APK ใน Download แล้วลงผ่าน Omni | app/src/main/java/app/omnitask/ui/OmniTaskApp.kt | UpdateStrip()
+# Klui เลือก 24 ธ.ค. "แถบแดงใต้เวลา" และให้มือถือสั่นด้วยเมื่อนาฬิกาขึ้นจอไม่ได้
+นาฬิกา: แถบแดงเมื่อจอเตือนขึ้นไม่ได้ | wear/src/main/java/app/omnitask/wear/MainActivity.kt | private fun FixPill(
+นาฬิกา: ขึ้นจอไม่ได้ให้มือถือสั่นด้วย | wear/src/main/java/app/omnitask/wear/WakeListener.kt | PunchService.missing(this) == null
+# Klui เลือก 24 ธ.ค. "แบบนาฬิกาปลุก เฉพาะทาบบัตร" (OPPO กักตัวปลุกแบบเดิมตอนล็อกจอ)
+เตือนทาบบัตร: ตั้งแบบนาฬิกาปลุก | app/src/main/java/app/omnitask/notify/Scheduler.kt | am.setAlarmClock(
+วิดเจ็ตเวลาว่าง: หัวสองฝั่งแถวเดียว (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/widget/FreeTimeWidget.kt | val side = if (small) null else FreeTime.side(n)
+เตือนทาบบัตรเข้า: เวรดึกเตือนคนละเวลา ตั้งช่วงดึกเอง (Klui 24 ธ.ค.) | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | เวรดึกคือรอบที่เริ่มระหว่าง
+ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร มือถือ | app/src/main/java/app/omnitask/PunchActivity.kt | OffPill(onHold) { onDayOff(pieces) }
+ปุ่มวันนี้หยุดบนจอเตือนทาบบัตร นาฬิกา | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | OffButton { dayOff(item) }
+# Klui 26 ธ.ค. "do the real watch face" และ "to activate monochrome mode double tab the center, 1 tap for the time scrolling"
+หน้าปัดปฏิทิน: มือถือส่งตารางไปนาฬิกา | app/src/main/java/app/omnitask/widget/Widgets.kt | DialToWatch.soon(context)
+หน้าปัดปฏิทิน: นาฬิการับตาราง | wear/src/main/java/app/omnitask/wear/WakeListener.kt | DialStore.fromPhone(
+หน้าปัดปฏิทิน: แตะเปิดจอหมุนเวลา | wear/src/main/java/app/omnitask/wear/face/DialPicture.kt | DialActivity::class.java
+หน้าปัดปฏิทิน: แตะกลาง 2 ครั้งสลับขาวดำ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | fun secondTap()
+หน้าปัดปฏิทิน: ปุ่มย้อนกลับมาตอนนี้ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | fun onBack(
+# Klui 26 ธ.ค. "the watch not ring, just vibrate": สวิตช์เสียงหน้าแรก Omni Watch และจอเตือนแบบ B ทุกปุ่มกดค้าง ชื่อเวรอ่านได้
+นาฬิกา: สวิตช์เสียงเตือนทาบบัตร | wear/src/main/java/app/omnitask/wear/MainActivity.kt | private fun SoundPill(
+นาฬิกา: เตือนทาบบัตรมีเสียงเมื่อเปิดสวิตช์ | wear/src/main/java/app/omnitask/wear/PunchService.kt | PunchSound.start(this)
+นาฬิกา: ชื่อเวรบนจอเตือนขึ้นได้ 2 บรรทัด | wear/src/main/java/app/omnitask/wear/PunchRingActivity.kt | Label(work.name, Orange, 15, FontWeight.Medium, maxLines = 2)
+# Klui 26 ธ.ค. "Color for each calendar, and what calendar to include exclude" (แบบ ก) และ "I want swipe to go back on watch"
+หน้าปัดปฏิทิน: เลือกปฏิทินและสีบนมือถือ | app/src/main/java/app/omnitask/ui/SettingsScreen.kt | WatchFaceSetting(calendars)
+หน้าปัดปฏิทิน: เฉพาะปฏิทินของ Klui และที่เปิดไว้ | app/src/main/java/app/omnitask/notify/DialToWatch.kt | CalendarStyles.onWatch(
+หน้าปัดปฏิทิน: ปัดขวาถอยกลับ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | private fun swipes(
+# Klui 26 ธ.ค. "make me know everything to get all thing done from the watch" (แบบ ก: จำนวนที่ขอบ)
+หน้าปัดปฏิทิน: ป้ายจำนวนงานที่มีแค่วันที่ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | tab(canvas, scene.tabs.size, todo(scene.left)
+หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก แตะเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
+หน้าปัดปฏิทิน: มือถือติ๊กงานในโน้ตให้ | app/src/main/java/app/omnitask/notify/WatchListener.kt | TicksFromWatch.received(

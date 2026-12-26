@@ -9,6 +9,9 @@ import android.content.Context
 import android.provider.CalendarContract
 import android.os.SystemClock
 import app.omnitask.data.CalendarReader
+import app.omnitask.model.Lang
+import app.omnitask.model.load
+import app.omnitask.notify.DialToWatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,6 +99,10 @@ object CalendarPrint {
         val began = SystemClock.elapsedRealtime()
         val changed = runCatching { changed(context) }.getOrDefault(true)
         WidgetLog.add("$why: calendar ${if (changed) "changed, redrawing" else "the same, skipped"} (checked in ${WidgetLog.ms(began)} ms)")
-        if (changed) OmniWidgets.refresh(context)
+        if (!changed) return
+        Lang.load(context)
+        OmniWidgets.refresh(context)
+        // The phone may put Omni to sleep once this job is over, so the watch's calendar face is told before that.
+        if (!DialToWatch.sendNow(context)) WidgetLog.add("$why: the watch was not told in time")
     }
 }

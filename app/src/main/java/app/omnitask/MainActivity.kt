@@ -36,6 +36,7 @@ import app.omnitask.ui.TaskViewModel
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import app.omnitask.time.*
+import app.omnitask.ui.CalendarStyles
 
 class MainActivity : ComponentActivity() {
 
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
         CrashLog.install(this)
         Lang.load(this)
         Appearance.load(this)
+        // Before the first drawing: read inside it, a widget or alarm drawn at that moment would see no labels and no partner.
+        CalendarStyles.load(this)
         Appearance.systemDark = systemDark()
         // A crash last time: its report comes first, and the view model, the vault and the app's screens are not made
         // while it shows (see [reporting], also in onResume and onNewIntent), so a crash on every start still leaves a
@@ -120,6 +123,11 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(EXTRA_ASK)?.let { viewModel.deskFromWidget(it) }
                 intent.removeExtra(EXTRA_ASK)
             }
+            ACTION_FREE, ACTION_FREE_ASKS -> {
+                viewModel.requestQuickAdd(QuickAddRequest(assistant = true))
+                viewModel.freeOpen = true
+                viewModel.freeAsks = intent.getStringExtra(EXTRA_ACTION) == ACTION_FREE_ASKS
+            }
             ACTION_STUCK -> viewModel.requestStuck(true)
             ACTION_CALENDAR -> viewModel.requestCalendar(
                 intent.getStringExtra(EXTRA_DAY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(),
@@ -153,6 +161,10 @@ class MainActivity : ComponentActivity() {
         const val ACTION_ASSISTANT = "assistant"
         /** With [ACTION_ASSISTANT]: the label of a guide bubble to ask in the secretary's chat. */
         const val EXTRA_ASK = "app.omnitask.ASK"
+        /** From the free time widget: the secretary's page with the free time panel open. */
+        const val ACTION_FREE = "free"
+        /** The same, with the questions about the partner's all-day entries open. */
+        const val ACTION_FREE_ASKS = "free-asks"
         /** From the weekly review: ask why each long-open task is still open. */
         const val ACTION_STUCK = "stuck"
         /** From the month widget: the frames and emoji page, at [EXTRA_DAY], that day selected with [EXTRA_PICK]. */
@@ -180,5 +192,7 @@ class MainActivity : ComponentActivity() {
         app.omnitask.notify.PunchLog.appStarted(this)
         // The watch's sleep may have come into Health Connect while the app was away (read at most every 10 minutes).
         lifecycleScope.launch { app.omnitask.ui.SleepMode.refresh(this@MainActivity) }
+        // The run note catches up here when the phone held the background reads back.
+        lifecycleScope.launch { app.omnitask.data.RunLogSync.sync(applicationContext) }
     }
 }

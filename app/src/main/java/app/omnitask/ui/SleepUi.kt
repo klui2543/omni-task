@@ -149,7 +149,7 @@ object SleepMode {
     }
 }
 
-/** The switch under "เลขาจัดตารางวันนี้", and what came in from the watch. */
+/** The switch for the night read from the watch, and what came in. */
 @Composable
 fun SleepSetting(context: Context) {
     val scope = rememberCoroutineScope()

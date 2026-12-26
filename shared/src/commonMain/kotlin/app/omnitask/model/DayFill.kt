@@ -1055,9 +1055,8 @@ object DayFill {
 
     private fun lockedTitle(e: CalendarEvent, today: LocalDate, inp: Input): String {
         val end = minutesOf(e.end, today)
-        // A shift reads as one ("เวร O11 รอบ 3"), as in the mock, when its own title does not say so.
-        val name = if (RealDay.isShift(e, inp.profile, inp.facts) && "เวร" !in e.title) tr("เวร ", "Shift ") + e.title else e.title
-        return name + tr(" ถึง ${hm(end)}", " until ${hm(end)}")
+        // A shift reads as one ("เวร O11 รอบ 3"), as in the mock.
+        return RealDay.nameOf(e, inp.profile, inp.facts) + tr(" ถึง ${hm(end)}", " until ${hm(end)}")
     }
 
     private fun lockedWhy(e: CalendarEvent, inp: Input, today: LocalDate): String {

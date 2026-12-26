@@ -93,6 +93,8 @@ object CalendarReader {
         val source: String? = null,
         /** Read from Google directly, not from the phone's store (see GoogleOnlyCalendars): view only. */
         val direct: Boolean = false,
+        /** Someone else's, shared for the owner to see only. Google's own (birthdays, holidays) are not anyone's. */
+        val shared: Boolean = false,
     )
 
     /** The account type's name for the owner to read; null for a calendar kept on the phone only. */
@@ -119,6 +121,11 @@ object CalendarReader {
         if (rows > 0) requestSync(context, force = true)
         return rows > 0
     }
+
+    private const val GOOGLES_OWN = "@group.v.calendar.google.com"
+
+    internal fun isShared(access: Int, accountType: String?, owner: String) =
+        accountType == "com.google" && access < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR && !owner.endsWith(GOOGLES_OWN)
 
     /** Google's holiday calendars are owned by an address like `th.th#holiday@group.v.calendar.google.com`. */
     fun isHolidayCalendar(name: String, owner: String) =
@@ -150,6 +157,7 @@ object CalendarReader {
                         holiday = isHolidayCalendar(c.getString(1) ?: "", c.getString(6) ?: ""),
                         sync = c.getInt(7) == 1,
                         source = sourceName(c.getString(3)),
+                        shared = isShared(c.getInt(5), c.getString(3), c.getString(6) ?: ""),
                     )
                 }
             }
@@ -161,6 +169,7 @@ object CalendarReader {
             out += Calendar(
                 id = g.appId, name = g.name, account = "Google", isGoogle = true, visible = true, writable = false,
                 holiday = isHolidayCalendar(g.name, g.googleId), source = "Google", direct = true,
+                shared = !g.writable && !g.googleId.endsWith(GOOGLES_OWN),
             )
         }
         return out
@@ -257,7 +266,7 @@ object CalendarReader {
      */
     fun events(
         context: Context, from: LocalDateTime, to: LocalDateTime, ids: Collection<Long>? = null, calendars: Collection<Long>? = null,
-        titleContains: String? = null,
+        titleContains: String? = null, strict: Boolean = false,
     ): List<CalendarEvent> {
         if (!hasPermission(context)) return emptyList()
         val zone = ZoneId.systemDefault()
@@ -290,6 +299,7 @@ object CalendarReader {
             val cursor = runCatching {
                 context.contentResolver.query(uri, cols, where + " AND " + CalendarContract.Events.DELETED + " = 0", args, CalendarContract.Instances.BEGIN)
             }.getOrNull() ?: context.contentResolver.query(uri, cols, where, args, CalendarContract.Instances.BEGIN)
+            if (cursor == null && strict) error("the calendar gave no answer")
             cursor?.use { c ->
                 while (c.moveToNext()) {
                     if (calendars == null && isHidden(c.getLong(5), hidden)) continue
@@ -305,7 +315,7 @@ object CalendarReader {
                     out += CalendarEvent(c.getLong(0), c.getString(1) ?: tr("(ไม่มีชื่อ)", "(No title)"), at(c.getLong(2)), at(c.getLong(3)), allDay, c.getLong(5))
                 }
             }
-        }
+        }.onFailure { if (strict) throw it }
         // Events Google has that the phone has not synced yet (see GoogleCalendarCheck), until the phone has them:
         // one the phone now holds with the same title and time stays the phone's.
         if (ids == null) {
@@ -322,6 +332,26 @@ object CalendarReader {
             if (google.isNotEmpty()) out += GoogleOnly.inWindow(out, google, from, to, calendars, hidden, titleContains)
         }
         return CalendarEvent.distinct(out)
+    }
+
+    /** What the lists do not show of an event: the colour Google Calendar gives it, and where it is. */
+    class Look(val color: Int?, val place: String)
+
+    /** The [Look] of each event between [from] and [to], by event id; empty when the phone does not say. */
+    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Look> {
+        if (!hasPermission(context)) return emptyMap()
+        val zone = ZoneId.systemDefault()
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            ContentUris.appendId(it, from.atZone(zone).toInstant().toEpochMilli())
+            ContentUris.appendId(it, to.atZone(zone).toInstant().toEpochMilli())
+        }.build()
+        val out = HashMap<Long, Look>()
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.EVENT_LOCATION), null, null, null)?.use { c ->
+                while (c.moveToNext()) out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim())
+            }
+        }.onFailure { android.util.Log.w("CalendarReader", "event colours and places unreadable", it) }
+        return out
     }
 
     /**

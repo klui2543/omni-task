@@ -45,6 +45,10 @@ object RealDay {
         val calendarNames: Map<Long, String> = emptyMap(),
     ) {
         fun isOthers(e: CalendarEvent) = e.calendarId != 0L && e.calendarId in othersCalendars
+
+        /** With the days the owner held "วันนี้หยุด" on the punch reminder: the job is off, shifts are not. */
+        fun withOff(days: Set<LocalDate>): Facts =
+            if (days.isEmpty()) this else copy(daysOff = daysOff + days.associateWith { tr("วันนี้หยุด", "Day off") })
     }
 
     /** Night hours: a shift running through any of them is a night shift. */
@@ -82,10 +86,33 @@ object RealDay {
     fun nightStart(day: LocalDate, events: List<CalendarEvent>, profile: Profile, facts: Facts): CalendarEvent? =
         events.filter { !it.allDay && it.begin.date == day && it.begin.time < NIGHT_END && isShift(it, profile, facts) }.minByOrNull { it.begin }
 
+    /** A shift's name with the word for it, when its own title does not say so ("เวร O11 รอบ 3"); any other event's title. */
+    fun nameOf(e: CalendarEvent, profile: Profile, facts: Facts): String =
+        if (isShift(e, profile, facts) && "เวร" !in e.title) tr("เวร ", "Shift ") + e.title else e.title
+
+    /**
+     * How far the shifts are posted: they come a month at a time, so a day is known when the calendar has a shift on or
+     * after it ([last]), or one in its month (a month posted to its end with no shift in its last week is still posted).
+     */
+    class Posted(val last: LocalDate?, private val months: Set<Int>) {
+        /** True for every day when there is no shift at all: an owner without shifts has nothing to wait for. */
+        fun covers(day: LocalDate) = last == null || day <= last || monthOf(day) in months
+    }
+
+    private fun monthOf(d: LocalDate) = d.year * 12 + d.monthNumber
+
+    fun posted(events: List<CalendarEvent>, profile: Profile, facts: Facts): Posted {
+        val days = events.filter { !facts.isOthers(it) && isShift(it, profile, facts) }.map { it.begin.date }
+        return Posted(days.maxOrNull(), days.map(::monthOf).toSet())
+    }
+
     private val AWAY_WORDS = listOf(
         "ลางาน", "ลาพัก", "ลาป่วย", "ลากิจ", "วันลา", "วันหยุด", "หยุดงาน", "หยุดชดเชย", "พักร้อน", "เที่ยว",
         "leave", "vacation", "day off", "holiday", "trip",
     )
+
+    /** Whole titles only: inside a longer one these are other words ("ตลาด", "เวลา", "หยุดยา"). */
+    private val AWAY_TITLES = listOf("ลา", "หยุด")
 
     /**
      * An all-day event of the owner's that takes the whole day away from the job: a day off the owner wrote in (the
@@ -96,7 +123,7 @@ object RealDay {
     fun isDayAway(e: CalendarEvent, facts: Facts): Boolean {
         if (!e.allDay || e.calendarId in facts.shiftCalendars || e.calendarId in facts.holidayCalendars || facts.isOthers(e)) return false
         val title = e.title.trim()
-        if (AWAY_WORDS.any { title.contains(it, ignoreCase = true) }) return true
+        if (title in AWAY_TITLES || AWAY_WORDS.any { title.contains(it, ignoreCase = true) }) return true
         if (!title.startsWith("ไป")) return false
         val days = e.end.date.toEpochDays() - e.begin.date.toEpochDays()
         return days >= 2 || Planner.kindOf(title) == Planner.Kind.GENERAL

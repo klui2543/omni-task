@@ -4,17 +4,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The watch app only rings the wake alarm the phone sends. Wear OS pairs the two by package name and
+// The watch app only rings: the wake alarm and the punch clock reminders the phone sends. Wear OS pairs the two by package name and
 // signing key, so it has the phone's applicationId and is signed with the same release key.
 android {
     namespace = "app.omnitask.wear"
-    compileSdk = 35
+    // 36 for Watch Face Push (Wear OS 6), which puts the calendar face on the watch.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.omnitask"
         // Wear OS 3, the oldest a Galaxy Watch 4 or later runs.
         minSdk = 30
-        targetSdk = 34
+        // Not 34: from there Android lets only apps with a special access turn the screen on by themselves
+        // (REQUIRE_TURN_SCREEN_ON_PERMISSION), which the punch reminder does when its screen stays dark.
+        targetSdk = 33
         val build = (System.getenv("OMNI_BUILD_NUMBER") ?: "1").toInt()
         versionCode = build
         versionName = "0.2.$build"
@@ -39,6 +42,16 @@ android {
         }
     }
 
+    lint {
+        // Google Play's rule; this app is installed from a file.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
+    // The watch reads the face out of the app as a file.
+    androidResources { noCompress += "apk" }
+
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     buildFeatures {
         compose = true
     }
@@ -54,10 +67,21 @@ android {
 }
 
 dependencies {
+    // The punch clock's rounds, words and what the two apps send each other (PunchWatch).
+    implementation(project(":shared"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    // The calendar watch face: its picture (DialPicture), and putting it on the watch (FaceActivity).
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
+    implementation("androidx.wear.watchfacepush:watchfacepush:1.0.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    // The complications library brings one too old for asking a permission the way FaceActivity does.
+    implementation("androidx.fragment:fragment:1.8.5")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

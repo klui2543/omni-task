@@ -100,7 +100,7 @@ object LockCardNotifier {
         // Only the owner's own: another person's calendar is never the card's headline (owner, 2026-10-31, way ค).
         app.omnitask.ui.CalendarStyles.load(context)
         // The today page's plan when it has kept one for today (owner's pick ก, 2026-11-01); the widget's rows before that.
-        val others: (Long) -> Boolean = { app.omnitask.ui.CalendarStyles.label(it) != null }
+        val others: (Long) -> Boolean = { app.omnitask.ui.CalendarStyles.whose(it) != null }
         val kept = LockPlanStore.load(context)
         if (kept != null && kept.day != data.today) WidgetLog.add("lockcard: plan copy is from ${kept.day}, using the widget rows")
         val copy = kept?.takeIf { it.day == data.today }?.let { c ->

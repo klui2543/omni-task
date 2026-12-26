@@ -213,7 +213,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                     }
                     Chip(tr("+ เพิ่มเวลา", "+ Add time"), false, {
                         pickSystemTime(context, LocalTime.of(8, 0)) { t ->
-                            if (t !in settings.digestTimes) onChange(settings.copy(digestTimes = (settings.digestTimes + t).sorted()))
+                            // The clock stays open over changes, the watch's too.
+                            if (t !in latest.digestTimes) onChange(latest.copy(digestTimes = (latest.digestTimes + t).sorted()))
                         }
                     })
                 }
@@ -223,7 +224,14 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 SwitchRow(tr("ทบทวนสัปดาห์", "Weekly review"), tr("ทุกวันอาทิตย์ 20:00", "Sundays at 20:00"), settings.weeklyReview) { onChange(settings.copy(weeklyReview = it)) }
             }
         }
-        item { PunchGroup(settings, tick, onChange) { m -> onChange(latest.copy(punchLeadMinutes = m)) } }
+        item {
+            PunchGroup(
+                settings, tick, onChange,
+                onLead = { m -> onChange(latest.copy(punchLeadMinutes = m)) },
+                onOutDelay = { m -> onChange(latest.copy(punchOutDelayMinutes = m)) },
+                onNightLead = { m -> onChange(latest.copy(punchNightLeadMinutes = m)) },
+            )
+        }
         item {
             Group(tr("ปฏิทิน", "Calendar")) {
                 SwitchRow(
@@ -268,17 +276,80 @@ private fun LeadChips(title: String, presets: List<Int>, settings: NotifySetting
 }
 
 /**
- * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in, from
- * the chips or typed. A typed lead is kept once the field is left (or Done, or the box goes), and only from 1 to 600
- * minutes; anything else goes back to the lead kept. [onLead] keeps a lead with the settings as they are then, so a
- * lead kept as the box goes never turns the switch back on. Then "ลองเตือนตอนนี้" (owner's pick ก, 2026-12-21), what the
+ * A minutes setting of the punch clock group: chips, or typed. A typed value is kept once the field is left (or Done,
+ * or the box goes), and only from [min] to 600; anything else goes back to the one kept. [onTyped] must keep it with
+ * the settings as they are then, so a value kept as the box goes never turns the switch back on.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MinutesPicker(
+    label: String, presets: List<Int>, value: Int, min: Int, chip: (Int) -> String, onPick: (Int) -> Unit, onTyped: (Int) -> Unit,
+) {
+    val kept by rememberUpdatedState(value)
+    fun shown(m: Int) = if (m in presets) "" else m.toString()
+    Text(label, Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
+    var typed by remember { mutableStateOf(shown(value)) }
+    // The watch can change the value while this is open. One state throughout: the commit on dispose reads it.
+    LaunchedEffect(value) { if (typed.toIntOrNull() != value) typed = shown(value) }
+    var focused by remember { mutableStateOf(false) }
+    fun commit() {
+        val m = typed.toIntOrNull()
+        if (m != null && m in min..PunchClock.MAX_MINUTES) {
+            if (m != kept) onTyped(m)
+        } else {
+            typed = shown(kept)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { if (focused) commit() } }
+    val focus = LocalFocusManager.current
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        presets.forEach { m ->
+            Chip(chip(m), m == value, {
+                typed = ""
+                onPick(m)
+            })
+        }
+    }
+    Row(Modifier.padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("หรือพิมพ์เอง", "Or type"), color = C.text, fontSize = TS.body)
+        BasicTextField(
+            typed,
+            { s -> typed = s.filter(Char::isDigit).take(3) },
+            Modifier.padding(horizontal = 10.dp).width(110.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
+                .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)
+                .onFocusChanged { f ->
+                    if (focused && !f.isFocused) commit()
+                    focused = f.isFocused
+                },
+            textStyle = TextStyle(color = C.text, fontSize = TS.body, fontFamily = AppFont),
+            cursorBrush = SolidColor(C.accent),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            decorationBox = { inner ->
+                Box {
+                    if (typed.isEmpty()) Text(tr("เช่น 75", "e.g. 75"), color = C.faint, fontSize = TS.body)
+                    inner()
+                }
+            },
+        )
+        Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
+    }
+}
+
+/**
+ * "เตือนทาบบัตรเต็มจอ" (owner's mock version 5): the switch, then how long before a round to remind to punch in and how
+ * long after its end to remind to punch out ([MinutesPicker]), with a lead of their own for night rounds ([NightLead]) between. Then "ลองเตือนตอนนี้" (owner's pick ก, 2026-12-21), what the
  * last plan could not read, and the look ahead: the shift calendar read and the rounds of the next 7 days, read off the
- * main thread as the plan reads them ([Scheduler.punchPreview]) whenever the switch, the lead or a permission changes
+ * main thread as the plan reads them ([Scheduler.punchPreview]) whenever the switch, the lead, the delay or a permission changes
  * ([refresh]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PunchGroup(settings: NotifySettings, refresh: Int, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit) {
+private fun PunchGroup(
+    settings: NotifySettings, refresh: Int, onChange: (NotifySettings) -> Unit, onLead: (Int) -> Unit, onOutDelay: (Int) -> Unit,
+    onNightLead: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var warning by remember { mutableStateOf(PunchStore.warning(context)) }
@@ -295,54 +366,20 @@ private fun PunchGroup(settings: NotifySettings, refresh: Int, onChange: (Notify
             ) { onChange(settings.copy(punchOn = it)) }
             if (settings.punchOn) {
                 val lead = PunchClock.lead(settings)
-                val kept by rememberUpdatedState(lead)
-                fun shown(m: Int) = if (m in PunchClock.LEAD_PRESETS) "" else m.toString()
-                Text(tr("เตือนเข้าก่อนเวลาเข้า", "Remind to punch in before the start"), Modifier.padding(top = 6.dp), color = C.muted, fontSize = TS.caption)
-                var typed by remember { mutableStateOf(shown(lead)) }
-                var focused by remember { mutableStateOf(false) }
-                fun commit() {
-                    val m = typed.toIntOrNull()
-                    if (m != null && m in 1..PunchClock.MAX_MINUTES) {
-                        if (m != kept) onLead(m)
-                    } else {
-                        typed = shown(kept)
-                    }
-                }
-                DisposableEffect(Unit) { onDispose { if (focused) commit() } }
-                val focus = LocalFocusManager.current
-                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PunchClock.LEAD_PRESETS.forEach { m ->
-                        Chip(PunchClock.leadLabel(m), m == lead, {
-                            typed = ""
-                            onChange(settings.copy(punchLeadMinutes = m))
-                        })
-                    }
-                }
-                Row(Modifier.padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("หรือพิมพ์เอง", "Or type"), color = C.text, fontSize = TS.body)
-                    BasicTextField(
-                        typed,
-                        { s -> typed = s.filter(Char::isDigit).take(3) },
-                        Modifier.padding(horizontal = 10.dp).width(110.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
-                            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)
-                            .onFocusChanged { f ->
-                                if (focused && !f.isFocused) commit()
-                                focused = f.isFocused
-                            },
-                        textStyle = TextStyle(color = C.text, fontSize = TS.body, fontFamily = AppFont),
-                        cursorBrush = SolidColor(C.accent),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                        decorationBox = { inner ->
-                            Box {
-                                if (typed.isEmpty()) Text(tr("เช่น 75", "e.g. 75"), color = C.faint, fontSize = TS.body)
-                                inner()
-                            }
-                        },
-                    )
-                    Text(tr("นาที", "min"), color = C.text, fontSize = TS.body)
-                }
+                val outDelay = PunchClock.outDelay(settings)
+                MinutesPicker(
+                    tr("เตือนเข้าก่อนเวลาเข้า", "Remind to punch in before the start"),
+                    PunchClock.LEAD_PRESETS, lead, 1, PunchClock::leadLabel,
+                    onPick = { onChange(settings.copy(punchLeadMinutes = it)) },
+                    onTyped = onLead,
+                )
+                NightLead(settings, onChange, onNightLead)
+                MinutesPicker(
+                    tr("เตือนออกหลังเลิก", "Remind to punch out after the end"),
+                    PunchClock.OUT_DELAY_PRESETS, outDelay, 0, PunchClock::outDelayLabel,
+                    onPick = { onChange(settings.copy(punchOutDelayMinutes = it)) },
+                    onTyped = onOutDelay,
+                )
                 val latest by rememberUpdatedState(settings)
                 TryButton(tr("ลองเตือนตอนนี้", "Try it now")) { scope.launch(Dispatchers.IO) { Scheduler.punchTest(context, latest) } }
                 // The channel is made first, so a new install does not read as turned down.
@@ -379,11 +416,52 @@ private fun PunchGroup(settings: NotifySettings, refresh: Int, onChange: (Notify
                 }
                 // Null until read, and when the calendars cannot be read (the warning above says so).
                 var preview by remember { mutableStateOf<PunchClock.Preview?>(null) }
-                LaunchedEffect(lead, refresh) { preview = withContext(Dispatchers.IO) { Scheduler.punchPreview(context, latest) } }
+                LaunchedEffect(lead, outDelay, settings.punchNightOn, settings.punchNightFrom, settings.punchNightTo, settings.punchNightLeadMinutes, refresh) { preview = withContext(Dispatchers.IO) { Scheduler.punchPreview(context, latest) } }
                 preview?.let { PunchPreviewList(it) }
             }
         }
     }
+}
+
+/**
+ * Night rounds reminded with a lead of their own (owner's pick, 2026-12-24, "Let me set"): a switch, off at first, then the
+ * span a round has to start in to be a night one, set on the phone's clock, and that lead.
+ */
+@Composable
+private fun NightLead(settings: NotifySettings, onChange: (NotifySettings) -> Unit, onTyped: (Int) -> Unit) {
+    val context = LocalContext.current
+    Box(Modifier.fillMaxWidth().height(1.dp).background(C.divider))
+    SwitchRow(
+        tr("เวรดึกเตือนคนละเวลา", "Night shifts at another time"),
+        tr("นับเป็นดึกตามช่วงที่ตั้งเอง", "Night is the span you set"),
+        settings.punchNightOn,
+    ) { onChange(settings.copy(punchNightOn = it)) }
+    if (settings.punchNightOn) {
+        // The clock stays open over later changes, so what it picks goes into the settings as they are then.
+        val latest by rememberUpdatedState(settings)
+        Text(tr("เวรดึกคือรอบที่เริ่มระหว่าง", "A night shift starts between"), color = C.muted, fontSize = TS.caption)
+        Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TimeBox(settings.punchNightFrom) { pickSystemTime(context, latest.punchNightFrom) { t -> onChange(latest.copy(punchNightFrom = t)) } }
+            Text(tr("ถึง", "and"), color = C.text, fontSize = TS.body)
+            TimeBox(settings.punchNightTo) { pickSystemTime(context, latest.punchNightTo) { t -> onChange(latest.copy(punchNightTo = t)) } }
+        }
+        MinutesPicker(
+            tr("เวรดึก เตือนก่อนเวลาเข้า", "Night shift: remind before the start"),
+            PunchClock.LEAD_PRESETS, PunchClock.nightLead(settings), 1, PunchClock::leadLabel,
+            onPick = { onChange(settings.copy(punchNightLeadMinutes = it)) },
+            onTyped = onTyped,
+        )
+    }
+}
+
+/** A time to tap, in the look of the typed minutes' box. */
+@Composable
+private fun TimeBox(time: LocalTime, onClick: () -> Unit) {
+    Box(
+        Modifier.width(80.dp).height(44.dp).clip(RoundedCornerShape(12.dp)).background(C.bg)
+            .border(1.dp, C.cardBorder, RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(hhmm(time), color = C.text, fontSize = TS.body) }
 }
 
 /** The mock's look ahead: a dot and the shift calendar read, then a row a round, its day bold and punch in in the accent. */
@@ -415,7 +493,14 @@ private fun PunchPreviewList(p: PunchClock.Preview) {
                         append(" ")
                         withStyle(SpanStyle(color = C.accent)) { append(PunchClock.rowIn(r)) }
                         append(" ")
-                        append(PunchClock.rowOut(r))
+                        val out = PunchClock.rowOut(r)
+                        val time = out.indexOfFirst(Char::isDigit)
+                        if (PunchClock.delayed(r) && time >= 0) {
+                            append(out.substring(0, time))
+                            withStyle(SpanStyle(color = C.lime)) { append(out.substring(time)) }
+                        } else {
+                            append(out)
+                        }
                     },
                     color = C.text, fontSize = TS.body,
                 )

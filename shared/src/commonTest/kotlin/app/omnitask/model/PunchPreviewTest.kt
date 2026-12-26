@@ -71,6 +71,19 @@ class PunchPreviewTest {
     }
 
     @Test
+    fun theLookAheadShowsWhenThePunchOutRingsWithADelay() {
+        val later = on.copy(punchOutDelayMinutes = 30)
+        val p = PunchClock.preview(later, emptyList(), profile, facts, PunchClock.State(), t("2026-12-21T06:00"))
+        assertEquals("ออก 17:00", PunchClock.rowOut(p.rows.first()))
+        assertEquals("งานประจำ เลิก 16:30", PunchClock.rowSources(p.rows.first()))
+        // Past the end with the reminder still to ring: today's row stays.
+        val waiting = PunchClock.preview(later, emptyList(), profile, facts, PunchClock.State(done = setOf("punch-in-2026-12-21T08:30")), t("2026-12-21T16:40"))
+        assertEquals("จ. 21 ธ.ค.", PunchClock.rowDay(waiting.rows.first()))
+        assertEquals("ตรงเวลา", PunchClock.outDelayLabel(0))
+        assertEquals("15 นาที", PunchClock.outDelayLabel(15))
+    }
+
+    @Test
     fun aShiftAfterTheJobEndsTheRowAfterTheShiftAndNamesSiRxShift() { // 2
         val events = listOf(timed(1, shiftCal, "O9 รอบ 2 จาก พี่มิ้น", "2026-12-22T16:30", "2026-12-22T20:30"))
         val row = lines(preview(events, "2026-12-21T06:00"))[1]

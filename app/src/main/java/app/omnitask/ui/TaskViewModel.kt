@@ -23,6 +23,7 @@ import app.omnitask.data.BehaviorLog
 import app.omnitask.data.RecurHistory
 import app.omnitask.data.SettingsSync
 import app.omnitask.data.MonthMarksStore
+import app.omnitask.data.FreeTimeSource
 import app.omnitask.data.GoogleCalendarCheck
 import app.omnitask.data.TaskLine
 import app.omnitask.data.TaskLine.DateField
@@ -66,6 +67,7 @@ import app.omnitask.data.Gemini
 import app.omnitask.model.AiMemory
 import app.omnitask.data.AiKey
 import app.omnitask.data.AiLibrary
+import app.omnitask.data.PartnerAnswers
 import app.omnitask.model.AiIndex
 import app.omnitask.model.Swap
 import app.omnitask.notify.Digest
@@ -123,6 +125,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.omnitask.time.*
+import app.omnitask.widget.FreeTimeWidget
 
 const val DEFAULT_ARCHIVE_DAYS = 7
 
@@ -531,6 +534,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     // Any settings change is copied to the vault file a moment later, batching quick taps into one write.
     private var saveJob: Job? = null
+    /** A punch clock time set on the watch: the settings here must show it, and not save the old one back. */
+    private var punchFromWatch: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         // A wake time set on the watch lands here from WatchListener.
         if (key in WATCH_KEYS) {
@@ -559,6 +565,9 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     init {
         readAiKey()
         prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+        punchFromWatch = PunchStore.watchTimes(getApplication()) {
+            _state.update { it.copy(notify = Scheduler.loadSettings(getApplication())) }
+        }
         runCatching { getApplication<Application>().contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, calendarObserver) }
     }
 
@@ -836,13 +845,33 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         return SecretaryDesk.Ctx(
             s.tasks, s.events, s.today, LocalDateTime.now(), NewLook.skippedFor(s.today),
-            othersEvent = { CalendarStyles.label(it.calendarId) != null },
+            othersEvent = { CalendarStyles.whose(it.calendarId) != null },
             claudeLog = claudeLogText,
         )
     }
 
+    /** The chat's greeting was made before the page came in sight (see [deskOpen]). */
+    private var deskEarly = false
+
     /** Opens the chat with a greeting and the first buttons, unless it has been used in the last hour. */
-    fun deskOpen() {
+    fun deskOpen(shown: Boolean = true, onScreen: Boolean = true) {
+        // Beside Tasks, not in sight yet: only an empty chat gets its greeting, so there is something to slide in.
+        if (!onScreen && desk.isEmpty()) {
+            deskOpenedAt = System.currentTimeMillis()
+            desk.add(DeskTurn(reply = SecretaryDesk.opening(deskCtx())))
+            deskEarly = true
+            return
+        }
+        if (!shown) return
+        // That greeting may be hours old by now; with nothing said after it, it is worked out again, in its place.
+        if (deskEarly && desk.size == 1) {
+            deskOpenedAt = System.currentTimeMillis()
+            deskOffered = emptySet()
+            desk[0] = DeskTurn(reply = SecretaryDesk.opening(deskCtx()))
+        }
+        // Only looked at in a slide so far: it may go back, and that is not opening the chat.
+        if (!onScreen) return
+        deskEarly = false
         val last = desk.lastOrNull()
         if (last == null || System.currentTimeMillis() - deskOpenedAt >= 60 * 60 * 1000L) {
             deskOpenedAt = System.currentTimeMillis()
@@ -857,6 +886,31 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
                 if (b != null) deskRun(b.label, b.action)
             }
         }
+    }
+
+    /** The free time panel on top of the secretary's page: open, and what it shows (null until the first read). */
+    var freeOpen by androidx.compose.runtime.mutableStateOf(false)
+    /** The panel's questions about the partner's all-day entries are open. */
+    var freeAsks by androidx.compose.runtime.mutableStateOf(false)
+    var freeTime by androidx.compose.runtime.mutableStateOf<FreeTimeSource.Read?>(null)
+        private set
+    private var freeJob: kotlinx.coroutines.Job? = null
+
+    /** Reads the free time again, off the main thread; a newer ask replaces one still reading. */
+    fun loadFreeTime() {
+        freeJob?.cancel()
+        freeJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { FreeTimeSource.load(getApplication(), LocalDateTime.now(), partner = true) }
+            freeTime = read
+        }
+    }
+
+    /** The owner's answer about an all-day entry of the partner's (null: ask again); the panel and the widget follow. */
+    fun answerPartner(title: String, busy: Boolean?) {
+        val context = getApplication<android.app.Application>()
+        PartnerAnswers.set(context, title, busy)
+        loadFreeTime()
+        viewModelScope.launch(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { FreeTimeWidget.refresh(context) }
     }
 
     /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */
@@ -1296,7 +1350,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         fun read(path: String): String? = s.vault?.let { v -> runCatching { repo.readPath(v, path) }.getOrNull() }
         val (knows, log) = withContext(Dispatchers.IO) { read(SecretaryPretext.KNOWS_PATH) to read(CLAUDE_LOG) }
         if (count) deskNote(tr("ส่งให้ Claude: ", "Sent to Claude: ") + (situation?.title ?: tr("ไม่ระบุเรื่อง", "no topic")))
-        return SecretaryPretext.pack(note, situation, knows, log, s.tasks, s.events, { CalendarStyles.label(it.calendarId) }, s.today, deskTranscript(), loadGuide().forClaude)
+        return SecretaryPretext.pack(note, situation, knows, log, s.tasks, s.events, { CalendarStyles.whose(it.calendarId) }, s.today, deskTranscript(), loadGuide().forClaude)
     }
 
     /**
@@ -1524,6 +1578,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        punchFromWatch?.let { PunchStore.stopWatching(getApplication(), it) }
         getApplication<Application>().contentResolver.unregisterContentObserver(calendarObserver)
     }
 
@@ -1582,6 +1637,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What the planner knows beyond the events ([realDayFacts], shared with the punch clock reminders). */
     private fun planFacts(s: UiState = _state.value) = realDayFacts(s.calendars, s.profile, s.daysOff)
+        .withOff(app.omnitask.notify.PunchStore.state(getApplication()).offDays())
 
     /** The pinned countdown events over the year ahead, by their ids on this phone. */
     private fun loadPinned(app: Application, pins: List<Countdown.Pin>): List<CalendarEvent> = runCatching {
@@ -2503,8 +2559,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveFill(m: DayFill.Memory) {
+        val freed = _state.value.dayFill.freeEvents != m.freeEvents
         fillPrefs.edit().putString(FILL_MEMORY, DayFill.encode(m)).apply()
         _state.update { it.copy(dayFill = m) }
+        // An event marked free gives its time back on the free time widget too, not only in the panel.
+        if (freed) viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
     }
 
     /**
@@ -4524,7 +4583,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val index = withContext(Dispatchers.IO) { s.vault?.let { v -> library.index(v) } }
         _state.update { it.copy(ai = it.ai.copy(claudeLog = claude != null, secretaryLast = Secretary.lastRun(claude) ?: it.ai.secretaryLast)) }
         val profile = if (s.profile.exists) s.profile.render().lines().filter { it.startsWith("- ") }.map { it.removePrefix("- ") } else emptyList()
-        return AiContext(AiAssist.picture(s.tasks, { s.subtasksOf(it) }, s.today, s.events, profile, claude, calendarOf = { CalendarStyles.label(it.calendarId) }), memory, entries, index)
+        return AiContext(AiAssist.picture(s.tasks, { s.subtasksOf(it) }, s.today, s.events, profile, claude, calendarOf = { CalendarStyles.whose(it.calendarId) }), memory, entries, index)
     }
 
     private val logLock = kotlinx.coroutines.sync.Mutex()
