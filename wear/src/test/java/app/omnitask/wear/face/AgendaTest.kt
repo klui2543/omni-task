@@ -71,14 +71,14 @@ class AgendaTest {
     private fun later(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
 
     // Compose counts a held finger on the real clock, not on the test's.
-    private fun wait(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { Thread.sleep(10); later(10) } }
+    private fun rest(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { Thread.sleep(10); later(10) } }
 
     private fun send(view: View, action: Int, x: Float, y: Float) = SystemClock.uptimeMillis().let { t ->
         MotionEvent.obtain(t, t, action, x, y, 0).let { view.dispatchTouchEvent(it); it.recycle() }
     }
 
     private fun tap(view: View, x: Float, y: Float) { send(view, MotionEvent.ACTION_DOWN, x, y); later(30); send(view, MotionEvent.ACTION_UP, x, y); later(300) }
-    private fun hold(view: View, x: Float, y: Float, ms: Long = 1_300) { send(view, MotionEvent.ACTION_DOWN, x, y); wait(ms); send(view, MotionEvent.ACTION_UP, x, y); wait(200) }
+    private fun hold(view: View, x: Float, y: Float, ms: Long = 1_300) { send(view, MotionEvent.ACTION_DOWN, x, y); rest(ms); send(view, MotionEvent.ACTION_UP, x, y); rest(200) }
     private fun move(view: View, x: Float, y: Float, dx: Float, dy: Float) {
         send(view, MotionEvent.ACTION_DOWN, x, y)
         for (i in 1..8) { later(16); send(view, MotionEvent.ACTION_MOVE, x + dx * i / 8, y + dy * i / 8) }
@@ -134,9 +134,9 @@ class AgendaTest {
         assertEquals("a short press opens", "t0", opened()?.getStringExtra(ItemActivity.ID))
         assertEquals(emptyList<String>(), done())
         // A scroll or a slow swipe back is neither a tick nor a tap.
-        move(screen, x, y, 0f, -60f); wait(1200); send(screen, MotionEvent.ACTION_UP, x, y - 60); later(300)
+        move(screen, x, y, 0f, -60f); rest(1200); send(screen, MotionEvent.ACTION_UP, x, y - 60); later(300)
         move(screen, x, y - 60, 0f, 200f); send(screen, MotionEvent.ACTION_UP, x, y + 140); later(1500)
-        move(screen, x, y, 60f, 0f); wait(1200); send(screen, MotionEvent.ACTION_UP, x + 60, y); later(300)
+        move(screen, x, y, 60f, 0f); rest(1200); send(screen, MotionEvent.ACTION_UP, x + 60, y); later(300)
         assertEquals(emptyList<String>(), done())
         assertNull(opened())
         hold(screen, x, y)
@@ -159,6 +159,10 @@ class AgendaTest {
         picture(screen, "details")
         val said = words(screen).map { it.first }
         listOf("ส่งใบเบิกค่าอบรม", "ใช้ใบเสร็จตัวจริง 2 ใบ\nส่งที่ห้องธุรการ ชั้น 3 ก่อนเที่ยง", "ก้าวถัดไป", "ถ่ายสำเนาใบเสร็จ", "○ เช็กยอด\n✓ ขอใบเสร็จ").forEach { assertTrue("$it in $said", it in said) }
+        // Another one from the widget while this was left open.
+        activity.newIntent(ItemActivity.of(context, "t2")); later(200)
+        assertTrue(words(screen).map { it.first }.let { "จองตั๋วรถไฟ" in it && "ส่งใบเบิกค่าอบรม" !in it })
+        activity.newIntent(ItemActivity.of(context, "t0")); later(200)
         // To the end, where the button is.
         repeat(6) { move(screen, 225f, 350f, 0f, -250f); send(screen, MotionEvent.ACTION_UP, 225f, 100f); later(1000) }
         picture(screen, "details-end")
@@ -199,6 +203,11 @@ class AgendaTest {
         move(screen, 400f, 85f, -330f, 0f); send(screen, MotionEvent.ACTION_UP, 70f, 85f); later(1500)
         turn(screen, 13); later(1500)
         assertTrue("20 days on", has("ส่งบทความ"))
+        // So is a slow one that is let go standing still, past the middle.
+        turn(screen, -13); later(1500)
+        move(screen, 400f, 85f, -300f, 0f); later(500); send(screen, MotionEvent.ACTION_UP, 100f, 85f); later(1500)
+        turn(screen, 6); later(1500)
+        assertTrue("20 days on, slowly", has("ส่งบทความ"))
         turn(screen, 200); later(2000)
         assertTrue(has("ว่าง ไม่มีงานหรือนัด"))
         activity.pause().stop().destroy()
@@ -262,7 +271,7 @@ class AgendaTest {
     }
 
     @Test fun theWidgetSaysWhenThereIsNothing() {
-        assertTrue(texts(tile("tile-none", null).second).any { "เปิด Omni บนมือถือ" in it.text })
+        assertTrue(texts(tile("tile-none", null).second).any { "อัปเดต Omni บนมือถือ" in it.text })
         DialStore.keepAgenda(context, zip(WatchAgenda.Agenda(today - 7, today + 92).render()))
         assertTrue(texts(tile("tile-done", view()).second).any { it.text.toString() == "เสร็จหมดแล้ว" })
     }

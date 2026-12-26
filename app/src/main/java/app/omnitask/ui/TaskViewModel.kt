@@ -516,7 +516,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         foldedGroups = prefs.getStringSet(KEY_FOLDED_GROUPS, emptySet()).orEmpty().toSet(),
         branchStates = Branches.parse(prefs.getStringSet(KEY_BRANCHES, emptySet()).orEmpty()),
         foldedColumns = prefs.getStringSet(KEY_FOLDED_COLUMNS, emptySet()).orEmpty().toSet(),
-        customKinds = CustomKind.parse(prefs.getStringSet(KEY_CUSTOM_KINDS, emptySet()).orEmpty()),
+        customKinds = CustomKind.parse(prefs.getStringSet(Scheduler.KEY_CUSTOM_KINDS, emptySet()).orEmpty()),
         hiddenKinds = prefs.getStringSet(KEY_HIDDEN_KINDS, emptySet()).orEmpty().mapNotNull { n -> TaskKind.entries.firstOrNull { it.name == n } }.toSet(),
         tonightBed = nightPref(KEY_TONIGHT_BED),
         tonightWake = nightPref(KEY_TONIGHT_WAKE),
@@ -2489,7 +2489,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     fun removeCustomKind(kind: CustomKind) = saveKinds(_state.value.customKinds - kind)
 
     private fun saveKinds(kinds: List<CustomKind>) {
-        prefs.edit().putStringSet(KEY_CUSTOM_KINDS, CustomKind.encode(kinds)).apply()
+        prefs.edit().putStringSet(Scheduler.KEY_CUSTOM_KINDS, CustomKind.encode(kinds)).apply()
         val sorted = kinds.sortedBy { it.name.lowercase() }
         _state.update { it.copy(customKinds = sorted) }
         ignoreTags(_state.value.lists, sorted)
@@ -5451,7 +5451,6 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_FOLDED_GROUPS = "foldedGroups"
         const val KEY_BRANCHES = "branchStates"
         const val KEY_FOLDED_COLUMNS = "foldedColumns"
-        const val KEY_CUSTOM_KINDS = "customKinds"
         const val KEY_HIDDEN_KINDS = "hiddenKinds"
         const val KEY_TONIGHT_BED = "sleep.tonight"
         // WatchListener writes these too, when a wake time is set on the watch.

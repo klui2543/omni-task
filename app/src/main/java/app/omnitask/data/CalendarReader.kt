@@ -337,8 +337,8 @@ object CalendarReader {
     /** What the lists do not show of an event: the colour Google Calendar gives it, where it is, its description, and whether it repeats. */
     class Look(val color: Int?, val place: String, val notes: String, val repeats: Boolean)
 
-    /** The [Look] of each event between [from] and [to], by event id; null when the phone does not say. */
-    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime): Map<Long, Look>? {
+    /** The [Look] of each event of [calendars] between [from] and [to], by event id; null when the phone does not say. */
+    fun looks(context: Context, from: LocalDateTime, to: LocalDateTime, calendars: Collection<Long>): Map<Long, Look>? {
         if (!hasPermission(context)) return null
         val zone = ZoneId.systemDefault()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
@@ -347,13 +347,14 @@ object CalendarReader {
         }.build()
         val cols = arrayOf(
             CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.EVENT_LOCATION,
-            CalendarContract.Instances.DESCRIPTION, CalendarContract.Instances.RRULE,
+            CalendarContract.Instances.DESCRIPTION, CalendarContract.Instances.RRULE, CalendarContract.Instances.ORIGINAL_ID,
         )
+        val where = CalendarContract.Instances.CALENDAR_ID + " IN (" + calendars.joinToString(",") + ")"
         return runCatching {
-            context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            context.contentResolver.query(uri, cols, where, null, null)?.use { c ->
                 val out = HashMap<Long, Look>()
                 while (c.moveToNext()) {
-                    out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim(), c.getString(3).orEmpty(), !c.getString(4).isNullOrBlank())
+                    out[c.getLong(0)] = Look(if (c.isNull(1)) null else c.getInt(1) or 0xFF000000.toInt(), c.getString(2).orEmpty().trim(), c.getString(3).orEmpty(), !c.getString(4).isNullOrBlank() || !c.isNull(5))
                 }
                 out
             }

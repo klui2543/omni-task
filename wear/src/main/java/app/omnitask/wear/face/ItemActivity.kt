@@ -2,6 +2,7 @@ package app.omnitask.wear.face
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,11 +36,26 @@ class ItemActivity : AgendaScreen() {
     /** As last seen: a task whose line was changed on the phone goes by another name and is not found again. */
     private var last by mutableStateOf<WatchAgenda.Row?>(null)
 
+    private var id by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        id = intent.getStringExtra(ID)
+        super.onCreate(savedInstanceState)
+    }
+
+    /** The widget opens another one while this screen was left open: the watch brings it back rather than making a new one. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        last = null
+        id = intent.getStringExtra(ID)
+    }
+
     @Composable
     override fun Screen(view: WatchAgenda.View) {
-        val row = remember(view) { intent.getStringExtra(ID)?.let(view::find) }
+        val row = remember(view, id) { id?.let(view::find) }
         SideEffect { if (row != null) last = row }
-        ItemDetails(view, row ?: last, gone = row == null, onHeld = ::held) { startActivity(Intent(this, TodoActivity::class.java)); finish() }
+        key(id) { ItemDetails(view, row ?: last, gone = row == null, onHeld = ::held) { startActivity(Intent(this, TodoActivity::class.java)); finish() } }
     }
 
     companion object {

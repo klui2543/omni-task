@@ -84,7 +84,7 @@ object TicksFromWatch {
         BehaviorLog.record(context, event)
         return WatchTodo.Written(
             tick.id, task.title, day.toEpochDays(), tick.late, done.fileUri, done.filePath, done.index, done.before, done.after,
-            recurring = task.recurrence != null, event = event.id, writtenOn = now.date.toEpochDays(),
+            recurring = task.recurrence != null, event = event.id, writtenOn = now.date.toEpochDays(), listed = WatchTodo.isListed(task, day),
         )
     }
 

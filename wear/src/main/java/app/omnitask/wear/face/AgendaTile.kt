@@ -90,7 +90,7 @@ class AgendaTile : TileService() {
             gap(6f)
             if (view == null || next.isEmpty()) {
                 gap(24f)
-                val text = if (view == null) tr("เปิด Omni บนมือถือ 1 ครั้ง\nเพื่อส่งงานและนัดมาที่นี่", "Open Omni on the phone once\nto send tasks and events here") else tr("เสร็จหมดแล้ว", "All done")
+                val text = if (view == null) tr("อัปเดต Omni บนมือถือ แล้วเปิด 1 ครั้ง\nเพื่อส่งงานและนัดมาที่นี่", "Update Omni on the phone and open it once\nto send tasks and events here") else tr("เสร็จหมดแล้ว", "All done")
                 column.addContent(words(text, 14f, GREY, lines = 3))
                 gap(30f)
             }

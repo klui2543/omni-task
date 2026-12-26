@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,11 +76,13 @@ internal fun Week(view: WatchAgenda.View, onOpen: (WatchAgenda.Row) -> Unit, onH
     // Only a finger on the strip moves the day along with the week; the bezel moves the week along with the day.
     var dragged by remember { mutableStateOf(false) }
     LaunchedEffect(pager) { pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) dragged = true } }
-    LaunchedEffect(pager.settledPage) {
-        if (dragged && !pager.isScrollInProgress) {
+    LaunchedEffect(pager) {
+        // The page it comes to rest on; settledPage is already the new one while the strip still glides.
+        snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.collect { rest ->
+            if (rest == null || !dragged) return@collect
             dragged = false
             val (at, from, known) = now
-            picked = (at + (pager.settledPage - from) * 7).coerceIn(known)
+            picked = (at + (rest - from) * 7).coerceIn(known)
         }
     }
     LaunchedEffect(page) { if (!dragged && pager.currentPage != page) pager.animateScrollToPage(page) }

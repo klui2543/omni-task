@@ -12,6 +12,7 @@ import app.omnitask.MainActivity
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
+import app.omnitask.model.CustomKind
 import app.omnitask.model.Profile
 import app.omnitask.model.PunchClock
 import app.omnitask.model.RealDay
@@ -28,6 +29,7 @@ import app.omnitask.time.*
 object Scheduler {
 
     private const val PREFS = "omnitask"
+    const val KEY_CUSTOM_KINDS = "customKinds"
     private const val KEY_VAULT = "vault"
     private const val KEY_ALARM_IDS = "alarmIds"
     private const val KEY_SETTINGS = "notify."
@@ -43,6 +45,9 @@ object Scheduler {
     const val EXTRA_AT = "at"
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The owner's own kinds of task, as the app's screens keep them. */
+    fun customKinds(context: Context): List<CustomKind> = CustomKind.parse(prefs(context).getStringSet(KEY_CUSTOM_KINDS, emptySet()).orEmpty())
 
     fun loadSettings(context: Context): NotifySettings {
         val p = prefs(context)

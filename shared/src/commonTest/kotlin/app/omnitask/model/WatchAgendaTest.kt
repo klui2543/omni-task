@@ -39,7 +39,7 @@ class WatchAgendaTest {
     private val events = listOf(
         CalendarEvent(1, "ประชุม", time(0, 14), time(0, 15, 30)), CalendarEvent(2, "จบแล้ว", time(0, 8), time(0, 9)),
         CalendarEvent(3, "เที่ยว", time(-1, 0), time(3, 0), allDay = true), CalendarEvent(4, "หมอฟัน", time(1, 10), time(1, 11)),
-        CalendarEvent(5, "เวรดึก", time(-1, 22), time(0, 12)), CalendarEvent(6, "ไกล", time(7, 9), time(7, 10)), CalendarEvent(6, "ไกล", time(30, 9), time(30, 10)),
+        CalendarEvent(5, "เวรดึก", time(-1, 22), time(0, 12)), CalendarEvent(6, "ไกล", time(8, 9), time(8, 10)), CalendarEvent(6, "ไกล", time(30, 9), time(30, 10)),
     )
 
     private fun tasks(text: String = note) = VaultText.parseFile("n", "n.md", text)
@@ -72,9 +72,10 @@ class WatchAgendaTest {
     }
 
     @Test fun theWidgetHasTheClockAndTheOverdueInTurn() {
+        // The shift that runs since yesterday does not hide what is still to begin.
         // What is paused or under way is late by its date only, so it comes last.
         assertEquals(
-            listOf("เวรดึก", "ส่งใบเบิก", "โทรหาหมอ", "ต่อประกันรถ", "ประชุม", "จองตั๋ว", "เที่ยว", "หมอฟัน", "ส่งบทความ", "จัดตู้เอกสาร", "รอผลเลือด"),
+            listOf("โทรหาหมอ", "ส่งใบเบิก", "ประชุม", "ต่อประกันรถ", "เวรดึก", "จองตั๋ว", "เที่ยว", "หมอฟัน", "ส่งบทความ", "จัดตู้เอกสาร", "รอผลเลือด"),
             view().next.map { it.item.title },
         )
         assertEquals(view().rows.size, view().next.size)
@@ -86,12 +87,12 @@ class WatchAgendaTest {
         assertEquals(listOf("เที่ยว", "จบแล้ว", "โทรหาหมอ", "ประชุม", "จองตั๋ว"), v.on(day).map { it.item.title })
         assertEquals(listOf("เที่ยว", "เวรดึก", "ต่อประกันรถ"), v.on(day - 1).map { it.item.title })
         assertEquals("22:00 ถึง ส. 26 ธ.ค. 12:00", v.small(v.on(day - 1)[1], inDay = true))
-        assertEquals(listOf("ไกล"), v.on(day + 7).map { it.item.title })
+        assertEquals(listOf("ไกล"), v.on(day + 8).map { it.item.title })
         assertEquals(listOf("ไกล"), v.on(day + 30).map { it.item.title })
         assertEquals(emptyList(), v.on(day + 31))
         assertEquals(listOf(WatchDial.UNKNOWN, WatchAgenda.TASK), v.dots(day))
         // One that the list does not have still opens.
-        assertEquals("ส. 2 ม.ค. 09:00 ถึง 10:00", v.full(v.find(v.on(day + 7).single().item.id)!!))
+        assertEquals("อา. 3 ม.ค. 09:00 ถึง 10:00", v.full(v.find(v.on(day + 8).single().item.id)!!))
         assertNotNull(v.find("e2.${millis(time(0, 8))}"))
     }
 
@@ -156,6 +157,36 @@ class WatchAgendaTest {
         tick("รดน้ำ", false, 3)
         tick("ส่งบทความ", false, 4)
         assertEquals(start, lines)
+    }
+
+    @Test fun oneOfAnotherDayIsNotCountedForTodayWhenTakenBack() {
+        val was = tasks("- [ ] ส่งบทความ 📅 2027-01-15").single()
+        assertFalse(WatchTodo.isListed(was, today))
+        assertTrue(WatchTodo.isListed(was.copy(due = today), today))
+        val done = "- [x] ส่งบทความ 📅 2027-01-15"
+        val w = WatchTodo.Written("a", "ส่งบทความ", day, 0, "n", "n.md", 0, listOf(was.raw), listOf(done), listed = false)
+        assertEquals(emptyList(), WatchTodo.list(tasks(done), listOf(w), today, today.plusDays(9)))
+        assertTrue(agenda(done, listOf(w)).items.single { it.task }.doneOn == day)
+    }
+
+    @Test fun todaysRoundTickedBesideAnOlderOneStaysUnderToday() {
+        // Yesterday's round is still open; the line is that one's, and the tick was on today's.
+        val before = "- [ ] รดน้ำ 🔁 every day 📅 2026-12-25"
+        val after = "- [ ] รดน้ำ 🔁 every day 📅 2026-12-27"
+        fun groupOf(late: Int) = view(agenda(after, listOf(WatchTodo.Written("a", "รดน้ำ", day, late, "n", "n.md", 0, listOf(before), listOf(after), recurring = true)))).rows.single { it.done }.group
+        assertEquals(WatchAgenda.Group.TODAY, groupOf(0))
+        assertEquals(WatchAgenda.Group.LATE, groupOf(1))
+    }
+
+    @Test fun whatThePhoneFoldsAwayIsThereToo() {
+        val text = "- [ ] ก ⛔ x1 #อ่าน ➕ 2026-12-01\n    - [ ] ข ⏰ 09:00 📅 2026-12-30\n- [ ] ค 🆔 x1"
+        val a = WatchAgenda.of(emptyList(), tasks(text), emptyList(), today, today, today.plusDays(2), ::millis, kinds = listOf(CustomKind("อ่าน", "", "อ่าน"))) { WatchAgenda.About() }
+        val lines = a.items.first { it.title == "ก" }.lines.associate { it.label to it.text }
+        assertEquals("อ่าน", lines["ประเภท"])
+        assertEquals("อ. 1 ธ.ค.", lines["วันที่สร้าง"])
+        assertEquals("ค", lines["ต้องรอ"])
+        assertTrue("พ. 30 ธ.ค. 09:00" in lines["งานย่อย"].orEmpty(), "$lines")
+        assertEquals(null, lines["ป้าย"])
     }
 
     @Test fun tooMuchLosesWordsFirstThenDaysAndNeverATask() {

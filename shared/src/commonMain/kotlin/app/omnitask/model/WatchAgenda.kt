@@ -26,8 +26,8 @@ object WatchAgenda {
     const val DAYS_BACK = 7
     const val DAYS_AHEAD = 92
 
-    /** The list has the events of this many days, today included; the week view has the rest. */
-    const val LIST_DAYS = 7
+    /** The list has the events of today and the seven days after it; the week view has the rest. */
+    const val LIST_DAYS = 8
 
     /** A task's bar on black, where [WatchDial.TASK] would be too dark. */
     const val TASK = 0xFF4FC0F5.toInt()
@@ -122,9 +122,9 @@ object WatchAgenda {
      */
     fun of(
         events: List<CalendarEvent>, tasks: List<Task>, written: List<WatchTodo.Written>, today: LocalDate, from: LocalDate, until: LocalDate,
-        millis: (LocalDateTime) -> Long, taskColor: Int? = null, heard: Long = 0, refused: List<String> = emptyList(), about: (CalendarEvent) -> About,
+        millis: (LocalDateTime) -> Long, taskColor: Int? = null, heard: Long = 0, refused: List<String> = emptyList(), kinds: List<CustomKind> = emptyList(), about: (CalendarEvent) -> About,
     ): Agenda = Agenda(
-        from.toEpochDays(), until.toEpochDays(), events.map { event(it, millis, about(it)) }.distinctBy { it.id } + tasks(tasks, written, today), taskColor, heard, refused,
+        from.toEpochDays(), until.toEpochDays(), events.map { event(it, millis, about(it)) }.distinctBy { it.id } + tasks(tasks, written, today, kinds), taskColor, heard, refused,
     )
 
     private fun event(e: CalendarEvent, millis: (LocalDateTime) -> Long, about: About): Item {
@@ -141,50 +141,56 @@ object WatchAgenda {
         return if (e.allDay) base.copy(first = first, last = maxOf(first, last)) else base.copy(start = start, end = maxOf(start, millis(e.end)))
     }
 
-    private fun tasks(tasks: List<Task>, all: List<WatchTodo.Written>, today: LocalDate): List<Item> {
+    private fun tasks(tasks: List<Task>, all: List<WatchTodo.Written>, today: LocalDate, kinds: List<CustomKind>): List<Item> {
         val written = WatchTodo.standing(all, tasks)
         val byKey = tasks.filterNot { it.todayCopy }.associateBy { it.key }
         val steps = byKey.values.filter { it.isSubtask }.groupBy { it.parent!! }
         // A step without a day of its own is read in its task; the phone's list does the same.
         fun listed(t: Task) = !t.isSubtask || listOfNotNull(t.due, t.scheduled).isNotEmpty() || byKey[t.parent]?.isOpen != true
-        val open = WatchTodo.named(tasks, written).filterValues { it.isOpen && listed(it) }.map { (id, t) -> item(id, t, today, steps, byKey) }
+        val open = WatchTodo.named(tasks, written).filterValues { it.isOpen && listed(it) }.map { (id, t) -> item(id, t, today, steps, byKey, tasks, kinds) }
         // As it was before the tick: a repeating task's line has the next round's day by now.
         val done = written.map { w ->
             val block = VaultText.parseFile(w.fileUri, w.filePath, w.before.joinToString("\n"))
-            val was = block.firstOrNull()?.let { t -> item(w.id, t, today, block.filter { it.isSubtask }.groupBy { it.parent!! }, block.associateBy { it.key }) }
-            (was ?: Item(w.id, w.title, task = true, due = w.day - w.late)).copy(title = w.title.take(TITLE), doneOn = w.day)
+            val was = block.firstOrNull()?.let { t -> item(w.id, t, today, block.filter { it.isSubtask }.groupBy { it.parent!! }, block.associateBy { it.key }, tasks, kinds) }
+            // Today's round of a repeating task whose earlier one is still open has that one's line, but was due today.
+            val stood = was?.takeIf { (it.lateOn(w.day) ?: 0) == w.late } ?: (was ?: Item(w.id, w.title, task = true)).copy(due = w.day - w.late, plan = null, on = was?.on?.let { w.day - w.late })
+            stood.copy(title = w.title.take(TITLE), doneOn = w.day)
         }
         return open + done
     }
 
-    private fun item(id: String, t: Task, today: LocalDate, steps: Map<String, List<Task>>, byKey: Map<String, Task>): Item {
+    private fun item(id: String, t: Task, today: LocalDate, steps: Map<String, List<Task>>, byKey: Map<String, Task>, all: List<Task>, kinds: List<CustomKind>): Item {
         val at = t.reminderAt
         return Item(
             id, t.title.trim().take(TITLE), task = true, due = t.due?.toEpochDays(), plan = t.scheduled?.toEpochDays(), from = t.start?.toEpochDays(),
-            on = at?.date?.toEpochDays(), at = at?.let { it.hour * 60 + it.minute }, resting = Resting.of(t, today), lines = lines(t, steps, byKey),
+            on = at?.date?.toEpochDays(), at = at?.let { it.hour * 60 + it.minute }, resting = Resting.of(t, today), lines = lines(t, steps, byKey, all, kinds),
         )
     }
 
     private fun line(label: String, text: String?): Line? = text?.trim()?.takeIf { it.isNotEmpty() }?.let { Line(label, it) }
 
-    private fun lines(t: Task, steps: Map<String, List<Task>>, byKey: Map<String, Task>): List<Line> {
+    private fun lines(t: Task, steps: Map<String, List<Task>>, byKey: Map<String, Task>, all: List<Task>, custom: List<CustomKind>): List<Line> {
         fun under(key: String, deep: Int): List<String> = steps[key].orEmpty().filter { it.status != Status.CANCELLED }.sortedBy { it.lineIndex }
-            .flatMap { s -> listOf("  ".repeat(deep) + (if (s.status == Status.DONE) "✓ " else "○ ") + s.title.trim()) + under(s.key, deep + 1) }
+            .flatMap { s -> listOf("  ".repeat(deep) + (if (s.status == Status.DONE) "✓ " else "○ ") + s.title.trim() + stepDay(s)) + under(s.key, deep + 1) }
         val folder = Folders.of(t)
         val kinds = TaskKind.kindTags(t)
-        val labels = t.tags.filterNot { it == folder || it.startsWith("remind-at-") || it in kinds }
+        val own = CustomKind.of(t, custom)
+        val labels = t.tags.filterNot { it == folder || it.startsWith("remind-at-") || it in kinds || own?.tag.equals(it, ignoreCase = true) }
         return listOfNotNull(
             line("", t.description), line(tr("ก้าวถัดไป", "Next step"), t.nextStep), line(tr("ก้าวแรก", "First step"), t.firstStep),
-            line(tr("งานย่อย", "Steps"), under(t.key.removeSuffix("@today"), 0).joinToString("\n")), line(tr("อยู่ใต้งาน", "Part of"), t.parent?.let { byKey[it]?.title }),
+            line(tr("งานย่อย", "Steps"), under(t.key.removeSuffix("@today"), 0).joinToString("\n")), line(tr("อยู่ใต้งาน", "Part of"), t.parent?.let { byKey[it]?.title }), line(tr("ต้องรอ", "Waits on"), Projects.waitingOn(t, all)),
             line(tr("ครบกำหนด", "Due"), t.due?.let(Countdown::day)), line(tr("นัดทำ", "Scheduled"), t.scheduled?.let(Countdown::day)), line(tr("เริ่ม", "Starts"), t.start?.let(Countdown::day)),
             line(tr("เตือน", "Reminder"), t.reminderTime?.let { clock(it.hour * 60 + it.minute) }), line(tr("วนซ้ำ", "Repeat"), t.recurrence?.let(Recurrence::describe)),
             line(tr("ความสำคัญ", "Priority"), t.priority.takeIf { it != Priority.NONE }?.label), line(tr("สถานะ", "Status"), if (t.status == Status.IN_PROGRESS) tr("กำลังทำ", "Under way") else null),
-            line(tr("ประเภท", "Type"), TaskKind.of(t).takeIf { it != TaskKind.NORMAL }?.label), line(tr("โฟลเดอร์", "Folder"), folder), line(tr("ป้าย", "Labels"), labels.joinToString(" ") { "#$it" }),
+            line(tr("ประเภท", "Type"), own?.label ?: TaskKind.of(t).takeIf { it != TaskKind.NORMAL }?.label), line(tr("โฟลเดอร์", "Folder"), folder), line(tr("โปรเจกต์", "Project"), Projects.projectOf(t)), line(tr("ป้าย", "Labels"), labels.joinToString(" ") { "#$it" }),
             line(tr("ทำไมยังค้าง", "Why still open"), StuckLog.entries(t).joinToString("\n") { Countdown.day(it.day) + " " + it.reason }),
             line(tr("โน้ตที่เกี่ยวข้อง", "Linked notes"), t.links.joinToString("\n") { it.substringAfterLast('/') }),
             line(tr("รูปแนบ", "Images"), t.attachments.size.takeIf { it > 0 }?.let { tr("$it รูป ดูบนมือถือ", if (it == 1) "1, on the phone" else "$it, on the phone") }),
+            line(tr("วันที่สร้าง", "Created"), t.created?.let(Countdown::day)),
         )
     }
+
+    private fun stepDay(s: Task): String = listOfNotNull((s.due ?: s.scheduled)?.let(Countdown::day), s.reminderTime?.let { clock(it.hour * 60 + it.minute) }).joinToString(" ").let { if (it.isEmpty()) "" else " ($it)" }
 
     private val BREAK = Regex("""<\s*(br|/p|/div|/ul|/ol|/h\d|/tr)\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val BULLET = Regex("""<\s*li\b[^>]*>""", RegexOption.IGNORE_CASE)
@@ -278,11 +284,11 @@ object WatchAgenda {
 
         val waiting get() = rows.any { it.waiting }
 
-        /** For the widget: what is on next today by the clock, and what is late, in turn, so that neither hides the other; then the rest. */
+        /** For the widget: what is on next today by the clock (what already runs after what is still to begin), and what is late, in turn, so that neither hides the other; then the rest. */
         val next: List<Row> = run {
             val open = rows.filter { !it.done }
             val late = open.filter { it.group == Group.LATE && !it.item.resting }
-            val day = open.filter { it.group == Group.TODAY }.sortedBy { if (it.minute != null) 0 else if (it.item.task) 1 else 2 }
+            val day = open.filter { it.group == Group.TODAY }.sortedBy { if (it.minute == null) (if (it.item.task) 2 else 3) else if ((it.item.start ?: now + 1) > now) 0 else 1 }
             val turns = (0 until maxOf(late.size, day.size)).flatMap { listOfNotNull(day.getOrNull(it), late.getOrNull(it)) }
             turns + open.filter { it.group > Group.TODAY } + open.filter { it.group == Group.LATE && it.item.resting }
         }

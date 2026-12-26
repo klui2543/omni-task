@@ -104,8 +104,10 @@ object DialToWatch {
         val today: LocalDate, val events: List<CalendarEvent>, val names: Map<Long, String>, val looks: Map<Long, CalendarReader.Look>?,
         val picked: Map<Long, Int?>, val ticks: WatchTodo.Kept, val tasksOnFace: Boolean, readTasks: () -> List<Task>,
     ) {
+        private val read by lazy { runCatching(readTasks) }
+
         /** Fails when the notes cannot be read. */
-        val tasks: List<Task> by lazy(readTasks)
+        val tasks: List<Task> get() = read.getOrThrow()
         val from: LocalDate get() = today.minusDays(WatchAgenda.DAYS_BACK.toLong())
         val until: LocalDate get() = today.plusDays(WatchAgenda.DAYS_AHEAD.toLong())
         val taskColor get() = picked[CalendarStyles.TASKS]
@@ -128,7 +130,7 @@ object DialToWatch {
         val events = CalendarReader.events(context, from, until, calendars = shown, strict = true)
         // The list comes back empty when the phone does not answer, and then nobody's calendar can be told apart.
         check(calendars.any { !it.direct } || CalendarReader.events(context, from, until, strict = true).isEmpty()) { "no list of calendars" }
-        val looks = CalendarReader.looks(context, from, until)
+        val looks = CalendarReader.looks(context, from, until, shown)
         // The colour picked in Omni for the calendar (owner, 2026-12-26), else the event's own, as in Google Calendar.
         val picked = kept.mapValues { (_, style) -> style.color?.let(CalendarStyles.PALETTE::getOrNull)?.toArgb() }
         // Before the notes: a tick written in between is then not said to be heard, and the watch keeps showing it as its own.
@@ -149,20 +151,21 @@ object DialToWatch {
     }
 
     /**
-     * Every task and event with its details. Throws when those cannot be read, rather than saying there are none. All the
-     * tasks are here, also when they are switched off on the face.
+     * Every task and event with its details; an event whose details could not be read says so. All the tasks are here, also
+     * when they are switched off on the face.
      */
     private fun agenda(context: Context, known: Known): WatchAgenda.Agenda {
-        val looks = checkNotNull(known.looks) { "no details of the events" }
-        val reminders = CalendarReader.reminders(context, known.events.map { it.id })
+        val reminders = runCatching { CalendarReader.reminders(context, known.events.map { it.id }) }.onFailure { Log.w(TAG, "reminders unreadable", it) }.getOrNull()
+        val unread = tr("อ่านรายละเอียดบางส่วนไม่ได้ ดูใน Google ปฏิทินบนมือถือ", "Some details could not be read. See Google Calendar on the phone")
         return WatchAgenda.of(
             known.events, known.tasks, known.ticks.written, known.today, known.from, known.until, ::millis,
-            taskColor = known.taskColor, heard = known.ticks.heard, refused = known.ticks.refused,
+            taskColor = known.taskColor, heard = known.ticks.heard, refused = known.ticks.refused, kinds = Scheduler.customKinds(context),
         ) { e ->
-            val look = looks[e.id]
+            val look = known.looks?.get(e.id)
             // An event read from Google itself, not from the phone's calendar, comes with its title and time only.
-            val notes = look?.notes ?: tr("ดูรายละเอียดได้ใน Google ปฏิทินบนมือถือ", "See the details in Google Calendar on the phone")
-            WatchAgenda.About(known.color(e), look?.place.orEmpty(), notes, reminders[e.id].orEmpty(), look?.repeats == true, known.names[e.calendarId].orEmpty())
+            val notes = if (e.id >= 0 && (known.looks == null || reminders == null)) listOfNotNull(look?.notes?.ifBlank { null }, unread).joinToString("\n\n")
+            else look?.notes ?: tr("ดูรายละเอียดได้ใน Google ปฏิทินบนมือถือ", "See the details in Google Calendar on the phone")
+            WatchAgenda.About(known.color(e), look?.place.orEmpty(), notes, reminders?.get(e.id).orEmpty(), look?.repeats == true, known.names[e.calendarId].orEmpty())
         }
     }
 

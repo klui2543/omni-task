@@ -121,7 +121,7 @@ abstract class AgendaScreen : SubScreen() {
     /** The phone's Omni is older than this app, or has not run since. */
     @Composable
     private fun Empty() = Box(Modifier.fillMaxSize().background(Color.Black).padding(24.dp), contentAlignment = Alignment.Center) {
-        Label(tr("เปิด Omni บนมือถือ 1 ครั้ง เพื่อส่งงานและนัดมาที่นี่", "Open Omni on the phone once to send tasks and events here"), W.muted, 14)
+        Label(tr("อัปเดต Omni บนมือถือ แล้วเปิด 1 ครั้ง เพื่อส่งงานและนัดมาที่นี่", "Update Omni on the phone and open it once to send tasks and events here"), W.muted, 14)
     }
 }
 

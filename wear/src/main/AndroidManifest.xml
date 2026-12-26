@@ -148,6 +148,7 @@
             android:name=".face.ItemActivity"
             android:exported="true"
             android:excludeFromRecents="true"
+            android:launchMode="singleTop"
             android:taskAffinity="app.omnitask.item" />
 
         <activity android:name=".face.WeekActivity" android:exported="false" android:excludeFromRecents="true" />
