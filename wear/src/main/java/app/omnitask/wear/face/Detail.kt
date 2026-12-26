@@ -3,6 +3,7 @@ package app.omnitask.wear.face
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -12,7 +13,7 @@ import java.util.Locale
 
 /**
  * One event over the whole screen: a ring that empties with the time left, the countdown, its name, times and
- * place, and what comes after it. Drawn on the same 450 by 450 canvas as [Dial].
+ * place, and what comes after it; an arrow at the bottom when there is more to read below. Drawn on the same 450 by 450 canvas as [Dial].
  */
 object Detail {
     private const val C = Dial.SIZE / 2
@@ -41,7 +42,7 @@ object Detail {
         return "ถัดไป ${if (sameDay) "" else Dial.day(after.start) + " "}${Dial.clock(after.start)} ${after.title}"
     }
 
-    fun draw(canvas: Canvas, event: Event, after: Event?, now: Long, mono: Boolean) {
+    fun draw(canvas: Canvas, event: Event, after: Event?, now: Long, mono: Boolean, more: Boolean = false) {
         val status = status(event, now)
         val tone = if (mono) 0xFFB0B0B0.toInt() else event.tone
         canvas.drawCircle(C, C, C, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
@@ -60,6 +61,10 @@ object Detail {
         canvas.line(times(event), 287f + down, 27f, 1f, WIDE)
         canvas.line(event.place, 321f + down, 22f, .7f, 310f)
         if (after != null) canvas.line(next(event, after), 374f, 20f, .7f, 240f)
+        if (more) {
+            val arrow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = 0xFFB0B0B8.toInt() }
+            canvas.drawPath(Path().apply { moveTo(C - 12, 391f); lineTo(C, 402f); lineTo(C + 12, 391f) }, arrow)
+        }
     }
 
     private fun paint(size: Float, alpha: Float, face: Typeface = Typeface.DEFAULT) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

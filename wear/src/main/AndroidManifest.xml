@@ -134,8 +134,24 @@
             android:taskAffinity="app.omnitask.dial"
             android:theme="@style/Dial" />
 
-        <!-- Every task and event, from the count on the dial or the widget. A task of its own, so that a swipe goes back to the
-             face and not to an Omni Watch left open. Exported, as the watch itself opens what a widget points to. -->
+        <!-- What was tapped on the dial. A task of its own, so that a swipe goes back to the dial. -->
+        <activity
+            android:name=".face.EventActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.omnitask.event" />
+
+        <!-- The partner's day, from their line on the dial. The same. -->
+        <activity
+            android:name=".face.PartnerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.omnitask.partner" />
+
+        <!-- Every task and event, from the middle of the dial or the widget. A task of its own, so that a swipe goes back to the
+             dial or the face and not to an Omni Watch left open. Exported, as the watch itself opens what a widget points to. -->
         <activity
             android:name=".face.TodoActivity"
             android:exported="true"

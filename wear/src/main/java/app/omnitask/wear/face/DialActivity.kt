@@ -26,8 +26,9 @@ import kotlin.math.roundToLong
 
 /**
  * Opened by a tap on the watch face: the same dial, turned by a finger or the bezel to look at another time or day.
- * A tap on an event opens its countdown ([Detail]), where the bezel goes to the event before or after it, and one on the
- * count of tasks the list of them all ([TodoActivity]).
+ * A tap on an event opens its countdown and details ([EventActivity]), one in the middle the list of every task and
+ * event ([TodoActivity]; owner, 2026-12-26: "one tap for access the task and calendar"), and one on a line of the
+ * partner's their day ([PartnerActivity]). All come back here.
  *
  * Two quick taps switch the colours off or on (owner, 2026-12-26: "to activate monochrome mode double tab the center,
  * 1 tap for the time scrolling"). A watch face cannot tell one tap from two, so the first tap always opens this screen;
@@ -40,6 +41,9 @@ import kotlin.math.roundToLong
 class DialActivity : Activity() {
     private lateinit var dial: DialView
     private var opened = 0L
+
+    /** A screen opened from here covers this one, which waits for it to go back. */
+    private var away = false
     private val leave = Runnable { finish() }
 
     /** What [DialPicture.onSent] is set to while this screen waits; the screen after it may wait as well. */
@@ -54,15 +58,7 @@ class DialActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        opened = SystemClock.uptimeMillis()
-        dial = DialView(
-            this, { DialBook.minuteOf(LocalDateTime.now()) }, { DialStore.book(this) },
-            mono = DialStore.mono(this), battery = DialStore.battery(this), openedAt = opened,
-            onMono = { mono, andBack -> switch(mono, andBack) }, onTurn = ::stay, onTodos = { startActivity(Intent(this, TodoActivity::class.java)) }, back = ::finish,
-        )
-        setContentView(dial)
-        dial.requestFocus()
-        // The watch's back button does what a tap in the middle does: from a countdown to the dial, from the dial to the face.
+        fresh()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dial.performClick() }
         }
@@ -73,13 +69,35 @@ class DialActivity : Activity() {
         })
     }
 
+    /** The dial as a tap on the face opens it. */
+    private fun fresh() {
+        opened = SystemClock.uptimeMillis()
+        dial = DialView(
+            this, { DialBook.minuteOf(LocalDateTime.now()) }, { DialStore.book(this) },
+            mono = DialStore.mono(this), battery = DialStore.battery(this), openedAt = opened,
+            onMono = { mono, andBack -> switch(mono, andBack) }, onTurn = ::stay, onOpen = { cover(EventActivity.of(this, it)) },
+            onPartner = { cover(PartnerActivity.of(this, it)) },
+            onTodos = { cover(Intent(this, TodoActivity::class.java)) }, back = ::finish,
+        )
+        setContentView(dial)
+        dial.requestFocus()
+    }
+
+    private fun cover(screen: Intent) {
+        away = true
+        startActivity(screen)
+    }
+
     override fun onResume() {
         super.onResume()
+        away = false
         dial.readClock()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The owner left the screen opened from here by the watch's home button, and now taps the face anew.
+        if (away) return fresh()
         // The second tap reached the face before this screen covered it.
         if (SystemClock.uptimeMillis() - opened < LATE_TAP_MS) dial.secondTap()
     }
@@ -99,10 +117,10 @@ class DialActivity : Activity() {
         dial.removeCallbacks(leave)
     }
 
-    /** Gone once it is out of sight, so that the watch face shows again and the next tap opens at the time it is then. */
+    /** Gone once it is out of sight, but for a screen opened from here, so that the watch face shows again and the next tap opens at the time it is then. */
     override fun onStop() {
         super.onStop()
-        finish()
+        if (!away) finish()
     }
 
     override fun onDestroy() {
@@ -119,7 +137,7 @@ class DialActivity : Activity() {
 
 /**
  * [onMono] is called when two taps switched the colours, with whether they were taps on the face, which wants to go back
- * there. [onTurn]: the dial was touched for longer than a tap. [onTodos]: a tap on the count of tasks.
+ * there. [onTurn]: the dial was touched for longer than a tap. [onOpen]: a tap on an event. [onPartner]: one on a line of the partner's, with its day. [onTodos]: one tap in the middle.
  */
 class DialView(
     context: Context,
@@ -130,14 +148,13 @@ class DialView(
     private val openedAt: Long = 0,
     private val onMono: (Boolean, Boolean) -> Unit = { _, _ -> },
     private val onTurn: () -> Unit = {},
+    private val onOpen: (Event) -> Unit = {},
+    private val onPartner: (Long) -> Unit = {},
     private val onTodos: () -> Unit = {},
     private val back: () -> Unit,
 ) : View(context) {
     private var now = time()
     private var book = schedule()
-
-    /** The event whose countdown covers the dial, or null while the dial shows. */
-    private var open: Event? = null
 
     /** Exact, so that slow turning adds up. */
     private var turned = 0.0
@@ -155,10 +172,10 @@ class DialView(
 
     private val shown: Long get() = now + turned.roundToLong()
 
-    /** One tap in the middle leaves, but only once it is clear that no second one follows. */
-    private val leave = Runnable {
+    /** One tap in the middle opens the list, but only once it is clear that no second one follows. */
+    private val list = Runnable {
         waiting = false
-        back()
+        onTodos()
     }
     private var waiting = false
 
@@ -182,7 +199,7 @@ class DialView(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
-        removeCallbacks(leave)
+        removeCallbacks(list)
         rewind?.cancel()
         super.onDetachedFromWindow()
     }
@@ -223,15 +240,7 @@ class DialView(
     }
 
     private fun describe() {
-        contentDescription = open?.let {
-            val status = Detail.status(it, now)
-            listOf(it.title, Detail.times(it), it.place, "${status.words} ${status.time}").filter(String::isNotEmpty).joinToString(", ")
-        } ?: listOfNotNull("${Dial.day(shown)} ${Dial.clock(shown)}", book?.left(now)?.takeIf { it > 0 }?.let(Dial::todo)).joinToString(", ")
-    }
-
-    private fun open(event: Event?) {
-        open = event
-        changed()
+        contentDescription = "${Dial.day(shown)} ${Dial.clock(shown)}"
     }
 
     private fun switchMono(andBack: Boolean) {
@@ -251,8 +260,6 @@ class DialView(
         val scale = minOf(width, height) / Dial.SIZE
         canvas.translate((width - Dial.SIZE * scale) / 2, (height - Dial.SIZE * scale) / 2)
         canvas.scale(scale, scale)
-        val event = open
-        if (event != null) return Detail.draw(canvas, event, book?.beside(event, 1), now, mono)
         Dial.draw(canvas, now, shown, book, Dial.Look(mono, hands = true, second = LocalTime.now().second, battery = battery))
     }
 
@@ -282,7 +289,7 @@ class DialView(
                     swiping = false
                     angle = angleOf(e)
                 }
-                if (open != null || swiping) return true
+                if (swiping) return true
                 val at = angleOf(e)
                 // Near the centre a small move is a wild angle, so the finger only counts further out.
                 if (fromCentre(e) > MIN_RADIUS) {
@@ -310,12 +317,10 @@ class DialView(
 
     /**
      * Whether a finger that began to move goes back rather than turns: to the right and level, and where a turn does not go
-     * that way: anywhere on a countdown, and on the dial from its left side in or from its middle. At the top and the
-     * bottom, to the right is along the ring.
+     * that way: from the left side in or from the middle. At the top and the bottom, to the right is along the ring.
      */
     private fun swipes(e: MotionEvent): Boolean {
         if (e.x <= downX || !level(e)) return false
-        if (open != null) return true
         val x = toDial(downX - width / 2f)
         val y = toDial(downY - height / 2f)
         return hypot(x, y) <= Dial.HUB || (x < 0 && abs(y) <= -x * LEVEL)
@@ -324,15 +329,13 @@ class DialView(
     private fun level(e: MotionEvent) = abs(e.y - downY) <= max(abs(e.x - downX), slop.toFloat()) * LEVEL
 
     private fun tap(e: MotionEvent) {
-        val scale = Dial.scale(shown, book, now)
+        val scale = Dial.scale(shown, book)
         val deg = angleOf(e) + 90
         val r = fromCentre(e)
         when {
-            open != null -> performClick()
             r <= Dial.HUB * scale -> centre(e.eventTime)
             shown != now && Dial.onBack(toDial(e.x - width / 2f), toDial(e.y - height / 2f), scale) -> rewind()
-            Dial.onTodo(deg, r, shown, book, now) -> onTodos()
-            else -> Dial.at(deg, r, shown, book, now)?.let(::open)
+            else -> Dial.partner(deg, r, shown, book, now)?.let(onPartner) ?: Dial.at(deg, r, shown, book)?.let(onOpen)
         }
     }
 
@@ -343,19 +346,20 @@ class DialView(
             at - openedAt in 0 until SECOND_TAP_MS -> secondTap()
             waiting -> {
                 waiting = false
-                removeCallbacks(leave)
+                removeCallbacks(list)
                 switchMono(andBack = false)
             }
             else -> {
                 waiting = true
-                postDelayed(leave, ViewConfiguration.getDoubleTapTimeout().toLong())
+                postDelayed(list, ViewConfiguration.getDoubleTapTimeout().toLong())
             }
         }
     }
 
+    /** The way back, which the swipe and the watch's back button take too. */
     override fun performClick(): Boolean {
         super.performClick()
-        if (open != null) open(null) else back()
+        back()
         return true
     }
 
@@ -368,8 +372,7 @@ class DialView(
         if (clicks == 0) return true
         onTurn()
         rewind?.cancel()
-        val event = open
-        if (event == null) turn(clicks * MINUTES_PER_CLICK) else book?.beside(event, clicks)?.let(::open)
+        turn(clicks * MINUTES_PER_CLICK)
         return true
     }
 

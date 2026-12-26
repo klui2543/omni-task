@@ -72,24 +72,30 @@ internal fun ItemDetails(view: WatchAgenda.View, row: WatchAgenda.Row?, gone: Bo
             Label(row.item.title, size = 16, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp))
             Label(view.full(row), Color(view.color(row)), 12, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
         }
-        if (gone) Gone(onList)
-        if (row == null) return@Scrolling
-        row.item.lines.forEach { line ->
-            if (line.label.isNotEmpty()) Head(line.label, W.muted)
-            Words(line.text)
-        }
-        if (row.item.cut) Label(tr("ยาวกว่านี้ อ่านต่อบนมือถือ", "There is more on the phone"), W.muted, 11, modifier = Modifier.padding(top = 6.dp))
-        else if (row.item.lines.isEmpty()) Label(tr("ไม่มีรายละเอียด", "No details"), W.muted, 13)
-        // In place of the button too, where the finger was.
-        if (gone) { if (row.item.lines.isNotEmpty()) Gone(onList); return@Scrolling }
-        if (row.refused) Label(tr("มือถือเขียนไม่ได้ ลองอีกครั้ง", "The phone could not write it. Try again."), W.red, 11, modifier = Modifier.padding(top = 6.dp))
-        if (row.item.task) Box(
-            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(if (row.done) Raised else Blue)
-                .holding(row.done, onTap = null, onHeld = { onHeld(row) }).heightIn(min = 48.dp).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) { Label(if (row.done) tr("เสร็จแล้ว กดค้างเอาคืน", "Done. Hold to take back") else tr("กดค้างเพื่อเสร็จ", "Hold to tick off"), size = 14) }
-        if (row.waiting) Label(tr("รอส่งถึงมือถือ", "Waiting for the phone"), W.muted, 11, modifier = Modifier.padding(top = 6.dp))
+        ItemBody(row, gone, onHeld, onList)
     }
+}
+
+/** What is written on [row], and the button that ticks a task. [gone]: it is no longer among what the phone sent. */
+@Composable
+internal fun ItemBody(row: WatchAgenda.Row?, gone: Boolean, onHeld: (WatchAgenda.Row) -> Unit, onList: () -> Unit) {
+    if (gone) Gone(onList)
+    if (row == null) return
+    row.item.lines.forEach { line ->
+        if (line.label.isNotEmpty()) Head(line.label, W.muted)
+        Words(line.text)
+    }
+    if (row.item.cut) Label(tr("ยาวกว่านี้ อ่านต่อบนมือถือ", "There is more on the phone"), W.muted, 11, modifier = Modifier.padding(top = 6.dp))
+    else if (row.item.lines.isEmpty()) Label(tr("ไม่มีรายละเอียด", "No details"), W.muted, 13)
+    // In place of the button too, where the finger was.
+    if (gone) { if (row.item.lines.isNotEmpty()) Gone(onList); return }
+    if (row.refused) Label(tr("มือถือเขียนไม่ได้ ลองอีกครั้ง", "The phone could not write it. Try again."), W.red, 11, modifier = Modifier.padding(top = 6.dp))
+    if (row.item.task) Box(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(if (row.done) Raised else Blue)
+            .holding(row.done, onTap = null, onHeld = { onHeld(row) }).heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Label(if (row.done) tr("เสร็จแล้ว กดค้างเอาคืน", "Done. Hold to take back") else tr("กดค้างเพื่อเสร็จ", "Hold to tick off"), size = 14) }
+    if (row.waiting) Label(tr("รอส่งถึงมือถือ", "Waiting for the phone"), W.muted, 11, modifier = Modifier.padding(top = 6.dp))
 }
 
 @Composable

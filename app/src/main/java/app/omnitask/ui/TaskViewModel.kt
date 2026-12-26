@@ -911,6 +911,7 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         PartnerAnswers.set(context, title, busy)
         loadFreeTime()
         viewModelScope.launch(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { FreeTimeWidget.refresh(context) }
+        app.omnitask.notify.DialToWatch.soon(context)
     }
 
     /** A bubble's label from the secretary widget's "open in app", asked once the chat opens with the tasks loaded. */
@@ -2557,8 +2558,11 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
         val freed = _state.value.dayFill.freeEvents != m.freeEvents
         fillPrefs.edit().putString(FILL_MEMORY, DayFill.encode(m)).apply()
         _state.update { it.copy(dayFill = m) }
-        // An event marked free gives its time back on the free time widget too, not only in the panel.
-        if (freed) viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
+        // An event marked free gives its time back on the free time widget and the watch too, not only in the panel.
+        if (freed) {
+            viewModelScope.launch(Dispatchers.IO) { app.omnitask.widget.FreeTimeWidget.refresh(getApplication()) }
+            app.omnitask.notify.DialToWatch.soon(getApplication())
+        }
     }
 
     /**

@@ -26,8 +26,11 @@ object FreeTimeSource {
     private const val PROFILE = "profile"
 
     sealed interface Read {
-        /** Today and every day to the end of next month. [noHolidays]: the phone has no holiday calendar, so the day job is counted on them. */
-        data class Ok(val days: List<FreeTime.Day>, val noHolidays: Boolean, val partner: Partner = Partner.NONE) : Read
+        /**
+         * Today and every day to the end of next month. [noHolidays]: the phone has no holiday calendar, so the day job is
+         * counted on them. [theirs]: the partner's events when they were read.
+         */
+        data class Ok(val days: List<FreeTime.Day>, val noHolidays: Boolean, val partner: Partner = Partner.NONE, val theirs: List<CalendarEvent> = emptyList()) : Read
         /** The calendars could not be read: nothing is known, so nothing is said to be free. */
         data object NoCalendar : Read
     }
@@ -54,7 +57,7 @@ object FreeTimeSource {
         if (partnerMissing(context)) return Read.Ok(days, noHolidays, Partner.UNREAD)
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)
-        return Read.Ok(FreeTime.withPartner(days, events, PartnerAnswers.all(context)), noHolidays, Partner.READ)
+        return Read.Ok(FreeTime.withPartner(days, events, PartnerAnswers.all(context)), noHolidays, Partner.READ, events)
     }
 
     /**

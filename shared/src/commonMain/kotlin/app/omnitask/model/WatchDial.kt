@@ -74,16 +74,18 @@ object WatchDial {
     @Serializable
     data class Plan(
         val from: Int, val until: Int, val timed: List<Timed> = emptyList(), val allDay: List<AllDay> = emptyList(),
-        /** The tasks behind the count on the rim ([WatchTodo]), and the colour picked for tasks. */
+        /** Today's tasks without a time ([WatchTodo]), which a watch app before 0.2.715 counts on its rim, and the colour picked for tasks. */
         val todos: List<WatchTodo.Todo> = emptyList(), val taskColor: Int? = null,
         /** The time of the last tick from the watch that this plan knows of, and the ticks that could not be written. */
         val heard: Long = 0, val refused: List<String> = emptyList(),
+        /** The free time, or null when the phone could not tell it; and the time of the last answer about the partner it heard. */
+        val open: List<WatchFree.Day>? = null, val answered: Long = 0,
     ) {
         fun render(): String = json.encodeToString(this)
 
         /** The same plan with fewer days ahead, for when it is too large to send whole. [endMillis]: when day [last] starts. */
         fun upTo(last: Int, endMillis: Long): Plan =
-            copy(until = last, timed = timed.filter { it.start < endMillis }, allDay = allDay.filter { it.first < last }, todos = todos.filter { t -> t.runs.any { it.first < last } })
+            copy(until = last, timed = timed.filter { it.start < endMillis }, allDay = allDay.filter { it.first < last }, todos = todos.filter { t -> t.runs.any { it.first < last } }, open = open?.filter { it.day < last })
     }
 
     private val json = Json { ignoreUnknownKeys = true }

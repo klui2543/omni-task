@@ -214,4 +214,16 @@ class WatchAgendaTest {
         assertEquals(2 * 3_600_000L, view(now = time(0, 10)).changesIn(midnight))
         assertEquals(30 * 60_000L, view(now = time(0, 23, 30)).changesIn(midnight))
     }
+
+    @Test fun whatIsTappedOnTheDialIsFoundByNameAndTime() {
+        val v = view()
+        fun minute(d: Int, h: Int) = (day + d) * 1440L + h * 60
+        assertEquals("ประชุม", v.match("ประชุม", minute(0, 14), false)?.item?.title)
+        assertEquals("โทรหาหมอ", v.match("โทรหาหมอ", minute(0, 13), true)?.item?.title)
+        // Over, and further ahead than the list goes, each on its own day.
+        assertEquals("จบแล้ว", v.match("จบแล้ว", minute(0, 8), false)?.item?.title)
+        assertEquals(listOf(millis(time(8, 9)), millis(time(30, 9))), listOf(8, 30).map { v.match("ไกล", minute(it, 9), false)?.item?.start })
+        assertEquals(null, v.match("ประชุม", minute(0, 15), false))
+        assertEquals(null, v.match("ประชุม", minute(0, 14), true))
+    }
 }

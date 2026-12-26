@@ -312,6 +312,12 @@ object WatchAgenda {
 
         fun find(id: String): Row? = rows.firstOrNull { it.item.id == id } ?: agenda.items.firstOrNull { it.id == id }?.let(::anyDay)
 
+        /** The one the dial has under [title] at [minute] since 1970 on the watch's clock. */
+        fun match(title: String, minute: Long, task: Boolean): Row? = agenda.items.firstOrNull { i ->
+            i.task == task && i.title == title.take(TITLE) &&
+                minute == if (task) i.on?.let { it * 1440L + (i.at ?: 0) } else i.start?.let(at)?.let { it.day * 1440L + it.minute }
+        }?.let { find(it.id) }
+
         /** One that is not in the list: over, or further ahead. */
         private fun anyDay(i: Item): Row {
             val start = i.start?.let(at)

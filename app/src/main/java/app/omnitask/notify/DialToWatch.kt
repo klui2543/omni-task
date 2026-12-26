@@ -3,10 +3,12 @@ package app.omnitask.notify
 import android.content.Context
 import android.util.Log
 import app.omnitask.data.CalendarReader
+import app.omnitask.data.FreeTimeSource
 import app.omnitask.model.Profile
 import app.omnitask.model.Task
 import app.omnitask.model.WatchAgenda
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchFree
 import app.omnitask.model.WatchTodo
 import app.omnitask.model.tr
 import app.omnitask.time.*
@@ -80,10 +82,12 @@ object DialToWatch {
     private fun read(context: Context) {
         // Ticks the watch sent while the notes could not be read are tried again here.
         TicksFromWatch.work(context)
+        // Before the reading: an answer that comes in between is then not said to be heard.
+        val answered = AnswersFromWatch.heard(context)
         // When the calendar or the vault cannot be read, the watch keeps what it has: an empty dial would say "free".
         val known = runCatching { known(context) }.onFailure { Log.w(TAG, "the schedule could not be read; the watch keeps its last one", it) }.getOrNull() ?: return
         runCatching {
-            put(context, WatchDial.PATH, WatchDial.KEY, packed(plan(known), ::startOfDay))
+            put(context, WatchDial.PATH, WatchDial.KEY, packed(plan(known).copy(open = open(context, known.today), answered = answered), ::startOfDay))
             // With no watch in reach it waits on the phone, so the time stays that of the last one that could arrive.
             val inReach = Tasks.await(Wearable.getNodeClient(context).connectedNodes, PUT_SECONDS, TimeUnit.SECONDS).isNotEmpty()
             if (inReach) prefs(context).edit().putLong(SENT, System.currentTimeMillis()).apply()
@@ -149,6 +153,15 @@ object DialToWatch {
             taskColor = known.taskColor, heard = known.ticks.heard, refused = known.ticks.refused,
         )
     }
+
+    /** The free time as the panel and the widget have it; null, and then no lines on the dial, when it cannot be told. */
+    private fun open(context: Context, today: LocalDate): List<WatchFree.Day>? = runCatching {
+        val read = FreeTimeSource.load(context, LocalDateTime.now(), partner = true) as? FreeTimeSource.Read.Ok ?: return@runCatching null
+        val until = today.plusDays(WatchDial.DAYS_AHEAD.toLong())
+        val theirs = read.theirs.takeIf { read.partner == FreeTimeSource.Partner.READ }
+        val looks = theirs?.let { t -> CalendarReader.looks(context, today.atStartOfDay(), until.atStartOfDay(), t.map { it.calendarId }.toSet()) }
+        WatchFree.days(read.days, theirs, today, until, place = { looks?.get(it.id)?.place.orEmpty() }, millis = ::millis)
+    }.onFailure { Log.w(TAG, "the free time could not be read", it) }.getOrNull()
 
     /**
      * Every task and event with its details; an event whose details could not be read says so. All the tasks are here, also

@@ -78,7 +78,8 @@ import kotlinx.coroutines.launch
 
 /** A screen of what the phone sent ([DialStore.agenda]), kept up with the phone, the ticks made here and the clock. A swipe to the right goes back. */
 abstract class AgendaScreen : SubScreen() {
-    private var minute by mutableIntStateOf(0)
+    internal var minute by mutableIntStateOf(0)
+        private set
 
     /** As the dial: in Standby the watch keeps an app on screen, and the face should show instead. */
     private val clock = object : BroadcastReceiver() {
@@ -98,12 +99,16 @@ abstract class AgendaScreen : SubScreen() {
         setContent {
             val change by DialStore.changes.collectAsState()
             val view = remember(change, minute) { DialStore.agenda(this) }
-            if (view == null) Empty() else Screen(view)
+            if (view == null) Without() else Screen(view)
         }
     }
 
     @Composable
     internal abstract fun Screen(view: WatchAgenda.View)
+
+    /** The phone's Omni is older than this app, or has not run since. */
+    @Composable
+    internal open fun Without() = Empty()
 
     internal fun open(row: WatchAgenda.Row) = startActivity(ItemActivity.of(this, row.item.id))
 
@@ -118,7 +123,6 @@ abstract class AgendaScreen : SubScreen() {
         super.onDestroy()
     }
 
-    /** The phone's Omni is older than this app, or has not run since. */
     @Composable
     private fun Empty() = Box(Modifier.fillMaxSize().background(Color.Black).padding(24.dp), contentAlignment = Alignment.Center) {
         Label(tr("อัปเดต Omni บนมือถือ แล้วเปิด 1 ครั้ง เพื่อส่งงานและนัดมาที่นี่", "Update Omni on the phone and open it once to send tasks and events here"), W.muted, 14)
@@ -132,8 +136,9 @@ abstract class AgendaScreen : SubScreen() {
  */
 class TodoActivity : AgendaScreen() {
     @Composable
-    override fun Screen(view: WatchAgenda.View) =
-        TodoList(view, onWeek = { startActivity(Intent(this, WeekActivity::class.java)) }, onOpen = ::open, onHeld = ::held)
+    override fun Screen(view: WatchAgenda.View) = TodoList(
+        view, onWeek = { startActivity(Intent(this, WeekActivity::class.java)) }, onOpen = ::open, onHeld = ::held,
+    )
 }
 
 @Composable
@@ -141,7 +146,6 @@ internal fun TodoList(view: WatchAgenda.View, onWeek: () -> Unit, onOpen: (Watch
     Scrolling(Modifier.padding(start = 17.dp, end = 17.dp, top = 26.dp, bottom = 55.dp)) {
         Label(tr("งานและนัด ${view.left}", "Tasks and events ${view.left}"), size = 14, weight = FontWeight.SemiBold)
         if (view.lost) Label(tr("งานที่ติ๊กเปลี่ยนไปแล้วบนมือถือ ดูรายการอีกครั้ง", "A task you ticked has changed on the phone. Look again."), W.red, 11)
-        WeekPill(tr("เลือกวัน", "Pick a day"), onWeek)
         var group: WatchAgenda.Group? = null
         view.rows.forEach { row ->
             if (row.group != group) {
@@ -151,7 +155,7 @@ internal fun TodoList(view: WatchAgenda.View, onWeek: () -> Unit, onOpen: (Watch
             key(row.item.id) { AgendaRow(view, row, onOpen, onHeld) }
         }
         if (view.waiting) Label(tr("รอส่งถึงมือถือ", "Waiting for the phone"), W.muted, 11, modifier = Modifier.padding(top = 8.dp))
-        WeekPill(tr("ดูวันอื่น", "Other days"), onWeek)
+        PillButton(tr("ดูวันอื่น", "Other days"), onWeek)
     }
 }
 
@@ -176,10 +180,10 @@ internal fun Head(text: String, color: Color) =
     BasicText(text, Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, bottom = 3.dp), style = TextStyle(color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium))
 
 @Composable
-private fun WeekPill(text: String, onTap: () -> Unit) = Box(
-    Modifier.padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(50)).background(Blue).clickable(onClick = onTap).heightIn(min = 40.dp).padding(horizontal = 18.dp),
+internal fun PillButton(text: String, onTap: () -> Unit, modifier: Modifier = Modifier, back: Color = Blue, ink: Color = W.text) = Box(
+    modifier.padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(50)).background(back).clickable(onClick = onTap).heightIn(min = 44.dp).padding(horizontal = 18.dp),
     contentAlignment = Alignment.Center,
-) { Label(text, size = 13) }
+) { Label(text, ink, 13) }
 
 /** [inDay]: the day is said above it already. */
 @Composable

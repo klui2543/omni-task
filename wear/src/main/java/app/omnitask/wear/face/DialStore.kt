@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import app.omnitask.model.WatchAgenda
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchFree
 import app.omnitask.model.WatchTodo
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
@@ -28,8 +29,9 @@ object DialStore {
     private const val MONO = "mono"
 
     private const val TICKS = "ticks"
+    private const val ANSWERS = "answers"
 
-    private class Read(val at: Long, val zone: ZoneId, val plan: WatchDial.Plan?, val book: DialBook?)
+    private class Read(val at: Long, val zone: ZoneId, val plan: WatchDial.Plan?, val open: List<WatchFree.Day>, val book: DialBook?)
 
     /** Goes up with every new schedule and every tick, for a screen that shows them. */
     val changes = MutableStateFlow(0)
@@ -49,13 +51,27 @@ object DialStore {
         val zone = ZoneId.systemDefault()
         read?.takeIf { it.at == at && it.zone == zone }?.let { return it }
         val plan = if (at == 0L) null else runCatching { plan(file.readFully()) }.onFailure { Log.e(TAG, "the kept schedule cannot be read", it) }.getOrNull()
-        return Read(at, zone, plan, plan?.let { DialBook.of(it, zone, ticks(context)) }).also { read = it }
+        val open = plan?.let { WatchFree.settled(it, answers(context)) }.orEmpty()
+        return Read(at, zone, plan, open, plan?.let { DialBook.of(it, zone, open) }).also { read = it }
     }
 
     private fun ticks(context: Context) = WatchTodo.parse(prefs(context).getString(TICKS, null))
 
-    /** The tasks of today without a time and the overdue ones: those the count on the rim is of. */
-    fun todos(context: Context): List<WatchTodo.Row> = read(context).plan?.let { WatchTodo.rows(it, ticks(context), today()) }.orEmpty()
+    private fun answers(context: Context) = WatchFree.parse(prefs(context).getString(ANSWERS, null))
+
+    /** The free time of [day] (days since 1970) and the partner's events on it, with what was answered here; null when the phone did not tell. */
+    fun partner(context: Context, day: Int): WatchFree.Day? = read(context).open.firstOrNull { it.day == day }
+
+    /** Whether the partner's all-day event [title] takes the day: the lines change at once, and the phone keeps the answer now or when it is back in reach. */
+    @Synchronized
+    fun answer(context: Context, title: String, busy: Boolean) {
+        val plan = read(context).plan ?: return
+        val answers = WatchFree.answered(plan, answers(context), title, busy, System.currentTimeMillis())
+        prefs(context).edit().putString(ANSWERS, WatchFree.render(answers)).commit()
+        read = null
+        changes.value++
+        tellAnswers(context, answers)
+    }
 
     private class ReadAgenda(val at: Long, val agenda: WatchAgenda.Agenda?)
 
@@ -92,22 +108,24 @@ object DialStore {
         val heard = heard(context).ifEmpty { return }
         val ticks = WatchTodo.ticked(heard, ticks(context), row, done, today(), System.currentTimeMillis())
         prefs(context).edit().putString(TICKS, WatchTodo.render(ticks)).commit()
-        read = null
         changes.value++
         tell(context, ticks.filter { it.at > heard.max() })
-        DialPicture.hurry()
-        redraw(context)
+        AgendaTile.refresh(context)
     }
 
     // One item holds them all, as writing it replaces what is still on its way.
-    private fun tell(context: Context, ticks: List<WatchTodo.Tick>) {
+    private fun tell(context: Context, ticks: List<WatchTodo.Tick>) = write(context, WatchTodo.TO_PHONE, WatchTodo.KEY, WatchTodo.render(ticks), ticks.isNotEmpty())
+
+    private fun tellAnswers(context: Context, answers: List<WatchFree.Answer>) = write(context, WatchFree.TO_PHONE, WatchFree.KEY, WatchFree.render(answers), answers.isNotEmpty())
+
+    private fun write(context: Context, path: String, key: String, text: String, news: Boolean) {
         runCatching {
-            val request = PutDataMapRequest.create(WatchTodo.TO_PHONE).apply {
-                dataMap.putString(WatchTodo.KEY, WatchTodo.render(ticks))
+            val request = PutDataMapRequest.create(path).apply {
+                dataMap.putString(key, text)
                 // The phone is not woken by an item that is the same as before.
-                if (ticks.isNotEmpty()) dataMap.putLong("sent", System.currentTimeMillis())
+                if (news) dataMap.putLong("sent", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the tick did not go to the phone", it) }
+            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "$path did not go to the phone", it) }
         }.onFailure { Log.w(TAG, "this watch cannot reach the phone", it) }
     }
 
@@ -161,9 +179,14 @@ object DialStore {
     private fun settle(context: Context) {
         val before = ticks(context)
         val heard = heard(context)
+        val said = answers(context)
+        if (said.isNotEmpty()) read(context).plan?.let { plan ->
+            val left = said.filter { it.at > plan.answered }
+            prefs(context).edit().putString(ANSWERS, WatchFree.render(left)).commit()
+            tellAnswers(context, left)
+        }
         if (heard.isNotEmpty() && before.isNotEmpty()) {
             prefs(context).edit().putString(TICKS, WatchTodo.render(before.filter { it.at > heard.min() })).commit()
-            read = null
             // Those it has not heard are sent again, in case they went astray, and with none left it forgets the old ones.
             tell(context, before.filter { it.at > heard.max() })
         }

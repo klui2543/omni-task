@@ -13,7 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import app.omnitask.model.WatchDial
-import app.omnitask.model.WatchTodo
+import app.omnitask.model.WatchFree
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
@@ -27,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -81,6 +82,11 @@ class DialTest {
         File("build/dial").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun lines(vararg of: Pair<Int, Int>) = of.map { (a, b) -> Stretch(at(0, a), at(0, b)) }
+
+    /** As in the mock the owner picked: what is free, with the partner, perhaps with the partner, and with the partner busy. */
+    private val known = DialBook(week.from, week.until, week.events, week.wholeDays, lines(720 to 840, 930 to 1050, 1110 to 1440), lines(990 to 1050), lines(1110 to 1170, 1230 to 1440), lines(720 to 840, 930 to 990, 1170 to 1230))
+
     private val turning = Dial.Look(hands = true, second = 28, battery = 22)
 
     @Test fun drawsTheMomentsOfTheMock() {
@@ -91,6 +97,10 @@ class DialTest {
         save("overlap", at(0, 625), week, at(2, 750), turning)
         save("monday", at(0, 625), week, at(3, 901), turning)
         save("none", at(0, 625), null)
+        save("free", at(0, 625), known, at(0, 625), turning)
+        save("free-mono", at(0, 625), known, at(0, 625), turning.copy(mono = true))
+        assertTrue("the face stays as it was picked", drawn(at(0, 625), at(0, 625), known, Dial.Look()).sameAs(drawn(at(0, 625), at(0, 625), week, Dial.Look())))
+        assertFalse(drawn(at(0, 625), at(0, 625), known, turning).sameAs(drawn(at(0, 625), at(0, 625), week, turning)))
     }
 
     @Test fun drawsAFullerDayThanTheMock() {
@@ -147,6 +157,26 @@ class DialTest {
         assertEquals("ซักผ้า", found(870, 100f, week, at(2, 720)))
     }
 
+    @Test fun aLineOfThePartnersIsFoundWhereNothingElseIs() {
+        val now = at(0, 625)
+        fun day(minute: Int, r: Float, n: Long = now) = Dial.partner(minute * .5, r, now, known, n)
+        // Every kind of line, on it and further out.
+        for (m in listOf(750, 960, 1020, 1200)) for (r in listOf(92f, 160f)) assertEquals("$m at $r", friday, day(m, r))
+        // Not on the owner's own event, and a reminder keeps its place outside the line.
+        assertNull(day(660, 92f))
+        assertNull(day(870, 160f))
+        assertEquals(friday, day(1140, 92f))
+        assertNull(day(1140, 160f))
+        assertNull("over", day(735, 92f, at(0, 800)))
+        assertNull(Dial.partner(735 * .5, 92f, now, week, now))
+        val days = ArrayList<Long>()
+        val view = DialView(host(), { now }, { known }, onPartner = { days += it }, onOpen = { touched += it.title }, back = {}).apply { layout(0, 0, 450, 450) }
+        val a = Math.toRadians(1020 * .5 - 90)
+        tap(view, 225 + 95 * cos(a).toFloat(), 225 + 95 * sin(a).toFloat())
+        assertEquals(listOf(friday), days)
+        assertEquals(emptyList<String>(), touched)
+    }
+
     @Test fun whatIsOverDoesNotHideWhatIsRunning() {
         val b = book(listOf(event(0, "เวร", 480, 960, blue), event(0, "จบแล้ว", 600, 690, purple), event(0, "กำลังทำ", 630, 720, green)))
         assertEquals("จบแล้ว", found(660, 100f, b, at(0, 620)))
@@ -174,6 +204,8 @@ class DialTest {
 
     private var minute = at(0, 625)
     private var left = 0
+    private var lists = 0
+    private val touched = ArrayList<String>()
     private val switches = ArrayList<Pair<Boolean, Boolean>>()
 
     @After fun over() { DialPicture.onSent = null }
@@ -185,7 +217,7 @@ class DialTest {
         SystemClock.setCurrentTimeMillis(100_000)
         val view = DialView(
             host(), { minute }, { book }, openedAt = if (justOpened) SystemClock.uptimeMillis() else SystemClock.uptimeMillis() - 5_000,
-            onMono = { mono, andBack -> switches += mono to andBack },
+            onMono = { mono, andBack -> switches += mono to andBack }, onOpen = { touched += it.title }, onTodos = { lists++ },
         ) { left++ }
         // As in the activity, so that its delayed work runs.
         (view.context as android.app.Activity).setContentView(view)
@@ -261,21 +293,22 @@ class DialTest {
         assertEquals(0, left)
     }
 
-    @Test fun oneTapInTheMiddleLeavesAndTwoSwitchTheColours() {
+    @Test fun oneTapInTheMiddleOpensTheListAndTwoSwitchTheColours() {
         val view = screen()
         centre(view)
-        assertEquals("it waits for a second tap", 0, left)
+        assertEquals("it waits for a second tap", 0, lists)
         later(100)
         centre(view)
         later(1000)
         assertEquals(listOf(true to false), switches)
-        assertEquals(0, left)
+        assertEquals(0, lists)
         centre(view); later(100); centre(view)
         later(1000)
         assertEquals(listOf(true to false, false to false), switches)
         centre(view)
         later(1000)
-        assertEquals(1, left)
+        assertEquals(1, lists)
+        assertEquals(0, left)
     }
 
     @Test fun aTapRightAfterOpeningIsTheSecondOfTwoOnTheFace() {
@@ -286,7 +319,7 @@ class DialTest {
         later(100); centre(view)
         later(1000)
         assertEquals(listOf(true to true), switches)
-        assertEquals(0, left)
+        assertEquals(0, lists)
     }
 
     @Test fun aTapElsewhereRightAfterOpeningChangesNoColours() {
@@ -297,19 +330,19 @@ class DialTest {
         assertEquals(emptyList<Any>(), switches)
     }
 
-    @Test fun aTapOnAnEventOpensItsCountdownAndTheBezelGoesOn() {
+    @Test fun aTapOnAnEventOpensItAndTheDialStaysAsItWas() {
         val view = screen()
         val a = Math.toRadians(660 * .5 - 90)
         tap(view, 225 + 130 * cos(a).toFloat(), 225 + 130 * sin(a).toFloat())
-        assertEquals("งานคลินิก, 8:30 - 12:00, เหลือ 1:35", view.contentDescription)
-        minute += 30
-        view.readClock()
-        assertEquals("งานคลินิก, 8:30 - 12:00, เหลือ 1:05", view.contentDescription)
-        scroll(view, -1f)
-        assertEquals("โทรหาแม่, 13:00 - 13:05, เริ่มในอีก 2:05", view.contentDescription)
-        view.performClick()
-        assertEquals(says(minute), view.contentDescription)
-        assertEquals(0, left)
+        assertEquals(listOf("งานคลินิก"), touched)
+        assertEquals(says(at(0, 625)), view.contentDescription)
+    }
+
+    @Test fun theCountdownSaysWhatIsLeft() {
+        val e = week.events.first()
+        assertEquals("เหลือ" to "1:35", Detail.status(e, at(0, 625)).let { it.words to it.time })
+        assertEquals("เหลือ" to "1:05", Detail.status(e, at(0, 655)).let { it.words to it.time })
+        assertEquals("เริ่มในอีก" to "2:05", Detail.status(week.beside(e, 1)!!, at(0, 655)).let { it.words to it.time })
     }
 
     private fun swipe(view: View, x: Float, y: Float, dx: Float, dy: Float = 0f) {
@@ -322,14 +355,6 @@ class DialTest {
         val view = screen()
         // A short one, then one to the left: neither goes back.
         swipe(view, 20f, 225f, 90f)
-        assertEquals(says(at(0, 625)), view.contentDescription)
-        assertEquals(0, left)
-        // From a countdown to the dial, wherever it starts, and from the dial to the face.
-        val a = Math.toRadians(660 * .5 - 90)
-        tap(view, 225 + 130 * cos(a).toFloat(), 225 + 130 * sin(a).toFloat())
-        swipe(view, 100f, 80f, -200f)
-        assertTrue(view.contentDescription.startsWith("งานคลินิก"))
-        swipe(view, 100f, 80f, 250f, 40f)
         assertEquals(says(at(0, 625)), view.contentDescription)
         assertEquals(0, left)
         swipe(view, 20f, 225f, 250f, 30f)
@@ -386,68 +411,32 @@ class DialTest {
         assertEquals(friday, east.wholeDays.single().first)
     }
 
+    @Test fun anAnswerChangesTheLinesAtOnceAndIsKeptUntilThePhoneHasHeardOfIt() {
+        val day = LocalDate.now().toEpochDay().toInt()
+        val from = day * DialBook.DAY + 1110
+        val stretch = LocalDate.now().atTime(18, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli().let { WatchFree.Stretch(it, it + 3_600_000) }
+        fun sent(answered: Long) = zip(WatchDial.Plan(day - 7, day + 31, open = listOf(WatchFree.Day(day, listOf(stretch), maybe = listOf(stretch), entries = listOf(WatchFree.Entry("อบรมออนไลน์", ask = true)))), answered = answered))
+        DialStore.keep(context, sent(0))
+        val line = listOf(Stretch(from, from + 60))
+        assertEquals(line, DialStore.book(context)!!.maybe)
+        DialStore.answer(context, "อบรมออนไลน์", false)
+        assertEquals(line to emptyList<Stretch>(), DialStore.book(context)!!.let { it.both to it.maybe })
+        assertFalse(DialStore.partner(context, day)!!.entries.single().ask)
+        // An older schedule that was on its way does not ask again.
+        DialStore.keep(context, sent(0))
+        assertEquals(line, DialStore.book(context)!!.both)
+        // Heard, and then taken back on the phone: it is asked again.
+        DialStore.keep(context, sent(Long.MAX_VALUE - 10))
+        assertEquals(line, DialStore.book(context)!!.maybe)
+        assertTrue(DialStore.partner(context, day)!!.entries.single().ask)
+    }
+
     @Test fun aScheduleThatCannotBeReadLeavesTheLastOne() {
         DialStore.keep(context, zip(plan(LocalDate.of(2026, 12, 25), ZoneId.systemDefault())))
         val map = com.google.android.gms.wearable.DataMap()
         DialStore.fromPhone(context, map)
         DialStore.fromPhone(context, map.apply { putByteArray(WatchDial.KEY, byteArrayOf(1, 2, 3)) })
         assertEquals("ประชุม", DialStore.book(context)!!.events.first().title)
-    }
-
-    private fun todos(today: Int, vararg late: Int) = late.mapIndexed { i, n -> WatchTodo.Todo("t$i", listOf("ส่งใบเบิกค่าอบรม", "ต่อประกันรถ", "จองตั๋วรถไฟ", "ซื้อยาสีฟัน")[i], listOf(WatchTodo.Run(today, today + 20, n))) }
-
-    private fun counted(ticks: List<WatchTodo.Tick> = emptyList()): DialBook {
-        val day = friday.toInt()
-        val plan = WatchDial.Plan(day - 7, day + 31, allDay = listOf(WatchDial.AllDay("วันคริสต์มาส", day, day, green)), todos = todos(day, 2, 1, 0, 0))
-        return DialBook.of(plan, ZoneId.of("Asia/Bangkok"), ticks)
-    }
-
-    @Test fun theCountOfTasksIsATabAfterTheOthersAndATapOpensTheList() {
-        val book = counted()
-        assertEquals(4, book.left(at(0, 625)))
-        save("todo", at(0, 625), book)
-        save("todo-mono", at(0, 625), book, look = Dial.Look(mono = true, battery = 64))
-        assertTrue(Dial.onTodo(45.0, 214f, at(0, 625), book))
-        // The other tab, the slices and the rest of the rim are not it.
-        assertFalse(Dial.onTodo(15.0, 214f, at(0, 625), book))
-        assertFalse(Dial.onTodo(45.0, 150f, at(0, 625), book))
-        assertFalse(Dial.onTodo(75.0, 214f, at(0, 625), book))
-        // They are today's: another day has no count, and neither has a day with nothing left.
-        assertFalse(Dial.onTodo(15.0, 214f, at(1, 800), book, now = at(0, 625)))
-        var opened = 0
-        val view = DialView(host(), { at(0, 625) }, { book }, onTodos = { opened++ }, back = {}).apply { layout(0, 0, 450, 450) }
-        tap(view, 225 + 212 * sin(Math.toRadians(45.0)).toFloat(), 225 - 212 * cos(Math.toRadians(45.0)).toFloat())
-        assertEquals(1, opened)
-        assertTrue(view.contentDescription.endsWith("งาน 4"))
-    }
-
-    @Test fun aTickHereCountsAtOnceAndTheTabGoesWithTheLast() {
-        val day = friday.toInt()
-        fun tick(i: Int) = WatchTodo.Tick("t$i", true, 5L + i, "x", day, 0)
-        assertEquals(3, counted(listOf(tick(0))).left(at(0, 625)))
-        val none = counted(List(4, ::tick))
-        assertEquals(0, none.left(at(0, 625)))
-        assertFalse(Dial.onTodo(45.0, 214f, at(0, 625), none))
-    }
-
-    @Test fun aTickIsKeptUntilThePhoneHasHeardOfIt() {
-        val day = LocalDate.now().toEpochDay().toInt()
-        val plan = WatchDial.Plan(day - 7, day + 31, todos = todos(day, 2, 0))
-        DialStore.keep(context, zip(plan))
-        assertEquals(listOf("ส่งใบเบิกค่าอบรม", "ต่อประกันรถ"), DialStore.todos(context).map { it.title })
-        DialStore.tick(context, DialStore.todos(context).first(), true)
-        assertEquals(listOf(true, false), DialStore.todos(context).map { it.done })
-        assertTrue(DialStore.todos(context).first().waiting)
-        // An older schedule that was on its way changes nothing.
-        DialStore.keep(context, zip(plan.copy(timed = listOf(WatchDial.Timed("x", 0, 0)))))
-        assertTrue(DialStore.todos(context).first().done)
-        // The phone could not write it: the row is open again, and says so.
-        DialStore.keep(context, zip(plan.copy(heard = Long.MAX_VALUE - 10, refused = listOf("t0"))))
-        assertEquals(listOf(true, false), DialStore.todos(context).map { it.refused })
-        assertFalse(DialStore.todos(context).first().done)
-        // The next one counts although the phone's mark is ahead of this clock.
-        DialStore.tick(context, DialStore.todos(context).first(), true)
-        assertTrue(DialStore.todos(context).first().done)
     }
 
     private fun dial(activity: DialActivity) = (activity.findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0) as DialView
@@ -472,6 +461,25 @@ class DialTest {
         assertFalse(DialStore.mono(context))
         later(3000)
         assertTrue(third.get().isFinishing)
+    }
+
+    @Test fun aScreenOpenedFromHereComesBackHereAndATapOnTheFaceStartsAnew() {
+        val c = Robolectric.buildActivity(DialActivity::class.java).setup()
+        val first = dial(c.get())
+        // Past the time in which a tap is the second of two on the face.
+        later(700)
+        tap(first, first.width / 2f, first.height / 2f)
+        later(1000)
+        assertEquals(TodoActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
+        c.pause().stop()
+        assertFalse("it waits under the list", c.get().isFinishing)
+        // Left by the home button, then a tap on the face.
+        c.newIntent(Intent())
+        assertNotSame(first, dial(c.get()))
+        assertFalse("that tap is not a second one", DialStore.mono(context))
+        c.restart().resume()
+        c.pause().stop()
+        assertTrue("out of sight with nothing opened, it goes", c.get().isFinishing)
     }
 
     @Test fun turningTheDialAfterASwitchKeepsItOpen() {

@@ -145,11 +145,17 @@
 หน้าปัดปฏิทิน: เฉพาะปฏิทินของ Klui และที่เปิดไว้ | app/src/main/java/app/omnitask/notify/DialToWatch.kt | CalendarStyles.onWatch(
 หน้าปัดปฏิทิน: ปัดขวาถอยกลับ | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | private fun swipes(
 # Klui 26 ธ.ค. "make me know everything to get all thing done from the watch" (แบบ ก: จำนวนที่ขอบ)
-หน้าปัดปฏิทิน: ป้ายจำนวนงานที่มีแค่วันที่ | wear/src/main/java/app/omnitask/wear/face/Dial.kt | tab(canvas, scene.tabs.size, todo(scene.left)
-หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก แตะเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
+หน้าปัดปฏิทิน: รายการงาน กดค้างติ๊ก กดค้างเอาคืน | wear/src/main/java/app/omnitask/wear/face/TodoActivity.kt | withTimeout(WatchTodo.HOLD_MS)
 หน้าปัดปฏิทิน: มือถือติ๊กงานในโน้ตให้ | app/src/main/java/app/omnitask/notify/WatchListener.kt | TicksFromWatch.received(
 # Klui 26 ธ.ค. "I want to see all task In list not even today too", "do it to be in widget for me", "sync details ... 1:1" (แบบ 2 แถวใหญ่) และ "switch to weekly to select the date"
 นาฬิกา: มือถือส่งงานและนัดทั้งหมดพร้อมรายละเอียด | app/src/main/java/app/omnitask/notify/DialToWatch.kt | put(context, WatchAgenda.PATH
 นาฬิกา: วิดเจ็ตงานและนัด | wear/src/main/AndroidManifest.xml | android:name=".face.AgendaTile"
 นาฬิกา: หน้ารายละเอียด | wear/src/main/java/app/omnitask/wear/face/ItemActivity.kt | internal fun ItemDetails(
 นาฬิกา: มุมสัปดาห์ | wear/src/main/java/app/omnitask/wear/face/WeekActivity.kt | internal fun Week(
+# Klui 26 ธ.ค. "one tap for access the task and calendar", "why not read details when touch the event?" และ "เส้นบนวงเวลา" (แทนป้าย งาน N ที่ Klui ให้เอาออก)
+นาฬิกา: แตะกลางจอหมุนเปิดงานและนัด | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | onTodos = { cover(
+นาฬิกา: แตะนัดเห็นนับถอยหลังและรายละเอียด | wear/src/main/java/app/omnitask/wear/face/EventActivity.kt | ItemBody(row, gone
+นาฬิกา: เส้นเวลาว่างบนวง | wear/src/main/java/app/omnitask/wear/face/Dial.kt | private fun open(canvas
+นาฬิกา: แตะเส้นชมพูเห็นนัดของแฟนและตอบว่าว่างไหม | wear/src/main/java/app/omnitask/wear/face/PartnerActivity.kt | internal fun PartnerDay(
+นาฬิกา: มือถือรับคำตอบเรื่องแฟน | app/src/main/java/app/omnitask/notify/WatchListener.kt | AnswersFromWatch.received(
+นาฬิกา: มือถือส่งเวลาว่าง | app/src/main/java/app/omnitask/notify/DialToWatch.kt | open = open(context

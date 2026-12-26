@@ -39,9 +39,6 @@ object Dial {
     /** A reminder's blue, an Omni task with a time, until another colour is picked on the phone. */
     const val TASK = app.omnitask.model.WatchDial.TASK
 
-    /** The count of tasks without a time, until a colour is picked for tasks. */
-    const val TODO = 0xFF0F6FA3.toInt()
-
     private const val C = SIZE / 2
     private const val OUT = 214f
     private const val BAND = 186f
@@ -51,6 +48,15 @@ object Dial {
     private const val FINGER_ROOM = 20L
     private const val RED = 0xFFFF1F4B.toInt()
     private const val NAME = 22f
+    /** The phone's colours for free time and for the time the partner is free too. */
+    private const val FREE = 0xFF7FAE93.toInt()
+    private const val BOTH = 0xFFE29BB0.toInt()
+    private const val BUSY = 0xFFC65F86.toInt()
+
+    /** Where the partner's line is, and how far out a tap is one on it whatever is drawn there. */
+    private const val PARTNER = 92f
+    private const val PARTNER_ROOM = 112f
+
     private const val GREY = 0xFF5C5C5C.toInt()
 
     /** The longest name on a line that still leaves some of the line to see. */
@@ -59,9 +65,6 @@ object Dial {
     /** With tabs of all-day events outside the rim, the rest of the dial makes room for them. */
     private const val WITH_TABS = .957f
     private const val MOST_TABS = 12
-
-    /** From here out a tap on the count of tasks is one on it: the tab alone is thinner than a finger. */
-    private const val TAB_ROOM = 180f
 
     private val regular = Typeface.DEFAULT
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -113,7 +116,7 @@ object Dial {
         fun covers(r: Float) = lane == null || (r >= 145.5f) == (lane == 0)
     }
 
-    private class Scene(book: DialBook?, val shown: Long, now: Long) {
+    private class Scene(book: DialBook?, val shown: Long) {
         val from = shown - BACK
         val end = shown + AHEAD
         val slices: List<Slice>
@@ -126,8 +129,6 @@ object Dial {
         val next: Event?
         val tabs: List<WholeDay>
 
-        /** Tasks left today that have no time, for the tab after the others; only while today is looked at, as they are for now. */
-        val left: Int
         val scale: Float
 
         init {
@@ -140,9 +141,8 @@ object Dial {
             lines = seen.filter { it.isLine && middle(it) in from + 13..end - 16 }
             next = book?.events?.firstOrNull { it.start > shown && !it.task }
             val day = Math.floorDiv(shown, 1440L)
-            left = if (day == Math.floorDiv(now, 1440L)) book?.left(now) ?: 0 else 0
-            tabs = book?.wholeDays.orEmpty().filter { day in it.first..it.last }.let { if (left > 0) it.take(MOST_TABS - 1) else it.take(MOST_TABS) }
-            scale = if (tabs.isEmpty() && left == 0) 1f else WITH_TABS
+            tabs = book?.wholeDays.orEmpty().filter { day in it.first..it.last }.take(MOST_TABS)
+            scale = if (tabs.isEmpty()) 1f else WITH_TABS
         }
 
         /** The [events] as slices, each in the first lane it fits, and those that fit in none. */
@@ -167,8 +167,8 @@ object Dial {
     private fun middle(e: Event) = (e.start + e.end) / 2
 
     /** What is drawn at [deg] (clockwise from the top) and [distance] from the middle on a dial showing [shown]. A line or a thin slice gets some room for the finger. */
-    fun at(deg: Double, distance: Float, shown: Long, book: DialBook?, now: Long = shown): Event? {
-        val scene = Scene(book, shown, now)
+    fun at(deg: Double, distance: Float, shown: Long, book: DialBook?): Event? {
+        val scene = Scene(book, shown)
         val r = distance / scene.scale
         val minute = scene.from + Math.floorMod((deg * 2).roundToLong() - scene.from, 720L)
         scene.lines.filter { abs(minute - middle(it)) <= LINE_ROOM }.minByOrNull { abs(minute - middle(it)) }?.let { return it }
@@ -178,14 +178,7 @@ object Dial {
     }
 
     /** How much smaller than usual everything inside the rim is, with [book]'s all-day events of that day outside it. */
-    fun scale(shown: Long, book: DialBook?, now: Long = shown): Float = Scene(book, shown, now).scale
-
-    /** Whether the count of tasks is what is drawn at [deg] and [distance]. */
-    fun onTodo(deg: Double, distance: Float, shown: Long, book: DialBook?, now: Long = shown): Boolean {
-        val scene = Scene(book, shown, now)
-        val from = scene.tabs.size * 30
-        return scene.left > 0 && distance >= TAB_ROOM && mod(deg.toFloat(), 360f).let { it >= from && it < from + 30 }
-    }
+    fun scale(shown: Long, book: DialBook?): Float = Scene(book, shown).scale
 
     // ---- Shapes ----
 
@@ -314,16 +307,18 @@ object Dial {
 
     /** Draws the dial for [shown] when it is [now]; the two are the same on the watch face. Null [book]: the phone has not sent a schedule. */
     fun draw(canvas: Canvas, now: Long, shown: Long, book: DialBook?, look: Look) {
-        val scene = Scene(book?.takeIf { it.knows(shown) }, shown, now)
+        val scene = Scene(book?.takeIf { it.knows(shown) }, shown)
         val turned = shown != now
         canvas.drawCircle(C, C, C, fill(Color.BLACK))
-        tabs(canvas, scene, look.mono, book?.todoTone ?: TODO)
+        tabs(canvas, scene, look.mono)
         canvas.save()
         canvas.scale(scene.scale, scene.scale, C, C)
         canvas.drawCircle(C, C, 194f, fill(0xFF0C0B10.toInt()))
         for (i in 0 until 60) if (i % 5 == 0) canvas.bar(202.5f, 213.5f, i * 6f, Color.WHITE, 4.6f) else canvas.bar(206f, 211.5f, i * 6f, Color.WHITE, 3.4f)
         spokes(canvas, scene)
         if (book != null && book.knows(shown)) free(canvas, scene, turned) else canvas.curved(WAITING, 150f, 0f, 170f, words(NAME, white(.8f)))
+        // Only where the owner looks closer: the face itself stays as it was picked.
+        if (look.hands && book != null && book.knows(shown)) open(canvas, scene, book, now, look.mono)
         for (slice in scene.slices) slice(canvas, scene, slice, look.mono, turned)
         for (event in scene.hidden) more(canvas, scene, event)
         lines(canvas, scene, look.mono)
@@ -358,6 +353,35 @@ object Dial {
         canvas.arc(138f, from + 2, sweep / 2 - 13, color, 11f)
         canvas.arc(138f, mid + 11, sweep / 2 - 12, color, 11f)
         canvas.along(length(gap), if (turned && underBack(mid)) 168f else 138f, mid, words(21f, Color.WHITE))
+    }
+
+    /**
+     * Lines round the middle for the time that is still free, and further out the partner's in it (owner's picks, 2026-12-26:
+     * "เส้นบนวงเวลา", "มีนัดแฟนบนเส้น"): thick when the partner is free too, dashed while that is not known, and thin when not.
+     */
+    private fun open(canvas: Canvas, scene: Scene, book: DialBook, now: Long, mono: Boolean) {
+        fun line(all: List<Stretch>, r: Float, paint: Paint) = all.forEach {
+            val from = max(it.from, max(scene.from, now))
+            val sweep = (min(it.to, scene.end) - from) * .5f - 2
+            if (sweep > 0) canvas.drawArc(box(r), degrees(from) + 1 - 90, sweep, false, paint)
+        }
+        val together = if (mono) Color.WHITE else BOTH
+        line(book.free, 81f, stroke(if (mono) 0xFF8A8A8A.toInt() else FREE, 8f))
+        line(book.both, PARTNER, stroke(together, 8f))
+        line(book.maybe, PARTNER, stroke(together, 8f, floatArrayOf(6f, 5f)))
+        line(book.busy, PARTNER, stroke(if (mono) 0xFFB0B0B0.toInt() else BUSY, 3.5f))
+    }
+
+    /**
+     * The day (since 1970) whose line of the partner's is at [deg] and [distance]. Only the owner's free time has one, so
+     * the finger may land anywhere from the middle out where nothing else is drawn ([at]), and has the line's own width to itself.
+     */
+    fun partner(deg: Double, distance: Float, shown: Long, book: DialBook?, now: Long): Long? {
+        if (book == null || !book.knows(shown)) return null
+        val scene = Scene(book, shown)
+        val minute = scene.from + Math.floorMod((deg * 2).roundToLong() - scene.from, 720L)
+        if (minute < now || listOf(book.both, book.maybe, book.busy).none { all -> all.any { minute >= it.from && minute < it.to } }) return null
+        return if (distance / scene.scale <= PARTNER_ROOM || at(deg, distance, shown, book) == null) Math.floorDiv(minute, 1440L) else null
     }
 
     /** Whether the way back to now would cover what is at [deg]. */
@@ -498,15 +522,11 @@ object Dial {
      * Tabs outside the rim, one for each all-day event of the day looked at, an hour mark wide each, from 12 o'clock on
      * (owner, 2026-12-26). The dark start of a tab is the part of the event that is over.
      */
-    private fun tabs(canvas: Canvas, scene: Scene, mono: Boolean, tone: Int) {
+    private fun tabs(canvas: Canvas, scene: Scene, mono: Boolean) {
         scene.tabs.forEachIndexed { i, e ->
             tab(canvas, i, e.title, if (mono) GREY else e.tone, ((scene.shown - e.first * 1440f) / ((e.last + 1 - e.first) * 1440f)).coerceIn(0f, 1f))
         }
-        // The owner's pick ก, 2026-12-26: how many tasks are left that have no time of their own.
-        if (scene.left > 0) tab(canvas, scene.tabs.size, todo(scene.left), if (mono) GREY else tone, 0f)
     }
-
-    fun todo(left: Int) = "งาน $left"
 
     private fun tab(canvas: Canvas, place: Int, name: String, color: Int, over: Float) {
         val from = place * 30 + .15f

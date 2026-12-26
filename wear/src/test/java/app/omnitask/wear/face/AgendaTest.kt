@@ -22,6 +22,7 @@ import androidx.wear.protolayout.ResourceBuilders.Resources
 import androidx.wear.tiles.renderer.TileRenderer
 import app.omnitask.model.WatchAgenda
 import app.omnitask.model.WatchDial
+import app.omnitask.model.WatchFree
 import app.omnitask.model.WatchTodo
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -145,8 +146,8 @@ class AgendaTest {
         later(200)
         picture(screen, "list")
         val x = screen.width * .6f
-        // The first row, under the title, the button and the head.
-        val y = screen.height * .6f
+        // The first row, under the title and the head.
+        val y = words(screen).first { it.first == "ส่งใบเบิกค่าอบรม" }.second.exactCenterY()
         fun opened() = shadowOf(activity.get()).nextStartedActivity
         hold(screen, x, y, 300)
         assertEquals("a short press opens", "t0", opened()?.getStringExtra(ItemActivity.ID))
@@ -246,13 +247,58 @@ class AgendaTest {
         DialStore.keepAgenda(context, zip(agenda().render()))
         DialStore.tick(context, view().rows.first().todo, true)
         assertEquals(listOf("t0"), done())
-        assertTrue("the count on the rim too", DialStore.todos(context).single().done)
         // The face's message is first, and the list still has the task open.
         DialStore.keep(context, zip(plan.copy(todos = emptyList(), heard = Long.MAX_VALUE - 9).render()))
         assertEquals(listOf("t0"), done())
         DialStore.keepAgenda(context, zip(agenda().let { a -> a.copy(items = a.items.map { if (it.id == "t0") it.copy(doneOn = day) else it }, heard = Long.MAX_VALUE - 9) }.render()))
         assertEquals(listOf("t0"), done())
         assertFalse(view().waiting)
+        // The phone could not write it: the row is open again and says so, and the next tick counts.
+        DialStore.keepAgenda(context, zip(agenda().copy(heard = Long.MAX_VALUE - 8, refused = listOf("t0")).render()))
+        assertEquals(emptyList<String>(), done())
+        assertTrue(view().rows.first { it.item.id == "t0" }.refused)
+        DialStore.tick(context, view().rows.first { it.item.id == "t0" }.todo, true)
+        assertEquals(listOf("t0"), done())
+    }
+
+    @Test fun whatWasTappedOnTheDialHasItsCountdownAndBelowItTheDetails() {
+        val noon = LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val meeting = WatchAgenda.Item("m", "ประชุม", start = noon, end = noon + 3_600_000, lines = listOf(line("ห้อง 2", "สถานที่"), line("เอาแฟ้มสีฟ้าไปด้วย", "รายละเอียด")))
+        DialStore.keepAgenda(context, zip(agenda().let { a -> a.copy(items = a.items + meeting + meeting.copy(id = "n", title = "ว่างเปล่า", lines = emptyList())) }.render()))
+        val event = Event("ประชุม", today * DialBook.DAY + 720, today * DialBook.DAY + 780, 0xFF9A3FC0.toInt(), place = "ห้อง 2")
+        val activity = Robolectric.buildActivity(EventActivity::class.java, EventActivity.of(context, event)).kept().setup()
+        val screen = content(activity.get())
+        later(200)
+        picture(screen, "event")
+        assertTrue("${words(screen)}", words(screen).any { it.first.startsWith("ประชุม, 12:00 - 13:00, ห้อง 2, ") })
+        repeat(3) { move(screen, 225f, 350f, 0f, -250f); send(screen, MotionEvent.ACTION_UP, 225f, 100f); later(1000) }
+        picture(screen, "event-details")
+        val said = words(screen).map { it.first }
+        assertTrue("$said", "เอาแฟ้มสีฟ้าไปด้วย" in said && "กดค้างเพื่อเสร็จ" !in said)
+        // Another one, with nothing written on it, tapped while this one was left open.
+        activity.newIntent(EventActivity.of(context, event.copy(title = "ว่างเปล่า", place = ""))); later(200)
+        picture(screen, "event-bare")
+        assertTrue("${words(screen)}", words(screen).single().first.startsWith("ว่างเปล่า, 12:00 - 13:00, "))
+    }
+
+    @Test fun thePartnersDayAsksAndTellsAndAnAnswerIsATap() {
+        val noon = LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val entries = listOf(WatchFree.Entry("อบรมออนไลน์", ask = true), WatchFree.Entry("ทำงานร้านยา", noon, noon + 5_400_000, "สาขาท่าพระ"))
+        DialStore.keep(context, zip(WatchDial.Plan(today - 7, today + 31, open = listOf(WatchFree.Day(today, entries = entries))).render()))
+        val activity = Robolectric.buildActivity(PartnerActivity::class.java, PartnerActivity.of(context, today.toLong())).kept().setup()
+        val screen = content(activity.get())
+        later(200)
+        picture(screen, "partner")
+        fun at(text: String) = words(screen).firstOrNull { it.first == text }?.second
+        assertNotNull(at("แฟน วันนี้"))
+        val yes = at("ใช่ ไม่ว่าง")!!
+        tap(screen, yes.exactCenterX(), yes.exactCenterY())
+        picture(screen, "partner-answered")
+        val said = words(screen).map { it.first }
+        assertTrue("$said", "ใช่ ไม่ว่าง" !in said && "ทั้งวัน ไม่ว่าง" in said && "12:00 ถึง 13:30" in said && "สาขาท่าพระ" in said)
+        // A day the phone told nothing of.
+        activity.newIntent(PartnerActivity.of(context, today + 1L)); later(200)
+        assertNotNull(at("ไม่มีนัดในปฏิทินของแฟน"))
     }
 
     private fun texts(view: View): List<TextView> = if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) } else listOfNotNull(view as? TextView)
