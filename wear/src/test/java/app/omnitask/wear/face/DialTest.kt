@@ -79,7 +79,10 @@ class DialTest {
 
     private fun save(name: String, now: Long, book: DialBook?, shown: Long = now, look: Dial.Look = Dial.Look(battery = 64)) {
         val bitmap = drawn(now, shown, book, look)
-        File("build/dial").apply { mkdirs() }.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // The second place is where the build keeps pictures to look at, as AgendaTest does.
+        for ((folder, file) in listOf("build/dial" to name, "../app/build/widget-shots" to "watch-dial-$name")) {
+            File(folder).apply { mkdirs() }.resolve("$file.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     private fun lines(vararg of: Pair<Int, Int>) = of.map { (a, b) -> Stretch(at(0, a), at(0, b)) }
