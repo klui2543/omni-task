@@ -124,6 +124,22 @@ class DriveRoutingTest {
         check(drive.text(omni, "Omni note.md") == before) { drive.text(omni, "Omni note.md")!! }
         check(rows().none { it.done || it.refused }) { rows().toString() }
         check(RecurHistory.all(context)["กินยา"].isNullOrEmpty())
+        // Ticked yesterday with the phone out of reach: yesterday's round, and today's stays to do.
+        val yesterday = LocalDate.fromEpochDays(day.toEpochDays() - 1)
+        note.text = "- [ ] กินยา 🔁 every day 📅 $yesterday\n- [ ] ส่ง 📅 $yesterday\n"
+        note.version++
+        val late = app.omnitask.model.WatchTodo.list(read(), emptyList(), yesterday, day).filter { t -> t.runs.any { it.first == yesterday.toEpochDays() } }
+        val at = app.omnitask.notify.TicksFromWatch.kept(context).heard
+        app.omnitask.notify.TicksFromWatch.keep(context, app.omnitask.model.WatchTodo.render(late.distinctBy { it.title }.mapIndexed { i, t -> app.omnitask.model.WatchTodo.Tick(t.id, true, at + 1 + i, t.title, yesterday.toEpochDays(), 0) }))
+        app.omnitask.notify.TicksFromWatch.work(context, read)
+        check(drive.text(omni, "Omni note.md") == "- [ ] กินยา 🔁 every day 📅 $day\n- [x] ส่ง 📅 $yesterday ✅ $yesterday\n") { drive.text(omni, "Omni note.md")!! }
+        // Notes that cannot be read: the tick waits, and nothing is redrawn to come back at once.
+        val waiting = app.omnitask.notify.TicksFromWatch.kept(context).heard
+        app.omnitask.notify.TicksFromWatch.keep(context, app.omnitask.model.WatchTodo.render(listOf(app.omnitask.model.WatchTodo.Tick("x", true, waiting + 9, "x", day.toEpochDays(), 0))))
+        var reads = 0
+        app.omnitask.notify.TicksFromWatch.work(context) { reads++; error("no notes") }
+        check(reads == 1 && app.omnitask.notify.TicksFromWatch.kept(context).heard == waiting)
+        app.omnitask.notify.TicksFromWatch.keep(context, null)
     }
 
     @Test

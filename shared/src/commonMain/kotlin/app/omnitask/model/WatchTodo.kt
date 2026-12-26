@@ -48,13 +48,13 @@ object WatchTodo {
         val recurring: Boolean = false, val event: String? = null,
     )
 
-    /** What the phone keeps: the last tick it [heard], what it wrote today, and the ticks of the last batch it could not write. */
+    /** What the phone keeps: the last tick it [heard], what it wrote lately, and the ticks of the last batch it could not write, which are news only on the day [refusedOn]. */
     @Serializable
-    data class Kept(val heard: Long = 0, val written: List<Written> = emptyList(), val refused: List<String> = emptyList()) {
+    data class Kept(val heard: Long = 0, val written: List<Written> = emptyList(), val refused: List<String> = emptyList(), val refusedOn: Int = 0) {
         fun render(): String = json.encodeToString(this)
 
         /** Without what was written before the day before [today]; a tick taken back late in the evening may come after midnight. */
-        fun since(today: Int): Kept = copy(written = written.filter { it.day >= today - 1 })
+        fun since(today: Int): Kept = copy(written = written.filter { it.day >= today - 1 }, refused = if (refusedOn == today) refused else emptyList())
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -66,17 +66,13 @@ object WatchTodo {
 
     /**
      * Each of [tasks] by a name that lasts while its line does. The line itself is what a tick must find again, so a line
-     * edited since has another name. The same line twice gets a number, past those in [taken]: a line ticked today keeps its
-     * name for taking it back.
+     * edited since has another name. One of several alike, those [written] counted, goes by its place in the note as well: were
+     * another of them ticked on the phone meanwhile, a tick must find none rather than the wrong one.
      */
-    fun named(tasks: List<Task>, taken: Collection<String>): Map<String, Task> {
-        val out = LinkedHashMap<String, Task>()
-        val gone = taken.toSet()
-        tasks.forEach { t ->
-            val name = hash("${t.filePath}\n${t.raw}\n${t.todayCopy}")
-            out[generateSequence(0) { it + 1 }.map { if (it == 0) name else "$name:$it" }.first { it !in out && it !in gone }] = t
-        }
-        return out
+    fun named(tasks: List<Task>, written: List<Written>): Map<String, Task> {
+        val names = tasks.map { hash("${it.filePath}\n${it.raw}\n${it.todayCopy}") }
+        val alike = (names + written.map { it.id.substringBefore('@') }).groupingBy { it }.eachCount()
+        return names.zip(tasks).associate { (name, t) -> (if (alike.getValue(name) > 1) "$name@${t.lineIndex}" else name) to t }
     }
 
     /** Those of [written] whose line is still as it was left. One opened again or put away on the phone since is no longer ours to take back. */
@@ -98,7 +94,7 @@ object WatchTodo {
      */
     fun list(tasks: List<Task>, all: List<Written>, today: LocalDate, until: LocalDate): List<Todo> {
         val written = standing(all, tasks)
-        val names = named(tasks, written.map { it.id })
+        val names = named(tasks, written)
         // By name, not by task: the same line twice is two tasks.
         val dated = names.filterValues { t -> t.isOpen && listOfNotNull(t.due, t.scheduled).any { it < until } }
         val runs = HashMap<String, MutableList<Run>>()
@@ -143,20 +139,24 @@ object WatchTodo {
      * made anew from [read] each time, as each tick changes a note. [read] throws when the notes cannot be read, and what is
      * left then waits.
      */
-    fun hear(kept: Kept, ticks: List<Tick>, read: () -> List<Task>, write: (Task, Tick) -> Written?, takeBack: (Written) -> Boolean, keep: (Kept) -> Unit): Kept {
+    fun hear(kept: Kept, ticks: List<Tick>, today: Int, read: () -> List<Task>, write: (Task, Tick) -> Written?, takeBack: (Written) -> Boolean, keep: (Kept) -> Unit): Kept {
         var now = kept
         val news = ticks.filter { it.at > kept.heard }.sortedBy { it.at }
-        if (news.isNotEmpty()) now = now.copy(refused = emptyList())
+        if (news.isNotEmpty()) now = now.copy(refused = emptyList(), refusedOn = today)
         news.forEach { tick ->
             val tasks = read()
+            val once = now.written.firstOrNull { it.id == tick.id }
             now = now.copy(written = standing(now.written, tasks))
             val before = now.written.firstOrNull { it.id == tick.id }
             now = when {
+                // Its line was changed on the phone since, and not to open it again.
+                !tick.done && before == null && once != null && tasks.none { it.isOpen && it.filePath == once.filePath && it.raw == once.before.firstOrNull() } ->
+                    now.copy(refused = now.refused + tick.id)
                 // Already as asked.
                 tick.done == (before != null) -> now
                 before != null -> if (takeBack(before)) now.copy(written = now.written - before) else now.copy(refused = now.refused + tick.id)
                 else -> {
-                    val task = named(tasks, now.written.map { it.id })[tick.id]
+                    val task = named(tasks, now.written)[tick.id]
                     val done = task?.takeIf { it.isOpen }?.let { write(it, tick) }
                     if (done == null) now.copy(refused = now.refused + tick.id) else now.copy(written = now.written + done)
                 }

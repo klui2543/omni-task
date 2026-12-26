@@ -67,7 +67,7 @@ class WatchTodoTest {
         fun plan() = plan(tasks(), kept.written, kept.heard).copy(refused = kept.refused)
         fun hear(ticks: List<WatchTodo.Tick>) {
             WatchTodo.hear(
-                kept, ticks, ::tasks,
+                kept, ticks, day, ::tasks,
                 write = { t, tick ->
                     if (fails) null else {
                         writes++
@@ -129,6 +129,34 @@ class WatchTodoTest {
         assertEquals(1, n.kept.refused.size)
     }
 
+    @Test fun aTickNeverGoesToATwin() {
+        val n = Note("ก", "ข", "ก")
+        val ticks = WatchTodo.ticked(n.plan(), emptyList(), WatchTodo.rows(n.plan(), emptyList(), day).first { it.id.endsWith("@0") }, true, day, 100)
+        // The same one, ticked on the phone before that.
+        n.lines[0] = "- [x] ก"
+        n.hear(ticks)
+        assertEquals(listOf("- [x] ก", "- [ ] ข", "- [ ] ก"), n.lines)
+        assertEquals(1, n.kept.refused.size)
+    }
+
+    @Test fun twoTwinsTickedAwayFromThePhoneAreBothWritten() {
+        val n = Note("ก", "ก")
+        val p = n.plan()
+        val ticks = WatchTodo.rows(p, emptyList(), day).fold(emptyList<WatchTodo.Tick>()) { all, r -> WatchTodo.ticked(p, all, r, true, day, 100) }
+        n.hear(ticks)
+        assertTrue(n.lines.all { it == "- [x] ก" })
+    }
+
+    @Test fun aTakeBackThatCannotBeIsSaidOnThatDayOnly() {
+        val n = Note("ก")
+        n.hear(WatchTodo.ticked(n.plan(), emptyList(), row(n, "ก", false), true, day, 100))
+        val back = WatchTodo.ticked(n.plan(), emptyList(), row(n, "ก", true), false, day, 200)
+        n.lines[0] = "- [x] ก แก้แล้ว"
+        n.hear(back)
+        assertEquals(1, n.kept.since(day).refused.size)
+        assertEquals(emptyList(), n.kept.since(day + 1).refused)
+    }
+
     @Test fun oneOpenedAgainOnThePhoneIsOpenOnTheWatch() {
         val n = Note("ก")
         n.hear(WatchTodo.ticked(n.plan(), emptyList(), row(n, "ก", false), true, day, 100))
@@ -141,7 +169,7 @@ class WatchTodoTest {
     @Test fun notesThatCannotBeReadLeaveTheTickWaiting() {
         val n = Note("ก")
         val ticks = WatchTodo.ticked(n.plan(), emptyList(), row(n, "ก", false), true, day, 100)
-        assertFailsWith<IllegalStateException> { WatchTodo.hear(n.kept, ticks, { error("no notes") }, { _, _ -> null }, { false }) { n.kept = it } }
+        assertFailsWith<IllegalStateException> { WatchTodo.hear(n.kept, ticks, day, { error("no notes") }, { _, _ -> null }, { false }) { n.kept = it } }
         assertEquals(0L, n.kept.heard)
     }
 

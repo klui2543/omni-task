@@ -68,13 +68,21 @@ object DialStore {
         prefs(context).edit().putString(TICKS, WatchTodo.render(ticks)).commit()
         read = null
         changes.value++
-        // One item holds them all, as writing it replaces what is still on its way.
-        runCatching {
-            val request = PutDataMapRequest.create(WatchTodo.TO_PHONE).apply { dataMap.putString(WatchTodo.KEY, WatchTodo.render(ticks)) }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the tick did not go to the phone", it) }
-        }.onFailure { Log.w(TAG, "this watch cannot reach the phone", it) }
+        tell(context, ticks)
         DialPicture.hurry()
         redraw(context)
+    }
+
+    // One item holds them all, as writing it replaces what is still on its way.
+    private fun tell(context: Context, ticks: List<WatchTodo.Tick>) {
+        runCatching {
+            val request = PutDataMapRequest.create(WatchTodo.TO_PHONE).apply {
+                dataMap.putString(WatchTodo.KEY, WatchTodo.render(ticks))
+                // The phone is not woken by an item that is the same as before.
+                if (ticks.isNotEmpty()) dataMap.putLong("sent", System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+            Wearable.getDataClient(context).putDataItem(request).addOnFailureListener { Log.w(TAG, "the tick did not go to the phone", it) }
+        }.onFailure { Log.w(TAG, "this watch cannot reach the phone", it) }
     }
 
     private fun plan(bytes: ByteArray): WatchDial.Plan? = WatchDial.parse(GZIPInputStream(bytes.inputStream()).use { it.readBytes() }.decodeToString())
@@ -101,7 +109,13 @@ object DialStore {
         }
         read = null
         // Those the phone has heard of are in what it sent.
-        read(context).plan?.let { prefs(context).edit().putString(TICKS, WatchTodo.render(WatchTodo.unheard(it, ticks(context)))).commit() }
+        val before = ticks(context)
+        val left = read(context).plan?.let { WatchTodo.unheard(it, before) }
+        if (left != null && before.isNotEmpty()) {
+            prefs(context).edit().putString(TICKS, WatchTodo.render(left)).commit()
+            // Those it has not are sent again, in case they went astray, and with none left it forgets the old ones.
+            tell(context, left)
+        }
         changes.value++
     }
 

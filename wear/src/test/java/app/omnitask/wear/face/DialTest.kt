@@ -467,12 +467,17 @@ class DialTest {
         val y = view.height * .42f
         fun done() = DialStore.todos(context).map { it.done }
         // Compose counts a held finger on the real clock, not on the test's.
-        fun wait(ms: Long) = repeat((ms / 20).toInt()) { Thread.sleep(20); later(20) }
+        fun wait(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { Thread.sleep(10); later(10) } }
         fun move(from: Float, by: Float) {
             for (i in 1..6) { send(view, MotionEvent.ACTION_MOVE, x, from + by * i / 6); later(16) }
         }
         // Let go too soon, or dragged away, it is not a tick.
-        send(view, MotionEvent.ACTION_DOWN, x, y); wait(500); send(view, MotionEvent.ACTION_UP, x, y); wait(700)
+        send(view, MotionEvent.ACTION_DOWN, x, y); wait(200); send(view, MotionEvent.ACTION_UP, x, y); wait(1100)
+        assertEquals(0, done().count { it })
+        // A slow slide to the side is on its way back, not a hold.
+        send(view, MotionEvent.ACTION_DOWN, x, y)
+        for (i in 1..6) { send(view, MotionEvent.ACTION_MOVE, x + i * 10, y); later(16) }
+        wait(1200); send(view, MotionEvent.ACTION_UP, x + 60, y); later(300)
         assertEquals(0, done().count { it })
         send(view, MotionEvent.ACTION_DOWN, x, y); later(50); move(y, -60f); wait(1200); send(view, MotionEvent.ACTION_UP, x, y - 60); later(300)
         assertEquals(0, done().count { it })

@@ -14,7 +14,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.semantics.onClick
@@ -127,16 +128,15 @@ private fun TodoRow(row: WatchTodo.Row, onTick: (Boolean) -> Unit) {
             .drawBehind { drawRect(Filling, size = Size(size.width * full.value, size.height)) }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val down = awaitFirstDown()
                     val done = now.done
                     if (done) {
-                        // A scroll or a swipe back takes the finger away and gives null.
-                        if (waitForUpOrCancellation() != null) tick(false)
+                        if (liftedInPlace(down)) tick(false)
                         return@awaitEachGesture
                     }
                     held = true
                     try {
-                        withTimeout(WatchTodo.HOLD_MS) { waitForUpOrCancellation() }
+                        withTimeout(WatchTodo.HOLD_MS) { liftedInPlace(down) }
                     } catch (_: PointerEventTimeoutCancellationException) {
                         tick(true)
                     } finally {
@@ -161,6 +161,15 @@ private fun TodoRow(row: WatchTodo.Row, onTick: (Boolean) -> Unit) {
             else -> tr("วันนี้", "Today") to W.muted
         }
         BasicText(note, style = TextStyle(color = color, fontSize = 11.sp))
+    }
+}
+
+/** Waits for the finger to lift. False once it scrolls, or goes any way further than a resting finger does, as in a swipe back. */
+private suspend fun AwaitPointerEventScope.liftedInPlace(down: PointerInputChange): Boolean {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return false
+        if (change.isConsumed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) return false
+        if (!change.pressed) return true
     }
 }
 

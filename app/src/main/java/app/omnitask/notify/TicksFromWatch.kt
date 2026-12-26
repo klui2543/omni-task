@@ -9,6 +9,7 @@ import app.omnitask.data.TaskLine
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Behavior
 import app.omnitask.model.Task
+import app.omnitask.model.WatchDial
 import app.omnitask.model.WatchTodo
 import app.omnitask.time.*
 import app.omnitask.widget.OmniWidgets
@@ -51,13 +52,15 @@ object TicksFromWatch {
         val repo = VaultRepository(context)
         runCatching {
             WatchTodo.hear(
-                kept, ticks,
+                kept, ticks, LocalDate.now().toEpochDays(),
                 read = read,
                 write = { task, tick -> attempt("tick") { write(context, repo, task, tick) } },
                 takeBack = { attempt("undo") { takeBack(context, repo, it) } != null },
                 keep = { prefs(context).edit().putString(KEPT, it.render()).commit() },
             )
         }.onFailure { Log.w(TAG, "the notes could not be read; the ticks wait", it) }
+        // Nothing done, nothing to redraw; the redrawing sends a schedule, which would come straight back here.
+        if (kept(context).heard == kept.heard) return
         runCatching { Scheduler.reschedule(context, Scheduler.loadVaultTasks(context)) }.onFailure { Log.w(TAG, "the alarms were not set again", it) }
         runBlocking { runCatching { OmniWidgets.refresh(context) }.onFailure { Log.w(TAG, "the widgets were not redrawn", it) } }
     }
@@ -66,15 +69,17 @@ object TicksFromWatch {
         runCatching(act).onFailure { Log.w(TAG, "the $what was not written", it) }.getOrNull()
 
     private fun write(context: Context, repo: VaultRepository, task: Task, tick: WatchTodo.Tick): WatchTodo.Written? {
-        val today = LocalDate.now()
+        // The day it was ticked, however late it comes; a watch whose clock is far off has no say in it.
+        val now = LocalDateTime.now()
+        val day = LocalDate.fromEpochDays(tick.day).takeIf { it <= now.date && it >= now.date.minusDays(WatchDial.DAYS_AHEAD.toLong()) } ?: now.date
         var change: VaultRepository.BlockChange? = null
-        if (task.recurrence != null) repo.completeRecurring(task, today) { change = it }
-        else change = repo.rewriteLineRecorded(task) { TaskLine.setDone(it, true, today) }
+        if (task.recurrence != null) repo.completeRecurring(task, day) { change = it }
+        else change = repo.rewriteLineRecorded(task) { TaskLine.setDone(it, true, day) }
         val done = change ?: return null
-        val event = Behavior.of(Behavior.DONE, task, LocalDateTime.now(), BehaviorLog.SRC)
+        val event = Behavior.of(Behavior.DONE, task, if (day == now.date) now else day.atTime(23, 59), BehaviorLog.SRC)
         BehaviorLog.record(context, event)
         return WatchTodo.Written(
-            tick.id, task.title, today.toEpochDays(), tick.late, done.fileUri, done.filePath, done.index, done.before, done.after,
+            tick.id, task.title, day.toEpochDays(), tick.late, done.fileUri, done.filePath, done.index, done.before, done.after,
             recurring = task.recurrence != null, event = event.id,
         )
     }
