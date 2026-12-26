@@ -102,8 +102,28 @@ class DialTest {
         save("none", at(0, 625), null)
         save("free", at(0, 625), known, at(0, 625), turning)
         save("free-mono", at(0, 625), known, at(0, 625), turning.copy(mono = true))
-        assertTrue("the face stays as it was picked", drawn(at(0, 625), at(0, 625), known, Dial.Look()).sameAs(drawn(at(0, 625), at(0, 625), week, Dial.Look())))
-        assertFalse(drawn(at(0, 625), at(0, 625), known, turning).sameAs(drawn(at(0, 625), at(0, 625), week, turning)))
+        save("face-free", at(0, 625), known)
+        save("face-free-mono", at(0, 625), known, look = Dial.Look(mono = true, battery = 64))
+        // The night before a late shift: free until midnight, while the next event is further on.
+        save("face-night", at(0, 1293), DialBook(week.from, week.until, listOf(event(1, "เวรดึก", 150, 510, blue)), emptyList(), lines(1080 to 1440), lines(1080 to 1440)))
+    }
+
+    @Test fun theFaceHasTheSameLinesAsTheDialThatTurns() {
+        val now = at(0, 625)
+        // Where each kind of line is, away from the hands: free, perhaps with the partner, with the partner, and the partner busy.
+        for (look in listOf(Dial.Look(), Dial.Look(mono = true))) {
+            val face = drawn(now, now, known, look)
+            val turns = drawn(now, now, known, look.copy(hands = true))
+            val without = drawn(now, now, week, look)
+            for ((minute, r) in listOf(960 to 81f, 1020 to 92f, 1200 to 92f, 810 to 92f)) {
+                val a = Math.toRadians(minute * .5 - 90)
+                // With an all-day event the dial is drawn a little smaller.
+                val x = (225 + r * .957 * cos(a)).toInt()
+                val y = (225 + r * .957 * sin(a)).toInt()
+                assertEquals("$minute at $r", turns.getPixel(x, y), face.getPixel(x, y))
+                assertNotEquals("$minute at $r", without.getPixel(x, y), face.getPixel(x, y))
+            }
+        }
     }
 
     @Test fun drawsAFullerDayThanTheMock() {
@@ -531,9 +551,9 @@ class DialTest {
     }
 
     @Test fun aPictureFitsTheMessageToTheFace() {
-        val one = DialPicture.picture(at(0, 625), week, Dial.Look())
+        val one = DialPicture.picture(at(0, 625), known, Dial.Look())
         // A busy day still has an hour and a half of pictures in one answer, for a watch that is asleep and does not ask.
         assertTrue("${one.size} bytes", one.size * 18 < DialPicture.ROOM)
-        assertNotEquals(one.toList(), DialPicture.picture(at(0, 625), week, Dial.Look(mono = true)).toList())
+        assertNotEquals(one.toList(), DialPicture.picture(at(0, 625), known, Dial.Look(mono = true)).toList())
     }
 }

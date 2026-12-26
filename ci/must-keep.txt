@@ -156,6 +156,7 @@
 นาฬิกา: แตะกลางจอหมุนเปิดงานและนัด | wear/src/main/java/app/omnitask/wear/face/DialActivity.kt | onTodos = { cover(
 นาฬิกา: แตะนัดเห็นนับถอยหลังและรายละเอียด | wear/src/main/java/app/omnitask/wear/face/EventActivity.kt | ItemBody(row, gone
 นาฬิกา: เส้นเวลาว่างบนวง | wear/src/main/java/app/omnitask/wear/face/Dial.kt | private fun open(canvas
+นาฬิกา: เส้นเวลาว่างบนหน้าปัดปกติด้วย (Klui 27 ธ.ค. "ผ่าน เก็บเส้นเทา") | wear/src/main/java/app/omnitask/wear/face/Dial.kt | if (book != null && book.knows(shown)) open(canvas
 นาฬิกา: แตะเส้นชมพูเห็นนัดของแฟนและตอบว่าว่างไหม | wear/src/main/java/app/omnitask/wear/face/PartnerActivity.kt | internal fun PartnerDay(
 นาฬิกา: มือถือรับคำตอบเรื่องแฟน | app/src/main/java/app/omnitask/notify/WatchListener.kt | AnswersFromWatch.received(
 นาฬิกา: มือถือส่งเวลาว่าง | app/src/main/java/app/omnitask/notify/DialToWatch.kt | open = open(context

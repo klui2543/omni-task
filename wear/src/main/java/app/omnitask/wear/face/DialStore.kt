@@ -70,6 +70,8 @@ object DialStore {
         prefs(context).edit().putString(ANSWERS, WatchFree.render(answers)).commit()
         read = null
         changes.value++
+        DialPicture.hurry()
+        redraw(context)
         tellAnswers(context, answers)
     }
 

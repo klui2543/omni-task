@@ -317,8 +317,7 @@ object Dial {
         for (i in 0 until 60) if (i % 5 == 0) canvas.bar(202.5f, 213.5f, i * 6f, Color.WHITE, 4.6f) else canvas.bar(206f, 211.5f, i * 6f, Color.WHITE, 3.4f)
         spokes(canvas, scene)
         if (book != null && book.knows(shown)) free(canvas, scene, turned) else canvas.curved(WAITING, 150f, 0f, 170f, words(NAME, white(.8f)))
-        // Only where the owner looks closer: the face itself stays as it was picked.
-        if (look.hands && book != null && book.knows(shown)) open(canvas, scene, book, now, look.mono)
+        if (book != null && book.knows(shown)) open(canvas, scene, book, now, look.mono)
         for (slice in scene.slices) slice(canvas, scene, slice, look.mono, turned)
         for (event in scene.hidden) more(canvas, scene, event)
         lines(canvas, scene, look.mono)
@@ -357,7 +356,7 @@ object Dial {
 
     /**
      * Lines round the middle for the time that is still free, and further out the partner's in it (owner's picks, 2026-12-26:
-     * "เส้นบนวงเวลา", "มีนัดแฟนบนเส้น"): thick when the partner is free too, dashed while that is not known, and thin when not.
+     * "เส้นบนวงเวลา", "มีนัดแฟนบนเส้น", and on the face itself too, 2026-12-27): thick when the partner is free too, dashed while that is not known, and thin when not.
      */
     private fun open(canvas: Canvas, scene: Scene, book: DialBook, now: Long, mono: Boolean) {
         fun line(all: List<Stretch>, r: Float, paint: Paint) = all.forEach {
