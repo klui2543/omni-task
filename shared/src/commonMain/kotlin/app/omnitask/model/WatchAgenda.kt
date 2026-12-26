@@ -154,7 +154,8 @@ object WatchAgenda {
             val was = block.firstOrNull()?.let { t -> item(w.id, t, today, block.filter { it.isSubtask }.groupBy { it.parent!! }, block.associateBy { it.key }, tasks, kinds) }
             // Today's round of a repeating task whose earlier one is still open has that one's line, but was due today.
             val stood = was?.takeIf { (it.lateOn(w.day) ?: 0) == w.late } ?: (was ?: Item(w.id, w.title, task = true)).copy(due = w.day - w.late, plan = null, on = was?.on?.let { w.day - w.late })
-            stood.copy(title = w.title.take(TITLE), doneOn = w.day)
+            val due = stood.due?.takeIf { it != was?.due }?.let { line(tr("ครบกำหนด", "Due"), Countdown.day(LocalDate.fromEpochDays(it))) }
+            stood.copy(lines = stood.lines.map { if (due != null && it.label == due.label) due else it }, title = w.title.take(TITLE), doneOn = w.day)
         }
         return open + done
     }
@@ -170,8 +171,8 @@ object WatchAgenda {
     private fun line(label: String, text: String?): Line? = text?.trim()?.takeIf { it.isNotEmpty() }?.let { Line(label, it) }
 
     private fun lines(t: Task, steps: Map<String, List<Task>>, byKey: Map<String, Task>, all: List<Task>, custom: List<CustomKind>): List<Line> {
-        fun under(key: String, deep: Int): List<String> = steps[key].orEmpty().filter { it.status != Status.CANCELLED }.sortedBy { it.lineIndex }
-            .flatMap { s -> listOf("  ".repeat(deep) + (if (s.status == Status.DONE) "✓ " else "○ ") + s.title.trim() + stepDay(s)) + under(s.key, deep + 1) }
+        fun under(key: String, deep: Int): List<String> = steps[key].orEmpty().sortedBy { it.lineIndex }
+            .flatMap { s -> listOf("  ".repeat(deep) + (when (s.status) { Status.DONE -> "✓ "; Status.CANCELLED -> "✕ "; else -> "○ " }) + s.title.trim() + stepDay(s)) + under(s.key, deep + 1) }
         val folder = Folders.of(t)
         val kinds = TaskKind.kindTags(t)
         val own = CustomKind.of(t, custom)
@@ -183,7 +184,7 @@ object WatchAgenda {
             line(tr("เตือน", "Reminder"), t.reminderTime?.let { clock(it.hour * 60 + it.minute) }), line(tr("วนซ้ำ", "Repeat"), t.recurrence?.let(Recurrence::describe)),
             line(tr("ความสำคัญ", "Priority"), t.priority.takeIf { it != Priority.NONE }?.label), line(tr("สถานะ", "Status"), if (t.status == Status.IN_PROGRESS) tr("กำลังทำ", "Under way") else null),
             line(tr("ประเภท", "Type"), own?.label ?: TaskKind.of(t).takeIf { it != TaskKind.NORMAL }?.label), line(tr("โฟลเดอร์", "Folder"), folder), line(tr("โปรเจกต์", "Project"), Projects.projectOf(t)), line(tr("ป้าย", "Labels"), labels.joinToString(" ") { "#$it" }),
-            line(tr("ทำไมยังค้าง", "Why still open"), StuckLog.entries(t).joinToString("\n") { Countdown.day(it.day) + " " + it.reason }),
+            line(tr("ทำไมยังค้าง", "Why still open"), StuckLog.entries(t).joinToString("\n") { Countdown.day(it.day) + " " + it.reason.ifEmpty { tr("(ไม่ได้เขียนเหตุผล)", "(no reason written)") } }),
             line(tr("โน้ตที่เกี่ยวข้อง", "Linked notes"), t.links.joinToString("\n") { it.substringAfterLast('/') }),
             line(tr("รูปแนบ", "Images"), t.attachments.size.takeIf { it > 0 }?.let { tr("$it รูป ดูบนมือถือ", if (it == 1) "1, on the phone" else "$it, on the phone") }),
             line(tr("วันที่สร้าง", "Created"), t.created?.let(Countdown::day)),

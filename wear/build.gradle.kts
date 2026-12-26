@@ -50,7 +50,11 @@ android {
     // The watch reads the face out of the app as a file.
     androidResources { noCompress += "apk" }
 
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // The build's log says why a test failed, as the phone's does.
+        unitTests.all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    }
 
     buildFeatures {
         compose = true

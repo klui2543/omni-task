@@ -173,9 +173,10 @@ class WatchAgendaTest {
         // Yesterday's round is still open; the line is that one's, and the tick was on today's.
         val before = "- [ ] รดน้ำ 🔁 every day 📅 2026-12-25"
         val after = "- [ ] รดน้ำ 🔁 every day 📅 2026-12-27"
-        fun groupOf(late: Int) = view(agenda(after, listOf(WatchTodo.Written("a", "รดน้ำ", day, late, "n", "n.md", 0, listOf(before), listOf(after), recurring = true)))).rows.single { it.done }.group
-        assertEquals(WatchAgenda.Group.TODAY, groupOf(0))
-        assertEquals(WatchAgenda.Group.LATE, groupOf(1))
+        fun ticked(late: Int) = view(agenda(after, listOf(WatchTodo.Written("a", "รดน้ำ", day, late, "n", "n.md", 0, listOf(before), listOf(after), recurring = true)))).rows.single { it.done }
+            .let { r -> r.group to r.item.lines.single { it.label == "ครบกำหนด" }.text }
+        assertEquals(WatchAgenda.Group.TODAY to "ส. 26 ธ.ค.", ticked(0))
+        assertEquals(WatchAgenda.Group.LATE to "ศ. 25 ธ.ค.", ticked(1))
     }
 
     @Test fun whatThePhoneFoldsAwayIsThereToo() {

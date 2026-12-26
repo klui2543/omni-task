@@ -12,6 +12,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.wear.protolayout.LayoutElementBuilders.Layout
 import androidx.wear.protolayout.ResourceBuilders.Resources
 import androidx.wear.tiles.renderer.TileRenderer
@@ -101,22 +105,16 @@ class AgendaTest {
 
     private fun content(activity: Activity) = (activity.findViewById<View>(android.R.id.content) as ViewGroup).getChildAt(0)
 
-    /** Every word on the screen with the middle of its place, as a screen reader finds them. */
+    /** Every word that shows on the screen, with its place there. */
     private fun words(view: View): List<Pair<String, android.graphics.Rect>> {
         val out = ArrayList<Pair<String, android.graphics.Rect>>()
-        fun walk(node: android.view.accessibility.AccessibilityNodeInfo?, provider: android.view.accessibility.AccessibilityNodeProvider) {
-            if (node == null) return
-            val place = android.graphics.Rect().also(node::getBoundsInScreen)
-            listOfNotNull(node.text, node.contentDescription).forEach { out += it.toString() to place }
-            val ids = node.javaClass.getMethod("getChildId", Int::class.java)
-            for (i in 0 until node.childCount) {
-                val id = ids.invoke(node, i) as Long
-                walk(provider.createAccessibilityNodeInfo((id shr 32).toInt()), provider)
-            }
+        fun walk(node: SemanticsNode) {
+            val at = node.boundsInWindow
+            val said = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            if (at.width > 0 && at.height > 0) said.forEach { out += it to android.graphics.Rect(at.left.toInt(), at.top.toInt(), at.right.toInt(), at.bottom.toInt()) }
+            node.children.forEach(::walk)
         }
-        val compose = (view as ViewGroup).getChildAt(0)
-        val provider = compose.accessibilityNodeProvider
-        walk(provider.createAccessibilityNodeInfo(View.NO_ID), provider)
+        walk(((view as ViewGroup).getChildAt(0) as RootForTest).semanticsOwner.unmergedRootSemanticsNode)
         return out
     }
 
@@ -157,7 +155,9 @@ class AgendaTest {
         val screen = content(activity.get())
         later(200)
         picture(screen, "details")
-        val said = words(screen).map { it.first }
+        // Read on the way to the end, as the details are longer than the screen.
+        val said = words(screen).mapTo(HashSet()) { it.first }
+        repeat(6) { move(screen, 225f, 350f, 0f, -150f); send(screen, MotionEvent.ACTION_UP, 225f, 200f); later(1000); words(screen).mapTo(said) { it.first } }
         listOf("ส่งใบเบิกค่าอบรม", "ใช้ใบเสร็จตัวจริง 2 ใบ\nส่งที่ห้องธุรการ ชั้น 3 ก่อนเที่ยง", "ก้าวถัดไป", "ถ่ายสำเนาใบเสร็จ", "○ เช็กยอด\n✓ ขอใบเสร็จ").forEach { assertTrue("$it in $said", it in said) }
         // Another one from the widget while this was left open.
         activity.newIntent(ItemActivity.of(context, "t2")); later(200)

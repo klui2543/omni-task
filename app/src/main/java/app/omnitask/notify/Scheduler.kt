@@ -13,7 +13,9 @@ import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
 import app.omnitask.model.CustomKind
+import app.omnitask.model.OmniList
 import app.omnitask.model.Profile
+import app.omnitask.model.Projects
 import app.omnitask.model.PunchClock
 import app.omnitask.model.RealDay
 import app.omnitask.model.Task
@@ -30,6 +32,7 @@ object Scheduler {
 
     private const val PREFS = "omnitask"
     const val KEY_CUSTOM_KINDS = "customKinds"
+    const val KEY_PROJECT_TAGS = "projectTags"
     private const val KEY_VAULT = "vault"
     private const val KEY_ALARM_IDS = "alarmIds"
     private const val KEY_SETTINGS = "notify."
@@ -110,6 +113,15 @@ object Scheduler {
         // Not one note of the phone's own (the Omni folder may come from Drive): the folder did not answer, rather than being empty.
         val drive = app.omnitask.data.DriveLink.isOn(context)
         check(all.notePaths.any { !drive || !it.startsWith(app.omnitask.data.VaultText.OMNI_DIR + "/") }) { "no notes in the vault" }
+        // The details name each task's project, also when no screen of the app has run to say which tags are projects.
+        Projects.chosen = prefs(context).getStringSet(KEY_PROJECT_TAGS, null)?.toSet()
+        ignoreTags(all.lists, customKinds(context))
+    }
+
+    /** Tells the project logic which tags are lists and kinds of task, and so no projects. */
+    fun ignoreTags(lists: List<OmniList>, kinds: List<CustomKind>) {
+        Projects.ignoredTags = (lists.flatMap { l -> listOf(l.tag) + l.categories } + kinds.map { it.tag }).toSet()
+        Projects.listRoots = lists.map { it.tag }.toSet()
     }
 
     /** The folder the app was pointed at, or null when none is. */

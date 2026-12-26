@@ -48,6 +48,7 @@ import app.omnitask.model.WatchAgenda
 import app.omnitask.model.tr
 import app.omnitask.wear.Label
 import app.omnitask.wear.W
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
 /**
@@ -79,9 +80,14 @@ internal fun Week(view: WatchAgenda.View, onOpen: (WatchAgenda.Row) -> Unit, onH
     LaunchedEffect(pager) {
         // The page it comes to rest on; settledPage is already the new one while the strip still glides.
         snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.collect { rest ->
-            if (rest == null || !dragged) return@collect
-            dragged = false
+            if (rest == null) return@collect
             val (at, from, known) = now
+            if (!dragged) {
+                // The bezel was turned while a swiped strip still glided: the strip goes to the day's own week.
+                if (rest != from) this@LaunchedEffect.launch { pager.animateScrollToPage(from) }
+                return@collect
+            }
+            dragged = false
             picked = (at + (rest - from) * 7).coerceIn(known)
         }
     }
