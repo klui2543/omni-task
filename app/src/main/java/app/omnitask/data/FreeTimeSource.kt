@@ -5,6 +5,7 @@ import android.util.Log
 import app.omnitask.model.DayFill
 import app.omnitask.model.FreeTime
 import app.omnitask.model.Profile
+import app.omnitask.model.RealDay
 import app.omnitask.notify.CalendarEvent
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
@@ -38,22 +39,32 @@ object FreeTimeSource {
     /** The partner's calendar: not known which it is, known but not read, or read into [FreeTime.Day.both]. */
     enum class Partner { NONE, UNREAD, READ }
 
-    /** Reads the calendars and the vault: not on the main thread. [partner]: with the time the partner is free too, for the panel and the widget. */
-    fun load(context: Context, now: LocalDateTime, partner: Boolean = false): Read {
+    /** The calendars, the profile and the watch's sleeps, as the free time is counted from. */
+    internal data class Calendar(val input: DayFill.Input, val facts: RealDay.Facts, val last: LocalDate, val warning: PunchStore.Warning?)
+
+    /** Reads them from [back] or the start of this month, whichever is earlier, to the end of next month ([Calendar.last]); null when the calendars could not be read. */
+    internal fun calendar(context: Context, now: LocalDateTime, back: LocalDate): Calendar? {
         val today = now.date
         val month = LocalDate(today.year, today.monthNumber, 1)
         val last = month.plusMonths(2).minusDays(1)
         // From the start of this month at least: a shift early in it says the month is posted.
-        val from = minOf(month, today.minusDays(BACK_DAYS))
+        val from = minOf(month, back)
         // Two days past the last one: a shift there tells that the days before it are posted.
         val input = Scheduler.readPunch(context, now, (last.toEpochDays() - today.toEpochDays()) + 2L, from, strict = true)
-        if (!input.read) return Read.NoCalendar
+        if (!input.read) return null
         val memory = DayFill.decode(context.getSharedPreferences(DayFillMode.PREFS, Context.MODE_PRIVATE).getString(DayFillMode.MEMORY, null)) ?: DayFill.Memory()
         val inp = DayFill.Input(emptyList(), input.events, profile(context, input.profile), input.facts, now, memory, sleeps = RunLogSync.sleeps(context))
+        return Calendar(inp, input.facts, last, input.warning)
+    }
+
+    /** Reads the calendars and the vault: not on the main thread. [partner]: with the time the partner is free too, for the panel and the widget. */
+    fun load(context: Context, now: LocalDateTime, partner: Boolean = false): Read {
+        val today = now.date
+        val (inp, facts, last, warning) = calendar(context, now, today.minusDays(BACK_DAYS)) ?: return Read.NoCalendar
         val days = FreeTime.days(inp, today, last)
-        val noHolidays = input.warning == PunchStore.Warning.NO_HOLIDAYS
+        val noHolidays = warning == PunchStore.Warning.NO_HOLIDAYS
         if (!partner) return Read.Ok(days, noHolidays)
-        val theirs = input.facts.othersCalendars.filter(CalendarStyles::isPartner).toSet()
+        val theirs = facts.othersCalendars.filter(CalendarStyles::isPartner).toSet()
         if (partnerMissing(context)) return Read.Ok(days, noHolidays, Partner.UNREAD)
         if (theirs.isEmpty()) return Read.Ok(days, noHolidays)
         val events = partnerEvents(context, theirs, today, last) ?: return Read.Ok(days, noHolidays, Partner.UNREAD)

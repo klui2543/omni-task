@@ -130,11 +130,14 @@ object RunLogSync {
     }
 
     /** The watch's sleeps as last read, for the free time view; none while the switch is off or nothing was read. */
-    fun sleeps(context: Context): List<SleepSession> {
+    fun sleeps(context: Context): List<SleepSession> = watchSleeps(context).map { SleepSession(it.start, it.end) }
+
+    /** The same with the minutes awake in them; none in a line kept before those were. */
+    fun watchSleeps(context: Context): List<WatchSleep> {
         val p = prefs(context)
         if (!p.getBoolean(ON, false)) return emptyList()
         return p.getString(SLEEPS, null).orEmpty().lines().mapNotNull { line ->
-            runCatching { line.split(' ').let { (a, b) -> SleepSession(LocalDateTime.parse(a), LocalDateTime.parse(b)) } }.getOrNull()
+            runCatching { line.split(' ').let { WatchSleep(LocalDateTime.parse(it[0]), LocalDateTime.parse(it[1]), it.getOrNull(2)?.toInt() ?: 0) } }.getOrNull()
         }
     }
 
@@ -145,7 +148,7 @@ object RunLogSync {
     /** True when what is kept has changed. */
     private fun keep(context: Context, sleeps: List<WatchSleep>): Boolean {
         val since = LocalDate.now().minusDays(KEPT_DAYS)
-        val text = sleeps.filter { it.end.date >= since }.sortedBy { it.start }.joinToString("\n") { "${it.start} ${it.end}" }
+        val text = sleeps.filter { it.end.date >= since }.sortedBy { it.start }.joinToString("\n") { "${it.start} ${it.end} ${it.awake}" }
         if (text == prefs(context).getString(SLEEPS, "")) return false
         prefs(context).edit().putString(SLEEPS, text).apply()
         sleepsKept++

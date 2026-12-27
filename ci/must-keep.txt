@@ -165,3 +165,6 @@
 นาฬิกา: แตะเส้นชมพูเห็นนัดของแฟนและตอบว่าว่างไหม | wear/src/main/java/app/omnitask/wear/face/PartnerActivity.kt | internal fun PartnerDay(
 นาฬิกา: มือถือรับคำตอบเรื่องแฟน | app/src/main/java/app/omnitask/notify/WatchListener.kt | AnswersFromWatch.received(
 นาฬิกา: มือถือส่งเวลาว่าง | app/src/main/java/app/omnitask/notify/DialToWatch.kt | open = open(context
+# Klui 26 ธ.ค. "when or recommend that I can run or exercise?" (แบบ ข) และ 28 ธ.ค. "Do it"
+ซ้อมครั้งต่อไป: การ์ดบนแผงเวลาว่าง | app/src/main/java/app/omnitask/ui/FreeTimeUi.kt | RunCard(run, now)
+ซ้อมครั้งต่อไป: แผนอ่านจากโน้ต | app/src/main/java/app/omnitask/data/RunAdvice.kt | RunSuggest.parse(numbers, long, today)

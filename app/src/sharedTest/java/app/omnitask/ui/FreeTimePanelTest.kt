@@ -10,7 +10,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.RunAdvice
 import app.omnitask.model.FreeTime
+import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,6 +54,38 @@ class FreeTimePanelTest {
         rule.onNodeWithText("พับ").performScrollTo().performClick()
         rule.waitForIdle()
         assertFalse(shown("สัปดาห์"))
+    }
+
+    private fun showRun(run: RunAdvice.Read?) {
+        open.value = true
+        rule.setContent { OmniTheme { FreeTimeCards(FreeTimeSample.read(), FreeTimeSample.now, true, {}, run = run) } }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theNextSessionIsOnTopOfEveryView() {
+        showRun(FreeTimeSample.run())
+        assertTrue(shown("วิ่งครั้งต่อไป") && shown("วันนี้ 22 ธ.ค. 17:00") && shown("วันลงเวรดึก วิ่งสั้นและเบาพอ"))
+        assertTrue(shown("ศ 25 17:00") && shown("เวท"))
+        assertTrue(shown("สัปดาห์นี้เวรดึก 3 คืน เป้าวิ่ง 2 ครั้ง เวท 1 ครั้ง วิ่งแล้ว 1 ครั้ง"))
+        tap("สัปดาห์")
+        assertTrue(shown("วิ่งครั้งต่อไป"))
+        tap("เดือน")
+        assertTrue(shown("วิ่งครั้งต่อไป"))
+    }
+
+    @Test
+    fun runsNotKnownAndAnOldPlanAreSaid() {
+        showRun(FreeTimeSample.run(runs = null).copy(counting = false, planFrom = LocalDate.parse("2026-12-20")))
+        assertFalse(shown("วิ่งแล้ว 0"))
+        assertTrue(shown("ยังไม่ได้เปิดบันทึกการวิ่งจากนาฬิกา") && shown("ใช้แผนที่อ่านไว้เมื่อ 20 ธ.ค."))
+    }
+
+    @Test
+    fun withoutAPlanNothingIsSuggested() {
+        showRun(RunAdvice.Read.NoPlan)
+        assertTrue(shown("อ่านแผนวิ่งไม่ได้") && shown("17:00 ถึง 24:00"))
+        assertFalse(shown("ครั้งต่อไป"))
     }
 
     @Test

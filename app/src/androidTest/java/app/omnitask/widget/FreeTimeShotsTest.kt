@@ -28,6 +28,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.omnitask.data.FreeTimeSource
+import app.omnitask.data.RunAdvice
 import app.omnitask.data.TaskLine
 import app.omnitask.model.Appearance
 import app.omnitask.model.FreeTime
@@ -136,12 +137,13 @@ class FreeTimeShotsTest {
         val before = Appearance.themeMode
         val open = mutableStateOf(false)
         val read = mutableStateOf(FreeTimeSample.read())
+        val run = mutableStateOf<RunAdvice.Read?>(FreeTimeSample.run())
         try {
             Appearance.setThemeMode(app, ThemeMode.DARK)
             rule.setContent {
                 OmniTheme {
                     Box(Modifier.size(360.dp, 760.dp).background(C.bg).testTag("page")) {
-                        FreeTimeCards(read.value, FreeTimeSample.now, open.value, { open.value = it }, asksOpen = true)
+                        FreeTimeCards(read.value, FreeTimeSample.now, open.value, { open.value = it }, asksOpen = true, run = run.value)
                     }
                 }
             }
@@ -149,6 +151,11 @@ class FreeTimeShotsTest {
             shot("strip-dark")
             rule.runOnIdle { open.value = true }
             shot("day-dark")
+            rule.runOnIdle { run.value = FreeTimeSample.run(runs = null).copy(counting = false, planFrom = LocalDate.parse("2026-12-20")) }
+            shot("run-unknown-dark")
+            rule.runOnIdle { run.value = RunAdvice.Read.NoPlan }
+            shot("run-noplan-dark")
+            rule.runOnIdle { run.value = FreeTimeSample.run() }
             rule.runOnIdle { read.value = asking() }
             shot("asks-dark")
             rule.runOnIdle { read.value = FreeTimeSample.read() }

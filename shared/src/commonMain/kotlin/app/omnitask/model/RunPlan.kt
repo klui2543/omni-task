@@ -17,19 +17,23 @@ object RunPlan {
     fun weekOf(day: LocalDate): LocalDate = day.minusDays(((day.dayOfWeek.ordinal + 1) % 7).toLong())
 
     /**
-     * Kilometres by the Sunday the week starts on. The columns are found by their names ("Start", "Week km"), and the
+     * Kilometres by the Sunday the week starts on. The columns are found by their names ("Start" and [column]), and the
      * dates ("27 Dec") carry no year: the one nearest to [today] is meant. Empty when there is no such table.
      */
-    fun parse(text: String, today: LocalDate): Map<LocalDate, Double> {
-        val rows = text.lines().map { it.trim() }.filter { it.startsWith("|") }.map { l -> l.trim('|').split('|').map { it.trim() } }
-        val head = rows.indexOfFirst { r -> r.any { it.equals("Start", true) } && r.any { it.equals("Week km", true) } }
-        if (head < 0) return emptyMap()
-        val start = rows[head].indexOfFirst { it.equals("Start", true) }
-        val km = rows[head].indexOfFirst { it.equals("Week km", true) }
-        return rows.drop(head + 1).mapNotNull { r ->
-            val day = dateOf(r.getOrNull(start).orEmpty(), today) ?: return@mapNotNull null
-            day to (r.getOrNull(km)?.toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null)
+    fun parse(text: String, today: LocalDate, column: String = "Week km"): Map<LocalDate, Double> =
+        table(text, "Start", column).mapNotNull { (start, km) ->
+            val day = dateOf(start, today) ?: return@mapNotNull null
+            day to (km.toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null)
         }.toMap()
+
+    /** The rows of the first table in [text] with all the [columns], each as the cells of those columns in that order; a cell that is not there is empty. */
+    internal fun table(text: String, vararg columns: String): List<List<String>> {
+        // A table ends at the first line that is no row of it.
+        val lines = text.lines().map { l -> l.trim().takeIf { it.startsWith("|") }?.removePrefix("|")?.removeSuffix("|")?.split('|')?.map { it.trim() } }
+        val head = lines.indexOfFirst { r -> r != null && columns.all { c -> r.any { it.equals(c, true) } } }
+        if (head < 0) return emptyList()
+        val at = columns.map { c -> lines[head]!!.indexOfFirst { it.equals(c, true) } }
+        return lines.drop(head + 1).takeWhile { it != null }.map { r -> at.map { r!!.getOrNull(it).orEmpty() } }
     }
 
     private fun dateOf(cell: String, today: LocalDate): LocalDate? {

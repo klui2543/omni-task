@@ -894,6 +894,19 @@ class TaskViewModel(app: Application) : AndroidViewModel(app) {
     var freeAsks by androidx.compose.runtime.mutableStateOf(false)
     var freeTime by androidx.compose.runtime.mutableStateOf<FreeTimeSource.Read?>(null)
         private set
+    /** The next training session, on top of the open free time panel. */
+    var runAdvice by androidx.compose.runtime.mutableStateOf<app.omnitask.data.RunAdvice.Read>(app.omnitask.data.RunAdvice.Read.Reading)
+        private set
+    private var adviceJob: kotlinx.coroutines.Job? = null
+
+    /** Reads it again, off the main thread; a newer ask replaces one still reading. */
+    fun loadRunAdvice() {
+        adviceJob?.cancel()
+        adviceJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { app.omnitask.data.RunAdvice.load(getApplication(), LocalDateTime.now()) }
+            runAdvice = read
+        }
+    }
     private var freeJob: kotlinx.coroutines.Job? = null
 
     /** Reads the free time again, off the main thread; a newer ask replaces one still reading. */

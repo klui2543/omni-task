@@ -55,12 +55,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.omnitask.data.FreeTimeSource
 import app.omnitask.data.FreeTimeSource.Partner
+import app.omnitask.data.RunAdvice
 import app.omnitask.data.RunLogSync
 import app.omnitask.model.Countdown
 import app.omnitask.model.FreeTime
 import app.omnitask.model.FreeTime.Fit
 import app.omnitask.model.FreeTime.Kind
 import app.omnitask.model.Planner
+import app.omnitask.model.RunSuggest
 import app.omnitask.model.tr
 import app.omnitask.time.*
 import kotlinx.datetime.LocalDate
@@ -75,7 +77,7 @@ import kotlinx.datetime.LocalDateTime
 fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     // Back from another app or a night's sleep: the time is now's at once, not at the next minute.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now(); vm.loadFreeTime() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = LocalDateTime.now(); vm.loadFreeTime(); if (vm.freeOpen) vm.loadRunAdvice() }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
@@ -87,7 +89,9 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
     // "วันนี้หยุด" held on the punch reminder since.
     val dayOffs = app.omnitask.notify.PunchStore.state(androidx.compose.ui.platform.LocalContext.current).offDays()
     LaunchedEffect(CalendarStyles.others(), CalendarStyles.partners(), state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.sleepsKept, dayOffs) { vm.loadFreeTime() }
-    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it; if (!it) vm.freeAsks = false }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner)
+    // Only for the open panel: it reads the plan and the run notes as well.
+    LaunchedEffect(vm.freeOpen, state.events, state.calendars, state.daysOff, state.profile, state.dayFill.freeEvents, now.date, RunLogSync.on, RunLogSync.ended, dayOffs) { if (vm.freeOpen) vm.loadRunAdvice() }
+    FreeTimeCards(vm.freeTime, now, vm.freeOpen, { vm.freeOpen = it; if (!it) vm.freeAsks = false }, modifier, foot, vm.freeAsks, { vm.freeAsks = it }, vm::answerPartner, vm.runAdvice)
 }
 
 /** The strip and the panel for [read] at [now]; apart from the view model, so tests can draw it. */
@@ -95,6 +99,7 @@ fun FreeTimePanel(state: UiState, vm: TaskViewModel, modifier: Modifier = Modifi
 fun FreeTimeCards(
     read: FreeTimeSource.Read?, now: LocalDateTime, open: Boolean, onOpen: (Boolean) -> Unit, modifier: Modifier = Modifier, foot: Dp = 0.dp,
     asksOpen: Boolean = false, onAsks: (Boolean) -> Unit = {}, onAnswer: (String, Boolean?) -> Unit = { _, _ -> },
+    run: RunAdvice.Read? = null,
 ) {
     val side = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     when (read) {
@@ -114,7 +119,7 @@ fun FreeTimeCards(
             if (open && LocalPageOnScreen.current) BackHandler { onOpen(false) }
             Column(if (open) modifier.verticalScroll(rememberScrollState()) else modifier) {
                 Strip(state, open, side) { onOpen(!open) }
-                if (open) Panel(read, state, side, asksOpen, onAsks, onAnswer)
+                if (open) Panel(read, state, now, run, side, asksOpen, onAsks, onAnswer)
                 if (open) Spacer(Modifier.height(foot))
             }
         }
@@ -265,7 +270,7 @@ private fun Key(days: List<FreeTime.Day>) {
 private enum class View { DAY, WEEK, MONTH }
 
 @Composable
-private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modifier, asksOpen: Boolean, onAsks: (Boolean) -> Unit, onAnswer: (String, Boolean?) -> Unit) {
+private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, now: LocalDateTime, run: RunAdvice.Read?, modifier: Modifier, asksOpen: Boolean, onAsks: (Boolean) -> Unit, onAnswer: (String, Boolean?) -> Unit) {
     var view by rememberSaveable { mutableStateOf(View.DAY) }
     var day by rememberSaveable { mutableIntStateOf(0) }
     var week by rememberSaveable { mutableIntStateOf(0) }
@@ -285,6 +290,7 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
                 ) { Text(name, color = if (on) C.onAccent else C.text2, fontSize = TS.body, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }
             }
         }
+        if (run != null) RunCard(run, now)
         val asks = remember(days) { FreeTime.asks(days) }
         if (asks.isNotEmpty()) Asks(asks, asksOpen, onAsks, onAnswer)
         when (view) {
@@ -306,6 +312,58 @@ private fun Panel(read: FreeTimeSource.Read.Ok, n: FreeTime.Now, modifier: Modif
             Partner.READ -> {}
             Partner.UNREAD -> Note(tr("อ่านปฏิทินของแฟนไม่ได้ จึงไม่รู้ว่าว่างตรงกันเมื่อไร ลองเปิดปฏิทินนั้นและการซิงก์ในแอปปฏิทิน และเปิด อ่านปฏิทินจาก Google ตรง ในตั้งค่า", "Your partner's calendar could not be read, so shared free time is not known. Check that it is shown and synced in the calendar app, and that Read calendars straight from Google is on in Settings"))
             Partner.NONE -> Text(tr("ถ้าอยากเห็นช่วงที่แฟนว่างด้วย ให้แตะวงกลมสีหน้าปฏิทินของแฟนในตั้งค่า แล้วเปิด ปฏิทินของแฟน", "To see when your partner is free too, tap the colour circle of their calendar in Settings and switch on My partner's calendar"), color = C.muted, fontSize = TS.caption)
+        }
+    }
+}
+
+/**
+ * When to train next (Klui's pick ข, 2026-12-26, and "Do it", 2026-12-28): the next session with why it is there, the two
+ * after it, and how the week stands. A suggestion only: nothing here writes to the calendar.
+ */
+@Composable
+private fun RunCard(run: RunAdvice.Read, now: LocalDateTime) {
+    val shape = RoundedCornerShape(12.dp)
+    @Composable
+    fun box(content: @Composable () -> Unit) = Column(
+        Modifier.fillMaxWidth().clip(shape).background(C.amberSoft).border(1.dp, C.amber, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) { content() }
+    when (run) {
+        RunAdvice.Read.Reading -> box { Text(tr("กำลังดูเวลาซ้อมครั้งต่อไป", "Looking for the next session"), color = C.text2, fontSize = TS.body) }
+        RunAdvice.Read.NoCalendar -> box { Text(tr("อ่านปฏิทินไม่ได้ จึงยังไม่แนะนำเวลาซ้อม", "The calendar could not be read, so no session is suggested"), color = C.text, fontSize = TS.body) }
+        RunAdvice.Read.NoPlan -> box {
+            Text(tr("อ่านแผนวิ่งไม่ได้ จึงยังไม่แนะนำเวลาซ้อม", "The running plan could not be read, so no session is suggested"), color = C.text, fontSize = TS.body)
+            Text(tr("กด อัปเดตจาก Obsidian ในตั้งค่า ถ้ายังไม่ได้ ให้ดูโน้ต 10 Omni run numbers กับ 04 Long run table", "Tap Update from Obsidian in Settings; if that does not help, check the notes 10 Omni run numbers and 04 Long run table"), color = C.text2, fontSize = TS.caption)
+        }
+        is RunAdvice.Read.Ok -> {
+            val advice = remember(run, now) { run.advice.from(now) }
+            val today = now.date
+            box {
+                val next = advice.next
+                if (next == null) Text(RunSuggest.nothing(advice, today), color = C.text, fontSize = TS.body)
+                else {
+                    Text(RunSuggest.lead(next), color = C.text2, fontSize = TS.caption)
+                    Text(RunSuggest.whenText(next, today), color = C.amber, fontSize = TS.stat, fontWeight = FontWeight.SemiBold)
+                    Text(RunSuggest.what(next), color = C.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold)
+                    Text(RunSuggest.why(next), color = C.text2, fontSize = TS.body)
+                    RunSuggest.care(next, advice.slept)?.let { Text(it, color = C.text2, fontSize = TS.caption) }
+                    advice.sessions.drop(1).take(2).forEach { s ->
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            Text(RunSuggest.shortWhen(s), Modifier.width(118.dp), color = C.muted, fontSize = TS.body)
+                            Text(RunSuggest.what(s), Modifier.weight(1f), color = C.text, fontSize = TS.body)
+                        }
+                    }
+                    if (advice.sessions.take(3).any { !it.posted }) Text(tr("ตารางเวรยังออกไม่ครบ เวลาอาจเปลี่ยน", "Not all shifts are posted yet, so this may change"), Modifier.padding(top = 4.dp), color = C.amber, fontSize = TS.caption)
+                }
+                RunSuggest.target(advice)?.let { Text(it, Modifier.padding(top = 4.dp), color = C.text2, fontSize = TS.caption) }
+                RunSuggest.missing(advice)?.let { Text(it, color = C.text2, fontSize = TS.caption) }
+                if (advice.done == null && advice.week != null) Text(
+                    if (run.counting) tr("ยังไม่ได้ข้อมูลวิ่งล่าสุดจากนาฬิกา จึงไม่รู้ว่าวิ่งแล้วกี่ครั้ง", "The watch's latest runs are not in yet, so the runs done are not known")
+                    else tr("ยังไม่ได้เปิดบันทึกการวิ่งจากนาฬิกา จึงไม่รู้ว่าวิ่งแล้วกี่ครั้ง", "The watch's run log is off, so the runs done are not known"),
+                    color = C.text2, fontSize = TS.caption,
+                )
+                run.planFrom?.let { Text(tr("อ่านแผนตอนนี้ไม่ได้ ใช้แผนที่อ่านไว้เมื่อ ${FreeTime.dateName(it)}", "The plan can't be read now; this is the one read on ${FreeTime.dateName(it)}"), color = C.amber, fontSize = TS.caption) }
+            }
         }
     }
 }

@@ -27,7 +27,16 @@ object RunResults {
     }
 
     /** Reads the vault and the calendars: not on the main thread. */
-    fun load(context: Context, now: LocalDateTime): Read {
+    fun load(context: Context, now: LocalDateTime): Read = when (val read = notes(context)) {
+        Read.Off -> read
+        // Nothing to hold against the plan.
+        is Read.Ok -> if (read.data.lost || !hasVault(context)) read else read.copy(plan = plan(context, now))
+    }
+
+    private fun hasVault(context: Context) = Scheduler.prefs(context).getString("vault", null) != null
+
+    /** What the run notes hold, those of [since]'s month and later or all of them, without the plan. */
+    internal fun notes(context: Context, since: LocalDate? = null): Read {
         RunLogSync.load(context)
         if (!RunLogSync.on) return Read.Off
         // Without a vault the switch's own status says so.
@@ -43,13 +52,13 @@ object RunResults {
         }
         // The folder's listing comes back empty when it is gone or not reachable; once the watch's data was written there, that is no "no runs".
         if (names.isEmpty() && RunLogSync.doneAt(context) != null) return Read.Ok(lost, emptyMap(), tr("ไม่พบโฟลเดอร์ ${RunLog.DIR} หรืออ่านไม่ได้", "${RunLog.DIR} is missing or could not be read"))
-        for (month in names.mapNotNull(RunLog::monthOf).distinct().sorted()) {
+        for (month in names.mapNotNull(RunLog::monthOf).distinct().sorted().filter { since == null || it >= since.toString().take(7) }) {
             val read = runCatching { repo.readPath(vault, RunLog.path(month))?.let { RunLog.read(it, month) } }
                 .onFailure { Log.w(TAG, "$month was not read", it) }.getOrNull()
             if (read == null) unread += month else { runs += read.runs; days += read.days }
         }
         val problem = if (unread.isEmpty()) null else unread.joinToString(", ").let { tr("อ่านโน้ตของเดือน $it ไม่ได้ ผลจึงยังไม่ครบ", "The notes of $it could not be read, so the results are not whole") }
-        return Read.Ok(RunStats.Data(runs, days, unread.toSet()), plan(context, now), problem)
+        return Read.Ok(RunStats.Data(runs, days, unread.toSet()), emptyMap(), problem)
     }
 
     /** A plan or a calendar that cannot be read shows no target, rather than a wrong one. */
