@@ -3,6 +3,7 @@ package app.omnitask.wear
 import android.os.SystemClock
 import android.util.Log
 import app.omnitask.model.PunchWatch
+import app.omnitask.model.WatchAgenda
 import app.omnitask.model.WatchDial
 import app.omnitask.wear.face.DialStore
 import com.google.android.gms.tasks.Task
@@ -14,9 +15,8 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlin.concurrent.thread
 
 /**
- * Wakes when the phone writes the punch clock reminders or asks about one, writes the calendar face's schedule, or writes
- * or removes the wake alarm, even if
- * the watch app is closed.
+ * Wakes when the phone writes the punch clock reminders or asks about one, writes the calendar face's schedule or the
+ * list of tasks and events, or writes or removes the wake alarm, even if the watch app is closed.
  */
 class WakeListener : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
@@ -27,6 +27,9 @@ class WakeListener : WearableListenerService() {
             // A schedule the phone takes back is no reason to empty the face; only a new one changes it.
             if (e.dataItem.uri.path == WatchDial.PATH && e.type == DataEvent.TYPE_CHANGED) {
                 DialStore.fromPhone(this, DataMapItem.fromDataItem(e.dataItem).dataMap)
+            }
+            if (e.dataItem.uri.path == WatchAgenda.PATH && e.type == DataEvent.TYPE_CHANGED) {
+                DialStore.agendaFromPhone(this, DataMapItem.fromDataItem(e.dataItem).dataMap)
             }
             if (e.dataItem.uri.path != WakeAlarm.PATH) return@forEach
             if (e.type == DataEvent.TYPE_DELETED) WakeAlarm.set(this, null)

@@ -49,4 +49,6 @@
     <string name="face_failed">Did not work: %1$s</string>
     <string name="punch_sound_on">Punch sound: on</string>
     <string name="punch_sound_off">Punch sound: off</string>
+    <string name="tile_name">Tasks and events</string>
+    <string name="tile_about">Overdue tasks, today and what is next</string>
 </resources>

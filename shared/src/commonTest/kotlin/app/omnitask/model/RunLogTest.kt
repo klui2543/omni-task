@@ -22,7 +22,7 @@ class RunLogTest {
     @Test
     fun aNewNoteHasBothTables() {
         val out = assertNotNull(merge(null, listOf(run), mapOf(day(20) to 350), mapOf(day(20) to 52)))
-        assertContains(out, "| 12-20 05:30 | 8.02 | 1:01:40 | 7:41 | 134/152 | 166 |")
+        assertContains(out, "| 12-20 05:30 | 8.02 | 1:01:40 | 7:41 | 134/152 | 166 | ไม่มีข้อมูล |")
         assertContains(out, "| 12-20 | 5 ชม. 50 | 52 |")
         assertTrue(out.lines().none { TaskLine.parse(it) != null }, "no line may count as a task")
     }
@@ -129,5 +129,64 @@ class RunLogTest {
     fun windowsLineEndingsAreRead() {
         val first = assertNotNull(merge(null, listOf(run)))
         assertContains(assertNotNull(merge(first.replace("\n", "\r\n"))), "| 12-20 05:30 | 8.02 |")
+    }
+
+    @Test
+    fun theNoteReadsBackAsItWasWritten() {
+        val text = assertNotNull(RunLog.merge(null, "2026-12", listOf(run.copy(slept = 385)), mapOf(day(20) to 350), mapOf(day(20) to 52), mapOf(day(19) to 74.96), mapOf(day(20) to 16.04)))
+        val read = assertNotNull(RunLog.read(text, "2026-12"))
+        assertEquals(listOf(RunLog.Run(at(20, 5, 30), 3700, 8.02, 134, 385)), read.runs)
+        assertEquals(listOf(RunLog.Day(day(19), null, null, 75.0, null), RunLog.Day(day(20), 350, 52, null, 16.0)), read.days)
+        assertNull(RunLog.read("# ของฉัน", "2026-12"))
+        assertNull(RunLog.read(text.replace(RunLog.END, ""), "2026-12"))
+    }
+
+    /** The table as the versions before weight wrote it. */
+    @Test
+    fun aNoteFromBeforeWeightIsFilledUp() {
+        val old = """
+            # วิ่งจากนาฬิกา 2026-12
+
+            ${RunLog.START}
+            ## วิ่ง
+
+            | วันที่ | กม. | เวลา | pace | HR เฉลี่ย/สูง | ก้าว/นาที |
+            |---|---|---|---|---|---|
+            | 12-20 05:30 | 8.02 | 1:01:40 | 7:41 | 134/152 | 166 |
+
+            ## การนอนและชีพจรพัก
+
+            | วันที่ | นอน | ชีพจรพัก |
+            |---|---|---|
+            | 12-20 | 5 ชม. 50 | 52 |
+            ${RunLog.END}
+        """.trimIndent()
+        assertEquals(listOf(RunLog.Run(at(20, 5, 30), 3700, 8.02, 134, null)), assertNotNull(RunLog.read(old, "2026-12")).runs)
+        val out = assertNotNull(RunLog.merge(old, "2026-12", emptyList(), emptyMap(), emptyMap(), mapOf(day(21) to 74.5)))
+        assertContains(out, "| 12-20 05:30 | 8.02 | 1:01:40 | 7:41 | 134/152 | 166 | ไม่มีข้อมูล |")
+        assertContains(out, "| 12-20 | 5 ชม. 50 | 52 | ไม่มีข้อมูล | ไม่มีข้อมูล |")
+        assertContains(out, "| 12-21 | ไม่มีข้อมูล | ไม่มีข้อมูล | 74.5 | ไม่มีข้อมูล |")
+        assertContains(out, "| วันที่ | นอน | ชีพจรพัก | น้ำหนัก กก. | ไขมัน % |")
+    }
+
+    @Test
+    fun sleepBeforeARunCountsNapsAndOnlyTheLastDay() {
+        val sleeps = listOf(
+            WatchSleep(at(19, 9, 30), at(19, 13, 30)), WatchSleep(at(19, 22, 0), at(20, 4, 0), awake = 30),
+            // The same night from another app, and a sleep after the run.
+            WatchSleep(at(19, 23, 0), at(20, 3, 0)), WatchSleep(at(20, 13, 0), at(20, 14, 0)),
+        )
+        assertEquals(240 + 330, RunLog.sleepBefore(sleeps, at(20, 5, 30)))
+        // Half of the morning's sleep is more than a day before.
+        assertEquals(120 + 330, RunLog.sleepBefore(sleeps, at(20, 11, 30)))
+        assertNull(RunLog.sleepBefore(sleeps, at(25, 5, 30)))
+    }
+
+    @Test
+    fun onlyOurNotesHaveAMonth() {
+        assertEquals("2026-12", RunLog.monthOf("นาฬิกา 2026-12.md"))
+        assertNull(RunLog.monthOf("2026-12.md"))
+        assertNull(RunLog.monthOf("นาฬิกา 2026-13.md"))
+        assertNull(RunLog.monthOf("นาฬิกา 2026-12 (conflict).md"))
     }
 }

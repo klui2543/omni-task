@@ -12,7 +12,11 @@ import app.omnitask.MainActivity
 import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
+import app.omnitask.model.CustomKind
+import app.omnitask.model.OmniList
 import app.omnitask.model.Profile
+import app.omnitask.model.ProjectNames
+import app.omnitask.model.Projects
 import app.omnitask.model.PunchClock
 import app.omnitask.model.RealDay
 import app.omnitask.model.Task
@@ -28,6 +32,8 @@ import app.omnitask.time.*
 object Scheduler {
 
     private const val PREFS = "omnitask"
+    const val KEY_CUSTOM_KINDS = "customKinds"
+    const val KEY_PROJECT_TAGS = "projectTags"
     private const val KEY_VAULT = "vault"
     private const val KEY_ALARM_IDS = "alarmIds"
     private const val KEY_SETTINGS = "notify."
@@ -43,6 +49,9 @@ object Scheduler {
     const val EXTRA_AT = "at"
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The owner's own kinds of task, as the app's screens keep them. */
+    fun customKinds(context: Context): List<CustomKind> = CustomKind.parse(prefs(context).getStringSet(KEY_CUSTOM_KINDS, emptySet()).orEmpty())
 
     fun loadSettings(context: Context): NotifySettings {
         val p = prefs(context)
@@ -107,6 +116,12 @@ object Scheduler {
         check(all.notePaths.any { !drive || !it.startsWith(app.omnitask.data.VaultText.OMNI_DIR + "/") }) { "no notes in the vault" }
     }
 
+    /** Tells the project logic which tags are lists and kinds of task, and so no projects. */
+    fun ignoreTags(lists: List<OmniList>, kinds: List<CustomKind>) {
+        Projects.ignoredTags = (lists.flatMap { l -> listOf(l.tag) + l.categories } + kinds.map { it.tag }).toSet()
+        Projects.listRoots = lists.map { it.tag }.toSet()
+    }
+
     /** The folder the app was pointed at, or null when none is. */
     fun vault(context: Context): Uri? = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse)
 
@@ -114,7 +129,15 @@ object Scheduler {
         val vault = prefs(context).getString(KEY_VAULT, null)?.let(Uri::parse) ?: return emptyList()
         // Tasks in parked project branches stay quiet: no alarms, not in the widgets.
         val parked = app.omnitask.model.Branches.parse(prefs(context).getStringSet("branchStates", emptySet()).orEmpty())
-        return VaultRepository(context).load(vault, BACKGROUND_FRESH_MS).also(look).tasks
+        val repo = VaultRepository(context)
+        // As the app's screens do, which may not have run: the project names first, as the lines are read with them. They
+        // say what a task belongs to, on the watch and for the parked branches here.
+        runCatching { repo.readPath(vault, ProjectNames.PATH) }.getOrNull()?.let { ProjectNames.current = ProjectNames.parse(it) }
+        Projects.chosen = prefs(context).getStringSet(KEY_PROJECT_TAGS, null)?.toSet()
+        val all = repo.load(vault, BACKGROUND_FRESH_MS).also(look)
+        // No list at all is a folder that did not answer rather than lists that are gone, once some were known.
+        if (all.lists.isNotEmpty() || Projects.listRoots.isEmpty()) ignoreTags(all.lists, customKinds(context))
+        return all.tasks
             .filterNot { it.list != null || app.omnitask.model.Branches.isParked(it, parked) }
     }
 
