@@ -159,6 +159,12 @@ object Bookmarks {
     fun toSee(links: List<Link>, day: LocalDate, today: LocalDate): List<Link> = onDay(links, day).filter { !it.isSeen || day == today }
 
     /**
+     * The links whose day went by without being seen, oldest first (owner, 2027-01-02: a link set for 1 January was
+     * nowhere on the 2nd). They stay under Overdue and on today until they are ticked or given another day.
+     */
+    fun overdue(links: List<Link>, today: LocalDate): List<Link> = links.filter { !it.isSeen && it.due?.let { d -> d < today } == true }.sortedBy { it.due }
+
+    /**
      * Where [held] is in [links] now: the same line, or the line at its place while that is still the same link (it was
      * ticked, renamed or given a day). Null when it is gone, so a page open on it never turns into another link's.
      */

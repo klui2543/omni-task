@@ -43,8 +43,9 @@ data class AgendaGroup(
 /**
  * The list view laid out like the home widget (owner, 2026-12-21: "Should list view become like gadget view?", then
  * "ข1"): the groups of the date grouping with a Tomorrow group added, the calendar events of each day mixed in with
- * the tasks of that day, the Overdue group kept on top and left with tasks only, and Later folded.
- * A saved link with a day ([Bookmarks.toSee]) comes after the tasks of that day (owner, 2026-12-22).
+ * the tasks of that day, the Overdue group kept on top without events, and Later folded.
+ * A saved link with a day ([Bookmarks.toSee]) comes after the tasks of that day (owner, 2026-12-22), and one whose day
+ * went by unseen ([Bookmarks.overdue]) after the overdue tasks (owner, 2027-01-02).
  * Other groupings, and a list narrowed by a filter or a search, stay as they were: tasks only.
  */
 object AgendaGroups {
@@ -99,6 +100,7 @@ object AgendaGroups {
                 rows += Row(label, if (d == tomorrow) DateBucket.THIS_WEEK else place(d), AgendaItem.See(l, d), Int.MAX_VALUE)
             }
         }
+        Bookmarks.overdue(links, today).forEach { l -> rows += Row(DateBucket.OVERDUE.label, DateBucket.OVERDUE, AgendaItem.See(l, l.due!!), Int.MAX_VALUE) }
         val order = listOf(DateBucket.OVERDUE.label, DateBucket.TODAY.label, TOMORROW(), DateBucket.THIS_WEEK.label, DateBucket.NEXT_WEEK.label, DateBucket.FUTURE.label, DateBucket.NO_DATE.label)
         return order.mapNotNull { label ->
             val mine = rows.filter { it.group == label }
@@ -115,7 +117,7 @@ object AgendaGroups {
             val shown = if (label == TOMORROW()) label else if (bucket == DateBucket.FUTURE) LATER() else label
             AgendaGroup(
                 label = shown,
-                tone = tones[label] ?: if (bucket == DateBucket.NO_DATE) Tone.MUTED else Tone.PLAIN,
+                tone = tones[label] ?: when (bucket) { DateBucket.NO_DATE -> Tone.MUTED; DateBucket.OVERDUE -> Tone.ALERT; else -> Tone.PLAIN },
                 items = sorted.map { it.item },
                 foldedByDefault = bucket == DateBucket.FUTURE,
                 dayHeads = far,

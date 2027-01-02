@@ -286,10 +286,12 @@ private fun Crumb(name: String, here: Boolean, onClick: () -> Unit) =
 /**
  * A saved link: a ring to tick it as seen, its title (a tap opens it) and site. With [onDay], a calendar button gives
  * it a day to look at it, and [onNoDay] takes the day off; without, the row is the calendar's own and names the folder.
+ * With [today], a link whose day went by unseen says so in red, as a task does.
  */
 @Composable
 fun LinkRow(
     link: Bookmarks.Link, onToggle: () -> Unit, onDay: (() -> Unit)? = null, onNoDay: (() -> Unit)? = null, onEdit: (() -> Unit)? = null,
+    today: LocalDate? = null,
 ) {
     val context = LocalContext.current
     val seen = link.isSeen
@@ -302,6 +304,9 @@ fun LinkRow(
             )
             val under = if (onDay == null) Bookmarks.folderOf(link)?.let(::folderTrail) else link.added?.format(SHORT_DATE)
             Text(listOfNotNull(link.site, under).joinToString(", "), Modifier.padding(top = 1.dp), color = C.accentText, fontSize = TS.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            link.due?.takeIf { !seen && today != null && it < today }?.let { d ->
+                Box(Modifier.padding(top = 4.dp)) { Pill(tr("เลย ${d.format(SHORT_DATE)}", "Overdue ${d.format(SHORT_DATE)}"), C.redSoft, C.red) }
+            }
         }
         if (onEdit != null) {
             Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onEdit), contentAlignment = Alignment.Center) {

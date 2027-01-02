@@ -86,17 +86,32 @@ class AgendaGroupsTest {
     }
 
     @Test
-    fun aDatedLinkEndsItsDayAndAnUndatedOrPastOneIsNotListed() {
+    fun aDatedLinkEndsItsDayAPastOneIsOverdueAndAnUndatedOneIsNotListed() {
         val links = Bookmarks.links(
             "- เลยวัน | x | - | 2026-12-01 | https://a | 📅 2026-12-20\n- วันนี้ | x | - | 2026-12-01 | https://b | 📅 2026-12-21\n" +
                 "- พรุ่งนี้ | x | - | 2026-12-01 | https://c | 📅 2026-12-22\n- ไกลมาก | x | - | 2026-12-01 | https://d | 📅 2027-03-01\n- ไม่มีวัน | x | - | 2026-12-01 | https://e",
         )
         val g = AgendaGroups.of(TaskQuery().run(all, today), events, today, true, links)
-        assertEquals(listOf("วันนี้", "พรุ่งนี้", "ไกลมาก"), g.flatMap { it.items }.filterIsInstance<AgendaItem.See>().map { it.link.title })
+        assertEquals(listOf("เลยวัน", "วันนี้", "พรุ่งนี้", "ไกลมาก"), g.flatMap { it.items }.filterIsInstance<AgendaItem.See>().map { it.link.title })
         val now = g.first { it.label == "วันนี้" }
         assertTrue(now.items.last() is AgendaItem.See)
         assertEquals("1 งาน 2 นัด 1 ลิงก์", now.countText)
         assertTrue(g.first { it.label == "พรุ่งนี้" }.items.last() is AgendaItem.See)
         assertTrue(g.last { it.links > 0 }.foldedByDefault)
+    }
+
+    /** Klui, 2027-01-02: "why no show my task not done on 1st Jan", then "A": a link whose day went by unseen is in Overdue. */
+    @Test
+    fun aLinkPastItsDayStaysInOverdueUntilItIsSeen() {
+        val links = Bookmarks.links(
+            "- ใหม่กว่า | x | - | 2026-12-01 | https://b | 📅 2026-12-20\n- เก่ากว่า | x | - | 2026-12-01 | https://a | 📅 2026-12-18\n" +
+                "- ดูแล้ว | x | - | 2026-12-01 | https://c | 📅 2026-12-19 | ✅ 2026-12-19",
+        )
+        val g = AgendaGroups.of(TaskQuery().run(listOf(t("- [ ] งานค้าง 📅 2026-12-17")), today), emptyList(), today, true, links)
+        assertEquals(listOf("เลยกำหนด"), g.map { it.label })
+        assertTrue(g.single().items.first() is AgendaItem.Of)
+        assertEquals(listOf("เก่ากว่า", "ใหม่กว่า"), g.single().items.filterIsInstance<AgendaItem.See>().map { it.link.title })
+        assertEquals("1 งาน 2 ลิงก์", g.single().countText)
+        assertEquals(listOf("เลยกำหนด"), AgendaGroups.of(emptyList(), emptyList(), today, true, links).map { it.label })
     }
 }

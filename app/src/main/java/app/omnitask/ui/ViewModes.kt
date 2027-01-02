@@ -426,7 +426,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                     val ev: List<CalendarEvent> = eventsOn(sel)
                     // Today also lists the work past its deadline after its own, as the widget and Focus do.
                     val ts = tasksOn(sel) + if (sel == state.today) pool.filter { it.isOpen && it.due?.let { d -> d < state.today } == true }.sortedBy { it.due } else emptyList()
-                    val ls = linksOn(sel)
+                    val ls = linksOn(sel) + if (sel == state.today) Bookmarks.overdue(state.bookmarks, state.today) else emptyList()
                     val count = ev.size + ts.size + ls.size
                     // Rows from another day must not count.
                     LaunchedEffect(sel, count) { rowBottoms.keys.retainAll { it < count } }
@@ -479,7 +479,7 @@ private fun MonthCalendar(state: UiState, pool: List<Task>, vm: TaskViewModel, o
                         }
                     }
                     ts.forEachIndexed { i, t -> Box(Modifier.row(ev.size + i)) { TaskRow(t, state.today, { vm.toggleDone(t) }, { onOpen(t) }, compact = true) } }
-                    ls.forEachIndexed { i, l -> Box(Modifier.row(ev.size + ts.size + i)) { LinkRow(l, { vm.toggleBookmark(l) }, onEdit = { editingLink = l.key }) } }
+                    ls.forEachIndexed { i, l -> Box(Modifier.row(ev.size + ts.size + i)) { LinkRow(l, { vm.toggleBookmark(l) }, onEdit = { editingLink = l.key }, today = state.today) } }
                     Box(Modifier.height(6.dp))
                 }
             }

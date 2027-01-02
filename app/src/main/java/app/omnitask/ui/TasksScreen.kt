@@ -490,7 +490,7 @@ private fun TaskList(listState: LazyListState, state: UiState, vm: TaskViewModel
                                 )
                                 is AgendaItem.At -> AgendaEventRow(item.event, item.day, now) { vm.requestCalendar(item.day) }
                                 // A saved link with this day to look at it, as in the calendar's list (owner, 2026-12-22).
-                                is AgendaItem.See -> LinkRow(item.link, { vm.toggleBookmark(item.link) }, onEdit = { editingLink = item.link.key })
+                                is AgendaItem.See -> LinkRow(item.link, { vm.toggleBookmark(item.link) }, onEdit = { editingLink = item.link.key }, today = state.today)
                             }
                         }
                     }
