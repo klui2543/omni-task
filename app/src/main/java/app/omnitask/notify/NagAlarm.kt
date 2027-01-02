@@ -49,6 +49,7 @@ object NagAlarm {
     private const val NOTE = "nag"
     private const val NOTE_OPEN = "nag-open"
     private const val LATER_MINUTES = 15L
+    private const val LATER_MAX_MINUTES = 60L
     const val TEST_SECONDS = 10L
     private const val WORK_MS = 8_000L
     private const val KEEP_DAYS = 2
@@ -75,9 +76,9 @@ object NagAlarm {
     fun ring(context: Context, id: String, slot: String?) {
         val test = id == ID_TEST
         val now = LocalDateTime.now()
+        val at = slot?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: now
         if (!test) {
             if (!NagStore.isOn(context)) return
-            val at = slot?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: now
             var fresh = false
             val kept = NagStore.change(context) { k ->
                 val last = k.last?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
@@ -87,13 +88,13 @@ object NagAlarm {
             }
             if (!fresh || kept.answered == now.date.toEpochDays()) return
             // Work comes first: two full screens at once would hide the punch clock's.
-            if (punchIsUp(context)) return later(context, now)
+            if (punchIsUp(context)) return later(context, now, at)
         }
         val tasks = try {
             Scheduler.readVaultTasks(context)
         } catch (e: Exception) {
             Log.w(TAG, "the notes could not be read, so there is no deck", e)
-            if (!test && id != ID_LATER) later(context, now)
+            if (!test) later(context, now, at)
             return
         }
         // Answers waiting to be written are not asked about again.
@@ -114,8 +115,12 @@ object NagAlarm {
         push(context)
     }
 
-    private fun later(context: Context, now: LocalDateTime) =
-        Scheduler.scheduleOneOff(context, PlannedAlarm(AlarmKind.NAG, now.plusMinutes(LATER_MINUTES), ID_LATER))
+    /** Puts the deck planned for [at] off a little, for an hour at most: later than that could be at work or asleep. */
+    private fun later(context: Context, now: LocalDateTime, at: LocalDateTime) {
+        val next = now.plusMinutes(LATER_MINUTES)
+        if (next > at.plusMinutes(LATER_MAX_MINUTES)) return Unit.also { Log.w(TAG, "the deck of $at could not come up within the hour, it waits for its next time") }
+        Scheduler.scheduleOneOff(context, PlannedAlarm(AlarmKind.NAG, next, ID_LATER, text = at.toString()))
+    }
 
     /** A punch reminder rings, or is still on the screen from before the app was closed. */
     private fun punchIsUp(context: Context): Boolean = PunchAlarm.nextRinging(context, "") != null ||

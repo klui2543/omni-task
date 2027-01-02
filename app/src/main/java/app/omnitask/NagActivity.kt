@@ -186,7 +186,7 @@ class NagActivity : ComponentActivity() {
         if (!keyguard.isKeyguardLocked) return go()
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = go()
-            override fun onDismissError() = go()
+            override fun onDismissError() = Toast.makeText(this@NagActivity, tr("ปลดล็อกเครื่องก่อน แล้วกดอีกครั้ง", "Unlock the phone first, then tap again"), Toast.LENGTH_SHORT).show()
         })
     }
 
