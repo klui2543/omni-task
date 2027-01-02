@@ -13,6 +13,7 @@ import app.omnitask.data.CalendarReader
 import app.omnitask.data.VaultRepository
 import app.omnitask.model.Bookmarks
 import app.omnitask.model.CustomKind
+import app.omnitask.model.NagPlan
 import app.omnitask.model.OmniList
 import app.omnitask.model.Profile
 import app.omnitask.model.ProjectNames
@@ -71,7 +72,7 @@ object Scheduler {
             punchOn = PunchStore.isOn(context),
             punchLeadMinutes = PunchStore.leadMinutes(context),
             punchOutDelayMinutes = PunchStore.outDelayMinutes(context),
-        ).let { PunchStore.withNight(context, it) }
+        ).let { NagStore.with(context, PunchStore.withNight(context, it)) }
     }
 
     /** The leads picked, as "30,1440"; before several could be picked there was one number under "lead", kept as it was. */
@@ -94,6 +95,7 @@ object Scheduler {
             .remove(KEY_SETTINGS + "lead")
             .apply()
         PunchStore.saveNight(context, s)
+        NagStore.save(context, s)
         PunchStore.saveSwitch(context, s.punchOn, s.punchLeadMinutes, s.punchOutDelayMinutes)
     }
 
@@ -175,7 +177,9 @@ object Scheduler {
         val now = LocalDateTime.now()
         val settings = loadSettings(context)
         val events = if (settings.calendarEvents) readCalendar(context, now, settings) else emptyList()
-        val plan = AlarmPlan.plan(tasks, events, settings, now) + punchAlarms(context, now, settings)
+        // Read once for both, and only when one of them is on. Further than the alarms need: the card's second line looks past a long weekend.
+        val work by lazy { readPunch(context, now, CARD_READ_DAYS) }
+        val plan = AlarmPlan.plan(tasks, events, settings, now) + punchAlarms(context, now, settings) { work } + nagAlarms(context, now, settings) { work }
 
         val am = context.getSystemService(AlarmManager::class.java)
         val previous = prefs(context).getStringSet(KEY_ALARM_IDS, emptySet()).orEmpty()
@@ -225,9 +229,9 @@ object Scheduler {
     private fun set(context: Context, am: AlarmManager, alarm: PlannedAlarm) {
         val millis = alarm.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = pendingIntent(context, alarm)
-        if (alarm.kind == AlarmKind.PUNCH && canScheduleExact(context)) {
+        if ((alarm.kind == AlarmKind.PUNCH || alarm.kind == AlarmKind.NAG) && canScheduleExact(context)) {
             // As the Clock app's alarms are set (owner's pick, 2026-12-24): on the owner's OPPO with the screen locked
-            // the exact kind below did not come at all, and this one came on the second. Punch reminders only: the phone
+            // the exact kind below did not come at all, and this one came on the second. Punch reminders and the deck of unfinished work only: the phone
             // may show its alarm icon for these, and tapping it opens the app.
             am.setAlarmClock(AlarmManager.AlarmClockInfo(millis, openApp(context)), pi)
         } else if (alarm.kind == AlarmKind.RESCAN) {
@@ -271,15 +275,14 @@ object Scheduler {
      * on for a reminder that is over or no longer on the screen; one that could not read the calendars does not take a
      * reminder missing from its plan for over.
      */
-    private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings): List<PlannedAlarm> {
+    private fun punchAlarms(context: Context, now: LocalDateTime, settings: NotifySettings, readWork: () -> PunchInput): List<PlannedAlarm> {
         if (!settings.punchOn) {
             PunchAlarm.quietOrphans(context, emptySet())
             PunchToWatch.plan(context, emptyList(), read = true, now)
             PunchCountdown.update(context, null, now)
             return emptyList()
         }
-        // Read further than the alarms need: the card's second line looks past a long weekend.
-        val input = readPunch(context, now, CARD_READ_DAYS)
+        val input = readWork()
         val (profile, events, facts, read) = input
         PunchStore.setWarning(context, input.warning)
         val onAt = PunchStore.switchedOnAt(context)
@@ -298,6 +301,49 @@ object Scheduler {
         PunchCountdown.update(context, next, now, after)
         return alarms.map { a -> PlannedAlarm(AlarmKind.PUNCH, a.at, a.id, PunchClock.title(a.kind), a.block.encode()) }
     }
+
+    /** The rounds of work [NagPlan] goes by, from the day before today (a night shift ends today) to [days] after it. */
+    private fun rounds(context: Context, now: LocalDateTime, input: PunchInput, days: Long): List<PunchClock.Block> =
+        PunchClock.blocks(now.date.minusDays(1), now.date.plusDays(days), input.events, input.profile, input.facts, PunchStore.state(context).ends)
+
+    /**
+     * The next time the deck of unfinished work comes up; one alarm, and every plan sets the next. When the calendars cannot
+     * be read only the day job is known, as for the punch clock.
+     */
+    private fun nagAlarms(context: Context, now: LocalDateTime, settings: NotifySettings, readWork: () -> PunchInput): List<PlannedAlarm> {
+        if (!settings.nagOn) return emptyList()
+        val ring = nagNext(context, now, settings, readWork()) ?: return emptyList()
+        // One that is a little late rings at once.
+        return listOf(PlannedAlarm(AlarmKind.NAG, maxOf(ring.at, now.plusSeconds(1)), NagAlarm.ID, text = ring.at.toString()))
+    }
+
+    private fun nagNext(context: Context, now: LocalDateTime, settings: NotifySettings, input: PunchInput): NagPlan.Ring? {
+        val kept = NagStore.kept(context)
+        val last = kept.last?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+        return NagPlan.next(now, rounds(context, now, input, NAG_DAYS + 1), settings.nagCounts, last, kept.answered?.let { LocalDate.fromEpochDays(it) }, NAG_DAYS.toInt())
+    }
+
+    private const val NAG_DAYS = 6L
+
+    /** When the deck comes up next and the work it follows ("I-11 รอบกลางวัน"), for the settings. Reads the calendars: not on the main thread. */
+    fun nagPreview(context: Context, settings: NotifySettings): Pair<NagPlan.Ring, String?>? {
+        val now = LocalDateTime.now()
+        val input = readPunch(context, now, CARD_READ_DAYS)
+        val ring = nagNext(context, now, settings, input) ?: return null
+        val block = ring.after?.let { end -> rounds(context, now, input, NAG_DAYS + 1).firstOrNull { it.end == end } }
+        val name = block?.let { PunchClock.work(it, input.events, input.profile, input.facts, PunchStore.state(context).ends).maxByOrNull { s -> s.end } }?.let(PunchClock::workName)
+        return ring to name
+    }
+
+    /** Whether a day of the coming week has no work, for the deck to put things off to. */
+    fun daysOff(context: Context, now: LocalDateTime): (LocalDate) -> Boolean {
+        val rounds = rounds(context, now, readPunch(context, now, CARD_READ_DAYS), NAG_DAYS + 1)
+        return { NagPlan.kindOf(it, rounds) == NagPlan.DayKind.OFF }
+    }
+
+    /** "ลองเตือนตอนนี้": the deck comes up [NagAlarm.TEST_SECONDS] from now, and answering it writes nothing. */
+    fun nagTest(context: Context) =
+        scheduleOneOff(context, PlannedAlarm(AlarmKind.NAG, LocalDateTime.now().plusSeconds(NagAlarm.TEST_SECONDS), NagAlarm.ID_TEST))
 
     /** How many days after today the plan reads the calendars: past its [PunchClock.HORIZON_HOURS] and the longest lead. */
     private const val PUNCH_READ_DAYS = 4L

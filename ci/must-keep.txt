@@ -165,3 +165,9 @@
 นาฬิกา: แตะเส้นชมพูเห็นนัดของแฟนและตอบว่าว่างไหม | wear/src/main/java/app/omnitask/wear/face/PartnerActivity.kt | internal fun PartnerDay(
 นาฬิกา: มือถือรับคำตอบเรื่องแฟน | app/src/main/java/app/omnitask/notify/WatchListener.kt | AnswersFromWatch.received(
 นาฬิกา: มือถือส่งเวลาว่าง | app/src/main/java/app/omnitask/notify/DialToWatch.kt | open = open(context
+# Klui 2 ม.ค. 2570 "A and please show here too, so both?" และ "Ok" กับภาพจำลองไพ่งานค้าง
+ลิงก์ที่เลยวันขึ้นในกลุ่มเลยกำหนด | shared/src/commonMain/kotlin/app/omnitask/model/AgendaGroups.kt | Bookmarks.overdue(
+ลิงก์ที่เลยวันขึ้นในช่องวันนี้ใต้ปฏิทิน | app/src/main/java/app/omnitask/ui/ViewModes.kt | Bookmarks.overdue(
+เตือนงานค้าง: จอไพ่ทีละใบ | app/src/main/AndroidManifest.xml | android:name=".NagActivity"
+เตือนงานค้าง: สวิตช์และจำนวนครั้ง | app/src/main/java/app/omnitask/ui/NotifySettingsScreen.kt | NagGroup(settings
+เตือนงานค้าง: ขึ้นบนนาฬิกา | wear/src/main/AndroidManifest.xml | android:name=".NagRingActivity"

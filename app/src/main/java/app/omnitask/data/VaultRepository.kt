@@ -257,6 +257,11 @@ class VaultRepository(private val context: Context) {
         return true
     }
 
+    /** Leaves out this round of a repeating task: its line moves to the first round after today, its subtasks open again, and nothing counts as done. */
+    fun skipRound(task: Task, today: LocalDate) = editLines(task) { lines, index ->
+        if (!VaultText.advanceRecurring(lines, index, today, pastToday = true)) throw ConflictException()
+    }
+
     /** [rewriteLine], returning the task's block before and after, for undo. */
     fun rewriteLineRecorded(task: Task, transform: (String) -> String): BlockChange = editLinesRecorded(task) { lines, index ->
         lines[index] = transform(task.raw)

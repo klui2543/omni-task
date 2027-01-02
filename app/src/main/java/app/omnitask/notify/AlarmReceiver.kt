@@ -78,6 +78,8 @@ class AlarmReceiver : BroadcastReceiver() {
             NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED ->
                 if (punchBlocked(context, intent)) PunchAlarm.quietAll()
         }
+        // Answers of the deck of unfinished work, those just given and any that could not be written before.
+        NagAlarm.work(context)
         // Boot, package update and every alarm all end the same way: a fresh plan.
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
@@ -148,6 +150,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 PunchLog.add(context, id, PunchLog.Step.FIRED, if (setFor > 0) setFor.toString() else "")
                 PunchAlarm.show(context, id, text)
             }
+            AlarmKind.NAG -> NagAlarm.ring(context, id, text.ifEmpty { null })
             AlarmKind.RESCAN -> Unit
         }
     }
@@ -252,6 +255,7 @@ class AlarmReceiver : BroadcastReceiver() {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_CALENDAR, tr("นัดในปฏิทิน", "Calendar events"), NotificationManager.IMPORTANCE_HIGH))
             nm.createNotificationChannel(NotificationChannel(CHANNEL_DIGEST, tr("สรุปงาน", "Summaries"), NotificationManager.IMPORTANCE_DEFAULT))
             PunchAlarm.ensureChannel(context)
+            NagAlarm.ensureChannel(context)
         }
 
         /** Fires a test notification a minute from now, so the user can close the app and check it arrives. */

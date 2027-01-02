@@ -2,6 +2,7 @@ package app.omnitask.wear
 
 import android.os.SystemClock
 import android.util.Log
+import app.omnitask.model.NagDeck
 import app.omnitask.model.PunchWatch
 import app.omnitask.model.WatchAgenda
 import app.omnitask.model.WatchDial
@@ -15,7 +16,7 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlin.concurrent.thread
 
 /**
- * Wakes when the phone writes the punch clock reminders or asks about one, writes the calendar face's schedule or the
+ * Wakes when the phone writes the punch clock reminders or asks about one, sends the deck of unfinished work, writes the calendar face's schedule or the
  * list of tasks and events, or writes or removes the wake alarm, even if the watch app is closed.
  */
 class WakeListener : WearableListenerService() {
@@ -23,6 +24,9 @@ class WakeListener : WearableListenerService() {
         events.forEach { e ->
             if (e.dataItem.uri.path == PunchWatch.TO_WATCH && e.type == DataEvent.TYPE_CHANGED) {
                 PunchBell.fromPhone(this, DataMapItem.fromDataItem(e.dataItem).dataMap)
+            }
+            if (e.dataItem.uri.path == NagDeck.TO_WATCH && e.type == DataEvent.TYPE_CHANGED) {
+                NagBell.fromPhone(this, DataMapItem.fromDataItem(e.dataItem).dataMap)
             }
             // A schedule the phone takes back is no reason to empty the face; only a new one changes it.
             if (e.dataItem.uri.path == WatchDial.PATH && e.type == DataEvent.TYPE_CHANGED) {

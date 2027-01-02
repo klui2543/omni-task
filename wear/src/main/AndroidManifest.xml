@@ -64,6 +64,16 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <!-- The deck of unfinished work from the phone. The plain theme, so a swipe closes it. -->
+        <activity
+            android:name=".NagRingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="app.omnitask.nag"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
         <receiver android:name=".RingReceiver" android:exported="false" />
 
         <receiver android:name=".PunchReceiver" android:exported="false" />
@@ -91,6 +101,7 @@
                 <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/wake" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/plan" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/nag/deck" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/plan" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/agenda" />
             </intent-filter>

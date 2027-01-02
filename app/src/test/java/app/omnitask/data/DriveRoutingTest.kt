@@ -142,6 +142,67 @@ class DriveRoutingTest {
         app.omnitask.notify.TicksFromWatch.keep(context, null)
     }
 
+    /** Answers to the deck of unfinished work ([app.omnitask.notify.NagAlarm.work]) end up in the note, each once. */
+    @Test
+    fun answersToTheDeckAreWrittenInTheNote() {
+        val day = LocalDate.fromEpochDays(java.time.LocalDate.now().toEpochDay().toInt())
+        fun ago(n: Int) = LocalDate.fromEpochDays(day.toEpochDays() - n)
+        val note = drive.nodes.values.first { it.name == "Omni note.md" }
+        fun put(text: String) { note.text = text; note.version++ }
+        fun text() = drive.text(omni, "Omni note.md")!!
+        val repo = VaultRepository(context)
+        val read = { repo.load(vault).tasks }
+        val store = app.omnitask.notify.NagStore
+        fun deck(id: String, test: Boolean = false) = app.omnitask.model.NagDeck.build(id, 1, day, read(), emptyList(), rings = false, test = test) { false }
+            .also { d -> store.change(context) { app.omnitask.model.NagKept(deck = d) } }
+        fun say(title: String, answer: app.omnitask.model.NagDeck.Answer) = store.change(context) { k ->
+            val card = k.deck!!.cards.first { it.title == title }
+            k.say(k.deck!!.id, card.id, answer, day.toEpochDays(), System.currentTimeMillis())
+        }
+        val work = { app.omnitask.notify.NagAlarm.work(context, read) }
+
+        put("- [ ] จ่ายบิล ⏫ 📅 ${ago(5)}\n    - รายละเอียด\n- [ ] อ่านบทความ ⏳ ${ago(3)}\n- [ ] รดน้ำ 🔁 every day 📅 ${ago(2)}\n- [ ] ทิ้งได้ 📅 ${ago(1)}\n- [ ] ไม่มีวัน\n")
+        deck("1")
+        say("จ่ายบิล", app.omnitask.model.NagDeck.Answer.TODAY)
+        say("อ่านบทความ", app.omnitask.model.NagDeck.Answer.TODAY)
+        say("รดน้ำ", app.omnitask.model.NagDeck.Answer.DROP)
+        say("ทิ้งได้", app.omnitask.model.NagDeck.Answer.DROP)
+        say("ไม่มีวัน", app.omnitask.model.NagDeck.Answer.TODAY)
+        work()
+        val next = LocalDate.fromEpochDays(day.toEpochDays() + 1)
+        val after = "- [ ] จ่ายบิล ⏫ 📅 $day\n    - รายละเอียด\n- [ ] อ่านบทความ ⏳ $day\n- [ ] รดน้ำ 🔁 every day 📅 $next\n- [-] ทิ้งได้ 📅 ${ago(1)} ❌ $day\n- [ ] ไม่มีวัน 📅 $day\n"
+        check(text() == after) { text() }
+        check(store.kept(context).outbox.isEmpty())
+        work()
+        check(text() == after) { text() }
+
+        // Lines moved down are still found; one ticked since the card was made stays as it is.
+        put("- [ ] ก 📅 ${ago(2)}\n- [ ] ข 📅 ${ago(1)}\n")
+        deck("2")
+        say("ก", app.omnitask.model.NagDeck.Answer.TODAY)
+        say("ข", app.omnitask.model.NagDeck.Answer.TODAY)
+        put("- [ ] ใหม่\n- [x] ก 📅 ${ago(2)} ✅ $day\n- [ ] ข 📅 ${ago(1)}\n")
+        work()
+        check(text() == "- [ ] ใหม่\n- [x] ก 📅 ${ago(2)} ✅ $day\n- [ ] ข 📅 $day\n") { text() }
+
+        // Notes that cannot be read: the answer waits and is written later.
+        put("- [ ] ค 📅 ${ago(1)}\n")
+        deck("3")
+        say("ค", app.omnitask.model.NagDeck.Answer.TODAY)
+        app.omnitask.notify.NagAlarm.work(context) { error("no notes") }
+        check(store.kept(context).run { failed && outbox.size == 1 })
+        work()
+        check(text() == "- [ ] ค 📅 $day\n" && store.kept(context).run { !failed && outbox.isEmpty() }) { text() }
+
+        // A try writes nothing.
+        put("- [ ] ง 📅 ${ago(1)}\n")
+        deck("4", test = true)
+        say("ง", app.omnitask.model.NagDeck.Answer.TODAY)
+        work()
+        check(text() == "- [ ] ง 📅 ${ago(1)}\n") { text() }
+        store.change(context) { app.omnitask.model.NagKept() }
+    }
+
     @Test
     fun anEditedNoteReadsBackWithoutLoadingTheVault() {
         val repo = VaultRepository(context)

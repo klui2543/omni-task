@@ -8,7 +8,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
-/** What the user turned on in the notification settings. Everything is on by default except the punch clock. */
+/** What the user turned on in the notification settings. Everything is on by default except the punch clock and the deck of unfinished work. */
 data class NotifySettings(
     val taskReminders: Boolean = true,
     val digestTimes: List<LocalTime> = listOf(LocalTime.of(6, 30)),
@@ -35,6 +35,12 @@ data class NotifySettings(
     val punchNightTo: LocalTime = LocalTime.of(6, 0),
     /** How long before a night round starts to remind to punch in, in minutes. */
     val punchNightLeadMinutes: Int = 60,
+    /** The deck of unfinished work ([app.omnitask.model.NagDeck]); a new way, so off until the owner turns it on. */
+    val nagOn: Boolean = false,
+    /** How many times it comes up on a day off, a day with work, and a day a night shift ended ([app.omnitask.model.NagPlan]). */
+    val nagOffDay: Int = 3,
+    val nagWorkDay: Int = 1,
+    val nagNightDay: Int = 1,
 ) {
     companion object {
         val WEEKLY_DAY: DayOfWeek = DayOfWeek.SUNDAY
@@ -107,7 +113,7 @@ data class CalendarEvent(
     }
 }
 
-enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST, PUNCH }
+enum class AlarmKind { TASK, EVENT, DIGEST, WEEKLY, RESCAN, TEST, PUNCH, NAG }
 
 /**
  * One alarm to set. [id] is stable for the same thing across rescans, so re-planning replaces an alarm

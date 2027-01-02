@@ -97,6 +97,16 @@
             android:launchMode="singleTop"
             android:taskAffinity="app.omnitask.punch" />
 
+        <!-- The deck of unfinished work, over the lock screen, in a task of its own as the punch clock's. -->
+        <activity
+            android:name=".NagActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="app.omnitask.nag" />
+
         <!-- "Open with" on an APK file: Omni installs its own update. -->
         <activity
             android:name=".install.InstallActivity"
@@ -142,6 +152,7 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/punch/taps" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/ticks" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/dial/answers" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/nag/taps" />
             </intent-filter>
         </service>
 

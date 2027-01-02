@@ -37,6 +37,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,17 +71,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omnitask.model.Lang
+import app.omnitask.model.NagPlan
 import app.omnitask.model.PunchClock
 import app.omnitask.model.tr
 import app.omnitask.notify.AlarmReceiver
+import app.omnitask.notify.NagAlarm
 import app.omnitask.notify.NotifySettings
 import app.omnitask.notify.PunchAlarm
 import app.omnitask.notify.PunchLog
 import app.omnitask.notify.PunchStore
 import app.omnitask.notify.Scheduler
+import app.omnitask.notify.nagCounts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
 
@@ -112,7 +118,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
     LaunchedEffect(Unit) { AlarmReceiver.ensureChannels(context) }
 
-    val perms = remember(tick, Lang.english, settings.punchOn) {
+    val perms = remember(tick, Lang.english, settings.punchOn, settings.nagOn) {
         listOfNotNull(
             Perm(
                 tr("แสดงการแจ้งเตือน", "Show notifications"),
@@ -130,8 +136,8 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 openSettings.launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             },
             // The punch clock reminder opens over the lock screen only with this; Android 14 asks for it on its own page.
-            // Listed only while that reminder is on.
-            if (!settings.punchOn) null else Perm(tr("แสดงเต็มจอ", "Full screen"), PunchAlarm.canFullScreen(context)) {
+            // Listed only while that reminder, or the deck of unfinished work, is on.
+            if (!settings.punchOn && !settings.nagOn) null else Perm(tr("แสดงเต็มจอ", "Full screen"), PunchAlarm.canFullScreen(context)) {
                 if (Build.VERSION.SDK_INT >= 34) {
                     openSettings.launch(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
                 }
@@ -224,6 +230,7 @@ fun NotifySettingsScreen(settings: NotifySettings, onChange: (NotifySettings) ->
                 SwitchRow(tr("ทบทวนสัปดาห์", "Weekly review"), tr("ทุกวันอาทิตย์ 20:00", "Sundays at 20:00"), settings.weeklyReview) { onChange(settings.copy(weeklyReview = it)) }
             }
         }
+        item { NagGroup(settings, tick, onChange) }
         item {
             PunchGroup(
                 settings, tick, onChange,
@@ -534,6 +541,104 @@ private fun PunchLastBox() {
         val ink = if (s.bad) C.amber else C.text
         Text(s.title, color = ink, fontSize = TS.caption, fontWeight = FontWeight.SemiBold)
         s.lines.forEach { Text(it, color = ink, fontSize = TS.caption) }
+    }
+}
+
+/**
+ * "เตือนงานค้าง" (owner's "Ok" to the mock, 2027-01-02): the switch, how many times on a day off, a day with work and a day
+ * a night shift ended, when it comes next, and "ลองเตือนตอนนี้".
+ */
+@Composable
+private fun NagGroup(settings: NotifySettings, refresh: Int, onChange: (NotifySettings) -> Unit) {
+    val context = LocalContext.current
+    Card {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SwitchRow(tr("เตือนงานค้าง", "Unfinished work"), tr("ไพ่ทีละใบ มือถือและนาฬิกา", "One card at a time, phone and watch"), settings.nagOn) { onChange(settings.copy(nagOn = it)) }
+            if (!settings.nagOn) return@Column
+            CountRow(tr("วันหยุด", "Day off"), NagPlan.DayKind.OFF, settings.nagOffDay, NagPlan.MAX_OFF) { onChange(settings.copy(nagOffDay = it)) }
+            CountRow(tr("วันทำงานหรือมีเวร", "Work or a shift"), NagPlan.DayKind.WORK, settings.nagWorkDay, NagPlan.MAX_WORK) { onChange(settings.copy(nagWorkDay = it)) }
+            CountRow(tr("วันลงเวรดึก", "After a night shift"), NagPlan.DayKind.NIGHT, settings.nagNightDay, NagPlan.MAX_WORK) { onChange(settings.copy(nagNightDay = it)) }
+            Divider()
+            val latest by rememberUpdatedState(settings)
+            var read by remember { mutableStateOf(false) }
+            var next by remember { mutableStateOf<Pair<NagPlan.Ring, String?>?>(null) }
+            LaunchedEffect(settings.nagCounts, refresh) {
+                next = withContext(Dispatchers.IO) { Scheduler.nagPreview(context, latest) }
+                read = true
+            }
+            Column(Modifier.padding(vertical = 12.dp)) {
+                Text(tr("เตือนครั้งหน้า", "Next reminder"), color = C.muted, fontSize = TS.caption)
+                val ring = next?.first
+                Text(
+                    when {
+                        ring != null -> nagWhen(ring)
+                        read -> tr("ไม่มีในสัปดาห์นี้", "None this week")
+                        else -> ""
+                    },
+                    color = C.text, fontSize = TS.title, fontWeight = FontWeight.SemiBold,
+                )
+                ring?.after?.let { end ->
+                    val name = next?.second ?: tr("งาน", "work")
+                    Text(tr("หลังเลิก $name ${hhmm(end.time)}", "After $name ends at ${hhmm(end.time)}"), color = C.muted, fontSize = TS.caption)
+                }
+            }
+            var tried by remember { mutableStateOf(false) }
+            TryButton(tr("ลองเตือนตอนนี้", "Try it now")) {
+                Scheduler.nagTest(context)
+                tried = true
+            }
+            val open = remember(refresh) { NagAlarm.canShow(context) }
+            Text(
+                when {
+                    !open -> tr("แจ้งเตือน “เตือนงานค้าง” ปิดอยู่ หรือไม่ได้ตั้งให้เด้ง", "The “Unfinished work” notifications are off or not set to pop up")
+                    !PunchAlarm.canFullScreen(context) -> tr("ยังไม่อนุญาตแสดงเต็มจอ: จะเด้งเป็นแถบแทน", "Full screen is not allowed: it pops up as a banner instead")
+                    tried -> tr("ขึ้นใน ${NagAlarm.TEST_SECONDS} วินาที ล็อกจอรอดูได้", "Comes up in ${NagAlarm.TEST_SECONDS} seconds; you can lock the screen and wait")
+                    else -> tr("ตอบไพ่ตอนลองไม่ถูกบันทึก", "Answers during a try are not saved")
+                },
+                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
+                color = if (open) C.muted else C.amber, fontSize = TS.caption, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** "วันนี้ ราว 17:30", "พรุ่งนี้ ราว 10:00" or the weekday. */
+private fun nagWhen(ring: NagPlan.Ring): String {
+    val today = LocalDate.now()
+    val day = when (ring.at.date) {
+        today -> tr("วันนี้", "Today")
+        today.plusDays(1) -> tr("พรุ่งนี้", "Tomorrow")
+        else -> ring.at.date.format(SHORT_DATE)
+    }
+    return day + tr(" ราว ", " around ") + hhmm(ring.at.time)
+}
+
+/** One kind of day: when it rings, and how many times, picked from a small menu. */
+@Composable
+private fun CountRow(title: String, kind: NagPlan.DayKind, count: Int, max: Int, onPick: (Int) -> Unit) {
+    fun times(n: Int) = if (n == 0) tr("ไม่เตือน", "Off") else tr("$n ครั้ง", if (n == 1) "once" else "$n times")
+    var open by remember { mutableStateOf(false) }
+    Divider()
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = C.text, fontSize = TS.body)
+            if (count > 0) Text(NagPlan.timesLine(kind, count), color = C.muted, fontSize = TS.caption)
+        }
+        Box {
+            Box(
+                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, C.control, RoundedCornerShape(12.dp))
+                    .clickable { open = true }.padding(horizontal = 14.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(times(count), color = C.text, fontSize = TS.body) }
+            DropdownMenu(open, { open = false }, containerColor = C.raised) {
+                (0..max).forEach { n ->
+                    DropdownMenuItem({ Text(times(n), color = if (n == count) C.accentText else C.text, fontSize = TS.body) }, {
+                        open = false
+                        onPick(n)
+                    })
+                }
+            }
+        }
     }
 }
 
