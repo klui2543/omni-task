@@ -1,7 +1,6 @@
 package app.omnitask.notify
 
 import android.content.Context
-import android.util.Log
 import app.omnitask.model.Lang
 import app.omnitask.model.NagDeck
 import app.omnitask.model.PunchWatch
@@ -12,8 +11,6 @@ import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.WearableListenerService
-import app.omnitask.widget.OmniWidgets
-import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import app.omnitask.time.*
@@ -37,10 +34,7 @@ class WatchListener : WearableListenerService() {
             if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == NagDeck.TO_PHONE) {
                 Lang.load(this)
                 AlarmReceiver.ensureChannels(this)
-                if (NagAlarm.taps(this, DataMapItem.fromDataItem(e.dataItem).dataMap.getString(NagDeck.KEY))) {
-                    Scheduler.reschedule(this, Scheduler.loadVaultTasks(this))
-                    runBlocking { runCatching { OmniWidgets.refresh(this@WatchListener) }.onFailure { Log.w("WatchListener", "the widgets were not redrawn", it) } }
-                }
+                NagAlarm.taps(this, DataMapItem.fromDataItem(e.dataItem).dataMap.getString(NagDeck.KEY))
                 return@forEach
             }
             if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == WatchTodo.TO_PHONE) {

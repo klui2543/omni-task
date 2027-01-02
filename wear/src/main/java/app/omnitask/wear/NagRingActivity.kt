@@ -93,7 +93,7 @@ class NagRingActivity : ComponentActivity() {
 
     @Composable
     private fun Sent() {
-        Screen { Label(tr("ส่งไปที่มือถือแล้ว", "Sent to the phone"), W.text, 16, FontWeight.Medium) }
+        Screen { Label(tr("แตะเปิดต่อที่มือถือ", "Tap it on the phone"), W.text, 16, FontWeight.Medium) }
         LaunchedEffect(Unit) {
             delay(2_000)
             finish()

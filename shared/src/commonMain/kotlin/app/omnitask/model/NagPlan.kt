@@ -102,7 +102,7 @@ object NagPlan {
         return when {
             count == 0 -> tr("ไม่เตือน", "No reminder")
             kind == DayKind.OFF -> tr("ราว ", "Around ") + joined(offTimes(count))
-            kind == DayKind.WORK -> if (count == 1) tr("หลังเลิก 1 ชั่วโมง", "An hour after work") else tr("หลังเลิก 1 ชั่วโมง และตอนค่ำ", "An hour after work, and later in the evening")
+            kind == DayKind.WORK -> if (count == 1) tr("หลังเลิก 1 ชั่วโมง เลิกดึกเตือนก่อนเข้างาน", "An hour after work, or before it when it ends late") else tr("หลังเลิก 1 ชั่วโมง และตอนค่ำ", "An hour after work, and later in the evening")
             else -> tr("ตอนเย็น ให้ได้นอนก่อน", "In the evening, after some sleep")
         }
     }

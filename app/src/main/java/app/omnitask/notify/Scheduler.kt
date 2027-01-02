@@ -325,14 +325,17 @@ object Scheduler {
 
     private const val NAG_DAYS = 6L
 
-    /** When the deck comes up next and the work it follows ("I-11 รอบกลางวัน"), for the settings. Reads the calendars: not on the main thread. */
-    fun nagPreview(context: Context, settings: NotifySettings): Pair<NagPlan.Ring, String?>? {
+    /** When the deck comes up next and the work it follows ("I-11 รอบกลางวัน"), and whether the calendars were [read], for the settings. */
+    data class NagPreview(val ring: NagPlan.Ring?, val work: String?, val read: Boolean)
+
+    /** Reads the calendars: not on the main thread. */
+    fun nagPreview(context: Context, settings: NotifySettings): NagPreview {
         val now = LocalDateTime.now()
         val input = readPunch(context, now, CARD_READ_DAYS)
-        val ring = nagNext(context, now, settings, input) ?: return null
+        val ring = nagNext(context, now, settings, input) ?: return NagPreview(null, null, input.read)
         val block = ring.after?.let { end -> rounds(context, now, input, NAG_DAYS + 1).firstOrNull { it.end == end } }
         val name = block?.let { PunchClock.work(it, input.events, input.profile, input.facts, PunchStore.state(context).ends).maxByOrNull { s -> s.end } }?.let(PunchClock::workName)
-        return ring to name
+        return NagPreview(ring, name, input.read)
     }
 
     /** Whether a day of the coming week has no work, for the deck to put things off to. */

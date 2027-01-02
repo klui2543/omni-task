@@ -30,12 +30,16 @@ data class NagKept(
     /** [card] of the deck [id] got [answer] on the day [today]. A deck of another day takes no more answers. */
     fun say(id: String, card: String, answer: NagDeck.Answer, today: Int, now: Long): NagKept {
         val d = deck?.takeIf { it.id == id && it.today == today } ?: return this
-        val next = d.say(card, answer)
+        return took(d, d.say(card, answer), card, answer, now)
+    }
+
+    /** The deck [d] became [next] by [answer] to [card]; the same answer again writes nothing. */
+    private fun took(d: NagDeck.Deck, next: NagDeck.Deck, card: String, answer: NagDeck.Answer, now: Long): NagKept {
         if (next == d) return this
         val said = next.said.first { it.card == card }
         val writes = !d.test && answer != NagDeck.Answer.SKIP
-        val todo = if (writes) listOf(Todo(id, d.cards.first { it.id == card }, said, today, now, hold = answer == NagDeck.Answer.DROP)) else emptyList()
-        return released().copy(deck = next).run { copy(outbox = outbox + todo, answered = if (writes) today else answered) }
+        val todo = if (writes) listOf(Todo(d.id, d.cards.first { it.id == card }, said, d.today, now, hold = answer == NagDeck.Answer.DROP)) else emptyList()
+        return released().copy(deck = next).run { copy(outbox = outbox + todo, answered = if (writes) d.today else answered) }
     }
 
     /** Takes back the "ไม่ทำแล้ว" not written yet. */
@@ -61,9 +65,9 @@ data class NagKept(
     fun fromWatch(taps: NagDeck.Taps, now: Long): NagKept {
         if (taps.test && taps.id != deck?.id) return this
         val d = deck?.takeIf { it.id == taps.id }
-        if (d != null) return taps.said.fold(this) { k, s -> k.say(d.id, s.card, s.answer, d.today, now) }.let { k ->
-            // Given on the watch, where nothing is taken back.
-            k.released()
+        if (d != null) return taps.said.fold(this) { k, s -> k.took(k.deck!!, k.deck.hear(s), s.card, s.answer, now) }.let { k ->
+            // Given on the watch, where nothing is taken back. Nothing new there leaves the phone's own "ไม่ทำแล้ว" open to be.
+            if (k == this) this else k.released()
         }
         val have = outbox.map { it.deck to it.card.id }.toSet()
         val late = taps.said.filter { it.answer != NagDeck.Answer.SKIP && (taps.id to it.card) !in have }

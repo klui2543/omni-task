@@ -78,10 +78,11 @@ class AlarmReceiver : BroadcastReceiver() {
             NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED, NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED ->
                 if (punchBlocked(context, intent)) PunchAlarm.quietAll()
         }
-        // Answers of the deck of unfinished work, those just given and any that could not be written before.
-        NagAlarm.work(context)
         // Boot, package update and every alarm all end the same way: a fresh plan.
         Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
+        // Answers of the deck of unfinished work, those just given and any that could not be written before. After the plan,
+        // so no reminder waits for the notes; the days they moved are planned again.
+        if (NagAlarm.work(context)) Scheduler.reschedule(context, Scheduler.loadVaultTasks(context))
         // The same wakes keep the home-screen widgets current (and roll them over at the 3-hour rescan).
         runCatching { runBlocking { OmniWidgets.refresh(context) } }
         // On the quiet rescans the watch's calendar face is told before the phone may put Omni to sleep again.

@@ -29,6 +29,7 @@ import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import java.time.ZoneId
 
 /**
  * The reminder of unfinished work ([NagDeck], owner's "Ok" to the mock, 2027-01-02). With the phone locked or dark the
@@ -49,6 +50,8 @@ object NagAlarm {
     private const val NOTE_OPEN = "nag-open"
     private const val LATER_MINUTES = 15L
     const val TEST_SECONDS = 10L
+    private const val WORK_MS = 8_000L
+    private const val KEEP_DAYS = 2
 
     fun ensureChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -84,7 +87,7 @@ object NagAlarm {
             }
             if (!fresh || kept.answered == now.date.toEpochDays()) return
             // Work comes first: two full screens at once would hide the punch clock's.
-            if (id != ID_LATER && PunchAlarm.nextRinging(context, "") != null) return later(context, now)
+            if (punchIsUp(context)) return later(context, now)
         }
         val tasks = try {
             Scheduler.readVaultTasks(context)
@@ -114,6 +117,10 @@ object NagAlarm {
     private fun later(context: Context, now: LocalDateTime) =
         Scheduler.scheduleOneOff(context, PlannedAlarm(AlarmKind.NAG, now.plusMinutes(LATER_MINUTES), ID_LATER))
 
+    /** A punch reminder rings, or is still on the screen from before the app was closed. */
+    private fun punchIsUp(context: Context): Boolean = PunchAlarm.nextRinging(context, "") != null ||
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.notification.channelId == PunchAlarm.CHANNEL || it.notification.channelId == PunchAlarm.CHANNEL_STILL }
+
     /** The screen is on and unlocked. */
     private fun inUse(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java).isInteractive && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -125,7 +132,7 @@ object NagAlarm {
             return
         }
         val card = deck.current ?: return
-        val more = deck.left - 1
+        val more = deck.more
         val text = NagDeck.lateLine(card) + if (more > 0) tr(" และยังมีอีก $more อย่าง", ", and $more more") else ""
         val screen = screen(context, now = false)
         val b = NotificationCompat.Builder(context, CHANNEL)
@@ -137,6 +144,8 @@ object NagAlarm {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(screen)
             .setAutoCancel(true)
+            // Tomorrow it would open nothing.
+            .setTimeoutAfter(millisLeftToday())
             // The watch has the deck itself, or is meant to stay quiet.
             .setLocalOnly(true)
             .addAction(0, NagDeck.nowLabel(card), screen(context, now = true))
@@ -150,6 +159,9 @@ object NagAlarm {
             Log.w(TAG, "notifications are not allowed, so the deck does not come up", e)
         }
     }
+
+    private fun millisLeftToday(): Long =
+        LocalDate.now().plusDays(1).atStartOfDay().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() - System.currentTimeMillis()
 
     private fun screen(context: Context, now: Boolean): PendingIntent = PendingIntent.getActivity(
         context, if (now) 1 else 0, NagActivity.intent(context, now), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -170,9 +182,9 @@ object NagAlarm {
     /** Has the receiver write what was answered, which goes on after the screen is gone. */
     fun writeSoon(context: Context) = context.sendBroadcast(Intent(context, AlarmReceiver::class.java).setAction(ACTION_WORK))
 
-    /** Taps from the watch. True when something changed, so the plan and the widgets follow. */
-    fun taps(context: Context, text: String?): Boolean {
-        val taps = NagDeck.parseTaps(text) ?: return false
+    /** Taps from the watch. */
+    fun taps(context: Context, text: String?) {
+        val taps = NagDeck.parseTaps(text) ?: return Unit.also { Log.w(TAG, "the watch's answers cannot be read") }
         val before = NagStore.kept(context)
         val after = NagStore.change(context) { it.fromWatch(taps, System.currentTimeMillis()) }
         if (after.deck != before.deck) {
@@ -182,9 +194,8 @@ object NagAlarm {
         // "ทำตอนนี้", "เปิดบนมือถือ" or "เริ่มงานแรก" there: the phone has it ready to open.
         val open = taps.start ?: taps.said.firstOrNull { it.answer == NagDeck.Answer.NOW }?.card
         if (open != null && (after != before || taps.start != null)) taps.cards.firstOrNull { it.id == open }?.let { offer(context, it, taps) }
-        if (after == before) return false
-        work(context)
-        return true
+        // By the receiver, so a punch tap from the watch does not wait behind the notes here.
+        if (after != before) writeSoon(context)
     }
 
     private fun offer(context: Context, card: NagDeck.Card, taps: NagDeck.Taps) {
@@ -217,38 +228,52 @@ object NagAlarm {
 
     /**
      * Writes the answers whose time has come into their notes. A line ticked, moved or changed since the card was made is
-     * left as it is: that is the newer word on it. Notes that cannot be read or written keep the answer for the next wake.
+     * left as it is: that is the newer word on it. Notes that cannot be read or written keep the answer for the next wake,
+     * for [KEEP_DAYS]; what was not answered by then is still unfinished and is asked again. Alarms wait for this to end, so
+     * after [WORK_MS] the rest goes to a wake of its own. True when a note may have changed.
      */
     @Synchronized
-    fun work(context: Context, read: () -> List<Task> = { Scheduler.readVaultTasks(context) }) {
-        val ready = NagStore.kept(context).ready(System.currentTimeMillis())
-        if (ready.isEmpty()) return
+    fun work(context: Context, read: () -> List<Task> = { Scheduler.readVaultTasks(context) }): Boolean {
+        val began = System.currentTimeMillis()
+        val ready = NagStore.kept(context).ready(began)
+        if (ready.isEmpty()) return false
         val repo = VaultRepository(context)
         var tasks: List<Task>? = null
         var failed = false
+        var wrote = false
         for (todo in ready) {
+            if (System.currentTimeMillis() - began > WORK_MS) {
+                // Not after a failure: notes that cannot be reached would be tried without end.
+                if (!failed) writeSoon(context)
+                break
+            }
             val done = try {
                 if (todo.card.kind == NagDeck.Kind.LINK) writeLink(context, repo, todo)
                 else writeTask(context, repo, todo, tasks ?: read().also { tasks = it })
+                wrote = true
                 true
             } catch (e: VaultRepository.ConflictException) {
                 Log.w(TAG, "the line changed since the card was made, so it stays as it is", e)
                 true
             } catch (e: Exception) {
-                Log.w(TAG, "an answer was not written, it waits for the next wake", e)
-                false
+                val old = LocalDate.now().toEpochDays() - todo.made > KEEP_DAYS
+                Log.w(TAG, if (old) "an answer could not be written for days, it is let go" else "an answer was not written, it waits for the next wake", e)
+                old
             }
             // By its content, as answers may have come in meanwhile.
             if (done) NagStore.change(context) { k -> k.copy(outbox = k.outbox.filterNot { it.deck == todo.deck && it.card.id == todo.card.id }) }
             else failed = true
         }
         NagStore.change(context) { it.copy(failed = failed) }
+        return wrote
     }
 
     private fun writeTask(context: Context, repo: VaultRepository, todo: NagKept.Todo, tasks: List<Task>) {
         val card = todo.card
         val today = LocalDate.fromEpochDays(todo.made)
         val line = NagDeck.newLine(card, todo.said, today) ?: return
+        // A note that would not open reads as one with no tasks: not the same as the task being gone.
+        check(tasks.any { it.fileUri == card.file }) { "no task was read from ${card.file}" }
         val same = tasks.filter { it.raw == card.raw && it.fileUri == card.file && !it.todayCopy }
         val task = same.firstOrNull { it.lineIndex == card.index } ?: same.firstOrNull() ?: return Unit.also { Log.w(TAG, "the task is no longer there as it was") }
         if (todo.said.answer == NagDeck.Answer.DROP && card.repeats) {

@@ -561,9 +561,10 @@ private fun NagGroup(settings: NotifySettings, refresh: Int, onChange: (NotifySe
             Divider()
             val latest by rememberUpdatedState(settings)
             var read by remember { mutableStateOf(false) }
+            var unread by remember { mutableStateOf(false) }
             var next by remember { mutableStateOf<Pair<NagPlan.Ring, String?>?>(null) }
             LaunchedEffect(settings.nagCounts, refresh) {
-                next = withContext(Dispatchers.IO) { Scheduler.nagPreview(context, latest) }
+                withContext(Dispatchers.IO) { Scheduler.nagPreview(context, latest) }.let { next = it.ring?.to(it.work); unread = !it.read }
                 read = true
             }
             Column(Modifier.padding(vertical = 12.dp)) {
@@ -581,6 +582,8 @@ private fun NagGroup(settings: NotifySettings, refresh: Int, onChange: (NotifySe
                     val name = next?.second ?: tr("งาน", "work")
                     Text(tr("หลังเลิก $name ${hhmm(end.time)}", "After $name ends at ${hhmm(end.time)}"), color = C.muted, fontSize = TS.caption)
                 }
+                Text(tr("ตอบไพ่แล้ว วันนั้นไม่เตือนอีก", "Once you answer, no more that day"), color = C.muted, fontSize = TS.caption)
+                if (unread) Text(tr("อ่านปฏิทินไม่ได้ อาจเตือนระหว่างเวร", "The calendar cannot be read, so it may come up during a shift"), color = C.amber, fontSize = TS.caption)
             }
             var tried by remember { mutableStateOf(false) }
             TryButton(tr("ลองเตือนตอนนี้", "Try it now")) {

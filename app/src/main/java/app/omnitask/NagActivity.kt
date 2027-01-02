@@ -81,9 +81,6 @@ class NagActivity : ComponentActivity() {
 
     private var locked by mutableStateOf(false)
 
-    /** Waiting for the phone to be unlocked to open what was picked: closing now would call that off. */
-    private var starting by mutableStateOf(false)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.load(this)
@@ -109,7 +106,7 @@ class NagActivity : ComponentActivity() {
                         when {
                             deck == null -> LaunchedEffect(Unit) { finish() }
                             // "ทำตอนนี้" or "พอแค่นี้", on the watch too: there is nothing left to show.
-                            deck.stopped || deck.said.any { it.answer == NagDeck.Answer.NOW } -> if (!starting) LaunchedEffect(Unit) { finish() }
+                            deck.stopped || deck.said.any { it.answer == NagDeck.Answer.NOW } -> LaunchedEffect(Unit) { finish() }
                             deck.current == null -> End(deck, kept)
                             else -> Question(deck, deck.current!!, kept)
                         }
@@ -149,15 +146,21 @@ class NagActivity : ComponentActivity() {
         val deck = NagStore.kept(this).deck ?: return false
         val card = deck.current ?: return false
         answer(deck, card, NagDeck.Answer.NOW)
-        return true
+        // Locked, the card stays under the unlock screen, in case that is called off.
+        return isFinishing
     }
 
     private fun answer(deck: NagDeck.Deck, card: NagDeck.Card, answer: NagDeck.Answer) {
+        // Nothing is said until the phone is unlocked: called off, the card is still there.
+        if (answer == NagDeck.Answer.NOW) unlocked { say(deck, card, answer) } else say(deck, card, answer)
+    }
+
+    private fun say(deck: NagDeck.Deck, card: NagDeck.Card, answer: NagDeck.Answer) {
         val kept = NagStore.change(this) { it.say(deck.id, card.id, answer, LocalDate.now().toEpochDays(), System.currentTimeMillis()) }
         NagAlarm.push(this)
         // The rest go together when the deck is over or the screen closes ([onStop]): each write plans and redraws everything.
         if (kept.deck?.over == true) NagAlarm.writeSoon(this)
-        if (answer == NagDeck.Answer.NOW) start(kept.deck ?: deck, card)
+        if (answer == NagDeck.Answer.NOW) open(kept.deck ?: deck, card)
     }
 
     private fun stop(deck: NagDeck.Deck) {
@@ -167,24 +170,23 @@ class NagActivity : ComponentActivity() {
         finish()
     }
 
-    /** Opens [card]'s task or link; over the lock screen the phone is unlocked first. */
-    private fun start(deck: NagDeck.Deck, card: NagDeck.Card) {
-        val open = NagAlarm.openIntent(this, card, deck.answerOf(card), deck.today)
-        fun go() {
-            try {
-                startActivity(open)
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, tr("ไม่พบแอปที่เปิดลิงก์นี้ได้", "No app can open this link"), Toast.LENGTH_SHORT).show()
-            }
-            finish()
+    /** Opens [card]'s task or link and closes the deck. */
+    private fun open(deck: NagDeck.Deck, card: NagDeck.Card) {
+        try {
+            startActivity(NagAlarm.openIntent(this, card, deck.answerOf(card), deck.today))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, tr("ไม่พบแอปที่เปิดลิงก์นี้ได้", "No app can open this link"), Toast.LENGTH_SHORT).show()
         }
+        finish()
+    }
+
+    /** Does [go], over the lock screen once the phone is unlocked. */
+    private fun unlocked(go: () -> Unit) {
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (!keyguard.isKeyguardLocked) return go()
-        starting = true
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = go()
             override fun onDismissError() = go()
-            override fun onDismissCancelled() = finish()
         })
     }
 
@@ -272,19 +274,26 @@ class NagActivity : ComponentActivity() {
     private fun ColumnScope.End(deck: NagDeck.Deck, kept: NagKept) {
         val now = deck.cardsSaid(NagDeck.Answer.TODAY)
         val week = deck.cardsSaid(NagDeck.Answer.WEEK).sortedBy { it.second.day }
+        val quiet = when {
+            deck.test -> tr("ลองเตือน ไม่มีอะไรถูกบันทึก", "A try, nothing is saved")
+            deck.answered -> tr("ไม่ทวงซ้ำวันนี้", "No more reminders today")
+            else -> tr("ไว้รอบหน้าค่อยเตือนใหม่", "It comes up again next time")
+        }
+        // Only when it is true of every other card.
+        val rest = week.isNotEmpty() && deck.pile == now.size + week.size
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             Text(
                 if (now.isEmpty()) tr("ตอบครบแล้ว", "All answered") else tr("วันนี้ทำ ${now.size} งานพอ", "Just ${now.size} for today"),
                 color = C.text, fontSize = 23.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold,
             )
-            Text(if (week.isEmpty()) tr("ไม่ทวงซ้ำวันนี้", "No more reminders today") else tr("ที่เหลือจัดวันให้แล้ว ไม่ทวงซ้ำวันนี้", "The rest have a day now. No more reminders today"), color = C.muted, fontSize = TS.body)
+            Text(if (rest && !deck.test) tr("ที่เหลือจัดวันให้แล้ว ", "The rest have a day now. ") + quiet else quiet, color = C.muted, fontSize = TS.body)
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             now.forEachIndexed { i, (card, _) -> EndRow(card, NagDeck.todayLabel(), first = i == 0) }
             if (week.isNotEmpty()) Text("${NagDeck.weekLabel()} ${week.size}", Modifier.padding(top = 10.dp), color = C.muted, fontSize = TS.body, fontWeight = FontWeight.Medium)
             week.forEach { (card, said) -> EndRow(card, said.day?.let { Planner.SHORT_DAYS[LocalDate.fromEpochDays(it).dayOfWeek.ordinal] }.orEmpty(), first = false) }
         }
-        now.firstOrNull()?.let { (card, _) -> PrimaryButton(NagDeck.startLabel(card), { start(deck, card) }, Modifier.fillMaxWidth().height(52.dp)) }
+        now.firstOrNull()?.let { (card, _) -> PrimaryButton(NagDeck.startLabel(card), { unlocked { open(deck, card) } }, Modifier.fillMaxWidth().height(52.dp)) }
         GhostButton(tr("ปิด", "Close"), { finish() }, Modifier.fillMaxWidth())
         Below(kept)
     }

@@ -194,6 +194,15 @@ class DriveRoutingTest {
         work()
         check(text() == "- [ ] ค 📅 $day\n" && store.kept(context).run { !failed && outbox.isEmpty() }) { text() }
 
+        // The note would not open this once: its tasks are not taken for gone.
+        put("- [ ] จ 📅 ${ago(1)}\n")
+        deck("3b")
+        say("จ", app.omnitask.model.NagDeck.Answer.TODAY)
+        app.omnitask.notify.NagAlarm.work(context) { emptyList() }
+        check(store.kept(context).outbox.size == 1)
+        work()
+        check(text() == "- [ ] จ 📅 $day\n") { text() }
+
         // A try writes nothing.
         put("- [ ] ง 📅 ${ago(1)}\n")
         deck("4", test = true)
